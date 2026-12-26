@@ -159,6 +159,7 @@ async fn build_agent(
     // access tiers, ADR 0036); a token has no such list and keeps the tool off until owners are named.
     // `GITHUB_APP_OWNERS=*` is not such a list: it needs `CREATE_REPO_OWNERS`.
     settings.create_for_installed_owners = worker.github.names_its_accounts();
+    settings.github_account = worker.github.is_some();
     settings.max_access_tier = max_access_tier;
     settings.check_timeout = worker.check_timeout;
     settings.environment_start = worker.run_environment.start_bound();
@@ -207,6 +208,10 @@ async fn build_agent(
         .def()
         .map_err(|e| *e)
         .context("reading the agent definition")?;
+    if !worker.github.is_some() {
+        // The server holds no credential of its own and there is none to give its calls.
+        def = def.without_mcp(GITHUB_SERVER);
+    }
     if let Some(file) = &worker.extra_mcp_file {
         let (extended, warnings) = def
             .with_extra_mcp_file(file)

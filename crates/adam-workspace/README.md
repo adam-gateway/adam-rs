@@ -5,7 +5,7 @@ pushed branch and a pull request. A run's workspace holds several repositories a
 
 The **workspace and code-host layer** of the coder agent, used by [`adam-coder`](../adam-coder/README.md) and anything
 that wants isolated worktrees. It defines three ports, `GitCredentials`, `CodeHost` and `Environment`, and ships the
-implementations that need no network: `StaticToken`, `ScopedToken`, `HostScoped`, `MemoryCodeHost` (tests), `Local`.
+implementations that need no network: `StaticToken`, `NoCredentials` (no account: every ask is refused with its words), `ScopedToken`, `HostScoped`, `MemoryCodeHost` (tests), `Local`.
 The GitHub adapter is [`adam-code-host-github`](../adam-code-host-github/README.md), so this crate compiles neither
 `reqwest` nor a TLS provider. No implementation detail appears in a trait signature.
 

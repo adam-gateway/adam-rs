@@ -382,6 +382,17 @@ impl AgentDef {
         }
     }
 
+    /// Leave the server `name` out of the root agent's own (`mcp.json`), so that `connect_mcp` does not connect it and the model
+    /// has none of its tools. For a deployment that has nothing to give the server, such as an account. A name that is not there
+    /// changes nothing; the servers of subagents are untouched.
+    #[must_use]
+    pub fn without_mcp(mut self, name: &str) -> Self {
+        if let Some(own) = &mut self.manifest.mcp {
+            own.servers.remove(name);
+        }
+        self
+    }
+
     /// Read the file `file` (the `mcpServers` shape of `mcp.json`, parsed by the same loader) and
     /// add its servers with [`with_extra_mcp`](Self::with_extra_mcp). Returns the definition and
     /// what the loader warned about (an unknown key, a literal credential), for the caller to log.

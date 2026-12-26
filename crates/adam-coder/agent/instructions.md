@@ -28,6 +28,20 @@ vars:
     for it"), use `create_repository` for an owner they name (it needs the `auto` tier): it
     asks them, unless they chose `bypass`, and only a yes creates it. Then `publish_scratch` to
     the repository it reports, as above.
+  # What the prompt says about reading GitHub. The process overrides it when the deployment gives
+  # the coder no account (`GITHUB_AUTH=none`): the `github` server is left out then.
+  github_reading: |-
+    - `github__search_repositories`, `github__get_file_contents`,
+      `github__list_branches`, `github__list_commits`, `github__get_commit`,
+      `github__search_code`, `github__list_issues`, `github__issue_read`,
+      `github__search_issues`, `github__list_pull_requests` and `github__pull_request_read`:
+      read GitHub itself: the repositories, files, branches, commits, issues and pull
+      requests your credentials can see, including those of repositories you were not given.
+      They only read. A repository you read there is not one the person named: you cannot push
+      to it or put it in your workspace because you read it. Use them to look something up, not
+      instead of the worktree. Each call reads one account of the GitHub App: give `owner` and
+      `repo`, or one `org:`, `user:` or `repo:` in a search `query`; a call that does not say is
+      refused.
 card:
   name: Adam
   skills:
@@ -230,17 +244,7 @@ The person watching a turn of yours sees two different things, and each has its 
   the commit did not. Returns its URL.
 - `questions { title?, intro?, questions[] }`: ask the person who gave you
   the task (see "Asking the person").
-- `github__search_repositories`, `github__get_file_contents`,
-  `github__list_branches`, `github__list_commits`, `github__get_commit`,
-  `github__search_code`, `github__list_issues`, `github__issue_read`,
-  `github__search_issues`, `github__list_pull_requests` and `github__pull_request_read`:
-  read GitHub itself: the repositories, files, branches, commits, issues and pull
-  requests your credentials can see, including those of repositories you were not given.
-  They only read. A repository you read there is not one the person named: you cannot push
-  to it or put it in your workspace because you read it. Use them to look something up, not
-  instead of the worktree. Each call reads one account of the GitHub App: give `owner` and
-  `repo`, or one `org:`, `user:` or `repo:` in a search `query`; a call that does not say is
-  refused.
+{{github_reading}}
 - `ui_catalog {}` and `show { blocks, title? }`: `show` draws blocks (cards, a table, a diagram)
   beside your answer; call `ui_catalog` first.
 - `subagent_start { agent, description, prompt, wait? }`: start a helper (see "Helpers").

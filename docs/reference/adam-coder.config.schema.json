@@ -756,6 +756,11 @@
           },
           "type": "object"
         },
+        "auth": {
+          "description": "`none`: no GitHub account.",
+          "type": "string",
+          "x-adam-env": "GITHUB_AUTH"
+        },
         "mcp_url": {
           "default": "http://127.0.0.1:8082",
           "description": "origin of the GitHub MCP server (the sidecar); no credentials.",

@@ -406,6 +406,40 @@ async fn the_prompt_says_there_is_no_repository_creation_when_none_is_allowed() 
     );
 }
 
+/// With no GitHub account (`GITHUB_AUTH=none`) the prompt names no tool of the server that is left out and offers nothing that needs
+/// an account; it says how to read a public repository instead.
+#[tokio::test]
+async fn the_prompt_of_a_coder_with_no_github_account_offers_none() {
+    let mut fx = Fixture::new().await;
+    let settings = &mut Arc::get_mut(&mut fx.env)
+        .expect("nothing else holds the environment yet")
+        .settings;
+    settings.github_account = false;
+    // Owners that a deployment left in its settings change nothing: there is nobody to create them as.
+    settings.create_repo_owners = vec!["acme".to_owned()];
+    let model: DynModel = Arc::new(MockModel::new());
+    let agent = CoderAgent::new(model, "test-model", fx.env.clone());
+    let text = prompt_of(&agent);
+    assert!(
+        text.contains("git clone --depth 1") && text.contains("share_file"),
+        "{text}"
+    );
+    for absent in [
+        "github__",
+        "create_repository",
+        "Creating a repository is switched off",
+        "{{",
+    ] {
+        assert!(!text.contains(absent), "the prompt has {absent}");
+    }
+    assert!(
+        !agent.assembly().info()[0]
+            .tools
+            .iter()
+            .any(|t| t == "create_repository")
+    );
+}
+
 /// ADR 0049 slice P9: the prompt asks for independent calls together, since the calls of a reply run
 /// at the same time, and names only tools the coder offers.
 #[tokio::test]

@@ -166,6 +166,8 @@ github:
     private_key: "${GITHUB_APP_PRIVATE_KEY}"
     # the App's PEM key, a file or inline; exactly one; parsed at startup.
     private_key_path: "example"
+  # `none`: a coder with no GitHub account; never beside a token or an App.
+  auth: "none"
   # origin of the GitHub MCP server (the sidecar); no credentials.
   mcp_url: "http://127.0.0.1:8082"
   # push and pull request token, sent only to `ALLOWED_REPO_HOSTS` A secret: write a reference, `${VAR}` or `${file:/path}`, never the value.

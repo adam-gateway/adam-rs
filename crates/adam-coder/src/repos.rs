@@ -3,12 +3,18 @@
 use std::sync::Arc;
 
 use adam_code_host_github::{AppOwners, GitHubApp};
-use adam_workspace::{DynGitCredentials, HostScoped, ScopedToken, WorkspaceError, Workspaces};
+use adam_workspace::{
+    DynGitCredentials, HostScoped, NoCredentials, ScopedToken, WorkspaceError, Workspaces,
+};
 use secrecy::ExposeSecret as _;
 
 use crate::WorkerConfig;
 use crate::config::{AppInstallations, GitHubAuth};
 use crate::redact::{RedactingCredentials, Redactor};
+
+/// What a repository is refused with when the coder has no GitHub account: the model reads it, and the person may.
+const NO_GITHUB: &str = "this agent has no GitHub account, so it opens no repository as its own; a public one can be cloned with a \
+    command in a scratch project (`start_scratch`, then `git clone --depth 1 <address>`)";
 
 /// The workspaces the coder works in: the workspace root, restricted to the
 /// configured repository hosts, with the GitHub credentials scoped to the same
@@ -73,6 +79,12 @@ pub fn workspaces_for(
                 config.allowed_repo_hosts.iter().map(String::as_str),
                 minting,
             ))
+        }
+        GitHubAuth::None => {
+            tracing::info!(
+                "no GitHub account (GITHUB_AUTH=none): the coder works in scratch projects"
+            );
+            Arc::new(NoCredentials::new(NO_GITHUB))
         }
     };
     let creds: DynGitCredentials = Arc::new(RedactingCredentials::new(scoped, redactor.clone()));
@@ -324,6 +336,32 @@ mod tests {
             .await
             .unwrap();
     }
+    /// `GITHUB_AUTH=none`: a repository is refused with words that say what can be done, and nothing is asked of GitHub.
+    #[tokio::test]
+    async fn without_an_account_every_repository_is_refused_and_nothing_is_asked() {
+        let tmp = tempfile::tempdir().unwrap();
+        let github = MockServer::start().await;
+        Mock::given(wiremock::matchers::any())
+            .respond_with(ResponseTemplate::new(500))
+            .expect(0)
+            .mount(&github)
+            .await;
+        let worker = config(
+            &[
+                ("GITHUB_TOKEN", ""),
+                ("GITHUB_AUTH", "none"),
+                ("GITHUB_API_URL", &github.uri()),
+            ],
+            &tmp.path().join("work"),
+        );
+        let (ws, creds) = workspaces_for(&worker, &Redactor::default()).unwrap();
+        let repo = RepoRef::new("https://github.com/acme/widgets", "main");
+        let err = creds.token_for(&repo).await.unwrap_err();
+        assert!(matches!(err, WorkspaceError::Invalid(_)), "{err:?}");
+        assert!(err.to_string().contains("start_scratch"), "{err}");
+        assert_eq!(ws.acts_for().await.unwrap(), Some(Vec::new()));
+    }
+
     /// A GitHub App without a pin (`GITHUB_APP_OWNERS`): the installation of each repository's
     /// owner is looked up at `GITHUB_API_URL` with the App's JWT, one token is minted for each
     /// installation, an owner outside the list is refused before anything is looked up or signed

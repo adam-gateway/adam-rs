@@ -104,6 +104,12 @@ impl AgentStarter for CoderStarter {
 /// offer what it cannot do (a "new repository" among the options of a question, say).
 const REPOSITORY_CREATION_OFF: &str = "Creating a repository is switched off in this deployment: you have no tool for it, and no one can make one through you. If the person has no repository for what you built, ask them to create an empty one themselves and tell you its address, as your final reply or with the `questions` tool, and then `publish_scratch` to it as above. Never offer to create a repository, and never offer \"a new repository\" as an option of a question: only repositories that already exist.";
 
+/// The same, for a coder with no GitHub account (`GITHUB_AUTH=none`): nothing it makes can be published to a repository.
+const REPOSITORY_CREATION_NO_ACCOUNT: &str = "You have no GitHub account in this deployment, so you cannot publish a project, push a branch, open a pull request or create a repository, for anyone. Never offer it. Give the person the result with `share_file`, and say in a sentence that they can put it in a repository themselves.";
+
+/// What the prompt says in place of the folder's `github_reading` var with no GitHub account: the `github` server is left out.
+const GITHUB_READING_NO_ACCOUNT: &str = "- You have no GitHub account in this deployment, so `prepare_workspace` refuses every repository. For a public one, make a scratch project (`start_scratch`) and clone it there with `run` (`git clone --depth 1 <address>`): you can then read it, change it and run its checks. You cannot open a private one: say so.";
+
 /// [`LlmAgent`](adam_llm_agent::LlmAgent) + the coder's completion policy.
 ///
 /// The `LlmAgent` is assembled from `agent/instructions.md` (the prompt, the limits, the
@@ -364,7 +370,25 @@ impl CoderAgent {
                 .vars
                 .contains_key("repository_creation")
         {
-            def.var("repository_creation", REPOSITORY_CREATION_OFF)
+            def.var(
+                "repository_creation",
+                if env.settings.github_account {
+                    REPOSITORY_CREATION_OFF
+                } else {
+                    REPOSITORY_CREATION_NO_ACCOUNT
+                },
+            )
+        } else {
+            def
+        };
+        let def = if !env.settings.github_account
+            && def
+                .manifest()
+                .frontmatter
+                .vars
+                .contains_key("github_reading")
+        {
+            def.var("github_reading", GITHUB_READING_NO_ACCOUNT)
         } else {
             def
         };

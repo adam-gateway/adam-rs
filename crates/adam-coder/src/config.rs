@@ -15,6 +15,7 @@
 //! | `MODEL_BASE_URL` | OpenAI-compatible gateway, with its `/v1` prefix | required for `all` and `worker` |
 //! | `MODEL_API_KEY` | bearer token for it (may be empty for local servers) | required for `all` and `worker` |
 //! | `MODEL` | model alias of the agent itself | required for `all` and `worker` |
+//! | `GITHUB_AUTH` | `none`: a coder with **no** GitHub account. It works in scratch projects alone: every tool that needs a repository of GitHub says so, the `github` server of the agent folder is left out, and a public repository can still be cloned with a command. Set beside a token or an App: exit 78 | unset: the token or the App below is required |
 //! | `GITHUB_TOKEN` | git push and pull request token; only ever sent to the `ALLOWED_REPO_HOSTS` | one of this or the App's three, for `all` and `worker` |
 //! | `GITHUB_APP_ID` | the GitHub App's application ID or client ID (the JWT's `iss`); App mode, instead of `GITHUB_TOKEN` | required with the App's other two |
 //! | `GITHUB_APP_INSTALLATION_ID` | the installation's ID, a positive integer: **pins** the App to that one installation, which serves every repository (no lookup) | App mode: this or `GITHUB_APP_OWNERS`, exactly one |
@@ -215,7 +216,8 @@ const CODER_KEYS: &[Key] = &[
         "ADAM_REFERENCES_FILE",
         Kind::String,
     ),
-    // The GitHub credentials: a token, or an App (an id, an installation or its owners, a key).
+    // The GitHub credentials: a token, or an App (an id, an installation or its owners, a key); or `none`, said on purpose.
+    Key::new("github.auth", "GITHUB_AUTH", Kind::String),
     Key::new("github.token", "GITHUB_TOKEN", Kind::String).secret(),
     Key::new("github.app.id", "GITHUB_APP_ID", Kind::String),
     Key::new(
@@ -872,7 +874,7 @@ impl RunEnvironment {
 }
 
 /// How the coder authenticates to GitHub, chosen per installation: **exactly one** of a personal
-/// access token and a GitHub App.
+/// access token and a GitHub App, or not at all when the deployment says so.
 #[derive(Clone)]
 pub enum GitHubAuth {
     /// `GITHUB_TOKEN`: one token for every repository, for as long as it is valid.
@@ -880,6 +882,9 @@ pub enum GitHubAuth {
     /// `GITHUB_APP_ID`, a private key, and `GITHUB_APP_INSTALLATION_ID` or `GITHUB_APP_OWNERS`:
     /// installation access tokens, minted as they are needed and good for an hour.
     App(GitHubAppConfig),
+    /// `GITHUB_AUTH=none`: no account. The coder works in scratch projects, reads and publishes no repository of GitHub, and
+    /// holds no secret of it. Never the result of a variable that is missing: that is exit 78.
+    None,
 }
 
 /// Which installation of the App the coder uses: one that is named, or the one of each owner.
@@ -928,6 +933,7 @@ impl GitHubAuth {
                     .collect();
                 vec![pem.trim().to_owned(), body]
             }
+            Self::None => Vec::new(),
         }
     }
 
@@ -956,6 +962,11 @@ impl GitHubAuth {
                 ..
             })
         )
+    }
+
+    /// Whether there is an account at all (`GITHUB_AUTH` is not `none`).
+    pub fn is_some(&self) -> bool {
+        !matches!(self, Self::None)
     }
 
     /// What to tell a model (and a person) to check when GitHub rejects the credentials: the
@@ -989,11 +1000,12 @@ impl GitHubAuth {
                  GITHUB_APP_OWNERS lists the repository's owner, and that the App is installed on \
                  that account with write access to the repository's contents and pull requests"
             }
+            Self::None => "this agent is given a GitHub account (GITHUB_AUTH is `none`)",
         }
     }
 
     /// Read the variables: `GITHUB_TOKEN` for a personal access token, or the three `GITHUB_APP_*`
-    /// for an App. One of the two, never both and never a part of the App's. Every problem is added
+    /// for an App. One of the two, never both and never a part of the App's; `GITHUB_AUTH=none` stands alone. Every problem is added
     /// to `problems` and names its variable, never a value; `None` only after one was.
     fn parse(get: &impl Fn(&str) -> Option<String>, problems: &mut Vec<String>) -> Option<Self> {
         let token = get("GITHUB_TOKEN");
@@ -1007,13 +1019,33 @@ impl GitHubAuth {
             || key_path.is_some()
             || key_inline.is_some();
         let any_app = app_core || owners.is_some();
+        match get("GITHUB_AUTH").as_deref().map(str::trim) {
+            None | Some("") => {}
+            Some("none") if token.is_none() && !any_app => return Some(Self::None),
+            Some("none") => {
+                problems.push(
+                    "GITHUB_AUTH=none is a coder with no GitHub account, and GITHUB_TOKEN or a \
+                     GITHUB_APP_* variable is set: configure one way"
+                        .into(),
+                );
+                return None;
+            }
+            Some(other) => {
+                problems.push(format!(
+                    "GITHUB_AUTH must be `none` or unset, got {other:?} (GITHUB_TOKEN or the \
+                     GITHUB_APP_* variables select an account)"
+                ));
+                return None;
+            }
+        }
         match (token, any_app) {
             (Some(token), false) => Some(Self::Token(SecretString::from(token))),
             (None, false) => {
                 problems.push(
                     "GITHUB_TOKEN is required (a personal access token), or GITHUB_APP_ID, \
                      GITHUB_APP_INSTALLATION_ID (or GITHUB_APP_OWNERS) and \
-                     GITHUB_APP_PRIVATE_KEY_PATH (a GitHub App)"
+                     GITHUB_APP_PRIVATE_KEY_PATH (a GitHub App), or GITHUB_AUTH=none for a coder \
+                     with no GitHub account"
                         .into(),
                 );
                 None
@@ -1150,6 +1182,7 @@ impl std::fmt::Debug for GitHubAuth {
                 .field("app_id", &app.app_id)
                 .field("installations", &app.installations)
                 .finish_non_exhaustive(),
+            Self::None => f.write_str("GitHubAuth::None"),
         }
     }
 }
@@ -3080,6 +3113,52 @@ mod tests {
         assert!(!format!("{c:?}").contains("ghp_secret"), "Debug hides it");
         assert_eq!(c.github.secrets(), ["ghp_secret"]);
         assert!(c.github.check_hint().starts_with("GITHUB_TOKEN"));
+    }
+
+    #[test]
+    fn no_github_account_is_said_on_purpose_and_stands_alone() {
+        let mut vars = full();
+        vars.remove("GITHUB_TOKEN");
+        vars.insert("GITHUB_AUTH", "none");
+        let c = parse(&vars).unwrap().worker.unwrap();
+        assert!(matches!(c.github, GitHubAuth::None));
+        assert!(!c.github.is_some());
+        assert!(c.github.secrets().is_empty());
+        assert!(!c.github.names_its_accounts() && !c.github.finds_installations());
+
+        // A missing token is still a mistake, and the message says how to mean it.
+        vars.remove("GITHUB_AUTH");
+        let problems = parse(&vars).unwrap_err().problems;
+        assert!(
+            problems.iter().any(
+                |p| p.starts_with("GITHUB_TOKEN is required") && p.contains("GITHUB_AUTH=none")
+            ),
+            "{problems:?}"
+        );
+
+        // Beside an account of either kind, and any other word: refused.
+        for (name, value, auth, wants) in [
+            ("GITHUB_TOKEN", "ghp_secret", "none", "configure one way"),
+            ("GITHUB_APP_OWNERS", "acme", "none", "configure one way"),
+            ("GITHUB_APP_ID", "12345", "none", "configure one way"),
+            (
+                "GITHUB_TOKEN",
+                "ghp_secret",
+                "off",
+                "GITHUB_AUTH must be `none`",
+            ),
+        ] {
+            let mut vars = full();
+            vars.remove("GITHUB_TOKEN");
+            vars.insert(name, value);
+            vars.insert("GITHUB_AUTH", auth);
+            let problems = parse(&vars).unwrap_err().problems;
+            assert!(
+                problems.iter().any(|p| p.contains(wants)),
+                "{name} {auth}: {problems:?}"
+            );
+            assert!(!format!("{problems:?}").contains("ghp_secret"));
+        }
     }
 
     #[test]

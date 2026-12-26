@@ -209,6 +209,7 @@ fn each_key_alone_in_a_file_equals_its_variable_alone() {
         ("WORKSPACE_PLACEMENT", "isolated"),
         ("GITHUB_API_URL", "https://ghe.example/api/v3"),
         ("GITHUB_MCP_URL", "http://127.0.0.1:9082"),
+        ("GITHUB_AUTH", "none"),
         ("GITHUB_APP_INSTALLATION_ID", "42"),
         ("GITHUB_APP_OWNERS", "acme,widgets"),
         ("ALLOWED_REPO_HOSTS", "github.com,git.example:8443"),
