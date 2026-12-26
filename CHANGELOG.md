@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.48.0](https://github.com/vymalo/another-adam-rs/compare/v0.47.0...v0.48.0) (2026-12-26)
+
+
+### Features
+
+* **coder:** a coder with no GitHub account ([#1121](https://github.com/vymalo/another-adam-rs/issues/1121)) ([2698f9a](https://github.com/vymalo/another-adam-rs/commit/2698f9a08cd3f1bf077b854385ed4da6b4abf980))
+
+
+### Chores
+
+* **deploy:** bump coder to sha-b634be7 ([ff3ed0a](https://github.com/vymalo/another-adam-rs/commit/ff3ed0aa6d56d14d870b539d330bfa74bd5a1cbd))
+* **deploy:** bump coder to sha-d250229 ([0089036](https://github.com/vymalo/another-adam-rs/commit/0089036b2509d0aaab80c519bc712ac87597a631))
+* **deploy:** bump coder to sha-fe7244c ([79b79db](https://github.com/vymalo/another-adam-rs/commit/79b79dbee3c26f17892ec9567881ef55dacdd8c9))
+
 ## [0.47.0](https://github.com/vymalo/another-adam-rs/compare/v0.46.0...v0.47.0) (2026-12-26)
 
 
