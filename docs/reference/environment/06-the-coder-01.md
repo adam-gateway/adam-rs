@@ -8,6 +8,7 @@ The settings below belong to the `coder` profile of `adam-agent`. Set under the 
 
 | Variable | Meaning | Default |
 |---|---|---|
+| `GITHUB_AUTH` | `none`: no GitHub account. The coder works in scratch projects, opens no repository as its own and has no `github` tools; a command can still clone a public repository. With a token or an App set: exit 78 | unset: an account is required |
 | `GITHUB_TOKEN` | push and pull request token, sent only to `ALLOWED_REPO_HOSTS`. Unset in App mode | one of this or the App's |
 | `GITHUB_APP_ID` | App mode: the App's id (the JWT's `iss`) | required in App mode |
 | `GITHUB_APP_INSTALLATION_ID` | **pins** the App to one installation | this or `GITHUB_APP_OWNERS`, exactly one |

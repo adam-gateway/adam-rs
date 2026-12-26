@@ -76,6 +76,7 @@ GITHUB_APP_INSTALLATION_ID github.app.installation_id i
 GITHUB_APP_OWNERS github.app.owners l
 GITHUB_APP_PRIVATE_KEY github.app.private_key s
 GITHUB_APP_PRIVATE_KEY_PATH github.app.private_key_path s
+GITHUB_AUTH github.auth s
 GITHUB_MCP_URL github.mcp_url s
 GITHUB_TOKEN github.token s
 GIT_AUTHOR_EMAIL coder.git_author.email s

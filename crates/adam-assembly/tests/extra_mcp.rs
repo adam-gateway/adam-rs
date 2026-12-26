@@ -198,6 +198,31 @@ async fn a_when_in_the_extra_file_selects_the_extra_server() {
     assert!(second.contains("Extra words."), "{second}");
 }
 
+/// A server the deployment leaves out is not connected (nothing listens at its address) and gives no tool; the others stay.
+#[tokio::test]
+async fn a_server_that_is_left_out_is_not_connected() {
+    let added = TestHttpServer::start(None).await;
+    let file = extra(&format!(
+        r#"{{"mcpServers": {{"websearch": {{"type": "http", "url": "{}"}}}}}}"#,
+        added.url()
+    ));
+    let (def, _) = def_with_own_server("http://127.0.0.1:9/mcp")
+        .with_extra_mcp_file(&file.path)
+        .unwrap();
+    let def = def
+        .without_mcp("linear")
+        .without_mcp("a-name-that-is-not-there")
+        .connect_mcp(&McpPolicy::default())
+        .await
+        .unwrap();
+    let tools = tools_of(def);
+    assert!(tools.contains(&"websearch__echo".to_owned()), "{tools:?}");
+    assert!(
+        !tools.iter().any(|t| t.starts_with("linear__")),
+        "{tools:?}"
+    );
+}
+
 #[tokio::test]
 async fn a_server_both_files_have_is_refused_and_nothing_is_replaced() {
     let own = TestHttpServer::start(None).await;

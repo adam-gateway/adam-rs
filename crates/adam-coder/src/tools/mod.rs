@@ -260,6 +260,9 @@ pub struct CoderSettings {
     /// left off for a token, which has no list of accounts and keeps the tool off until the
     /// variable names owners.
     pub create_for_installed_owners: bool,
+    /// Whether the coder has a GitHub account (`true`). `false` for `GITHUB_AUTH=none`: the prompt then says that there is none and
+    /// what can be done without one, and `create_repository` is not offered.
+    pub github_account: bool,
     /// The highest access tier a run may work under, whatever a message asks for
     /// (`MAX_ACCESS_TIER`): the tools check it against the tier the notes hold. The default is
     /// [`DEFAULT_MAX`](crate::tier::DEFAULT_MAX), `auto`: renaming and deleting a repository are
@@ -334,7 +337,8 @@ impl CoderSettings {
     /// Whether `create_repository` is offered at all: some owner is listed, or the credentials say
     /// which accounts they act for.
     pub fn can_create_repositories(&self) -> bool {
-        !self.create_repo_owners.is_empty() || self.create_for_installed_owners
+        self.github_account
+            && (!self.create_repo_owners.is_empty() || self.create_for_installed_owners)
     }
 
     /// Take the defaults of the folder's `limits.output` (ADR 0090 slice T3): each command tool it
@@ -366,6 +370,7 @@ impl CoderSettings {
             default_repo_host: named::DEFAULT_HOST.to_owned(),
             create_repo_owners: Vec::new(),
             create_for_installed_owners: false,
+            github_account: true,
             max_access_tier: crate::tier::DEFAULT_MAX,
             environment_start: Duration::ZERO,
             background_commands_max: 4,

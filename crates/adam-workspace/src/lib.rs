@@ -20,7 +20,7 @@
 //! # Swapping implementations
 //!
 //! The traits ([`GitCredentials`], [`CodeHost`]) and the credentials that
-//! need no network ([`StaticToken`], [`ScopedToken`]) live in this crate.
+//! need no network ([`StaticToken`], [`ScopedToken`], and [`NoCredentials`] for no account) live in this crate.
 //! Nothing implementation-specific appears in a trait signature. The GitHub
 //! adapter (the REST client and the GitHub App credentials) is the crate
 //! `adam-code-host-github`, so this crate compiles neither `reqwest` nor a TLS
@@ -93,7 +93,9 @@ pub use confine::{
 };
 #[cfg(any(test, feature = "test-util"))]
 pub use confine::{SpyCall, SpyConfine, SpyHost};
-pub use credentials::{DynGitCredentials, GitCredentials, HostScoped, ScopedToken, StaticToken};
+pub use credentials::{
+    DynGitCredentials, GitCredentials, HostScoped, NoCredentials, ScopedToken, StaticToken,
+};
 pub use disk::{DiskBudget, DiskSpace, FreeSpace, HostDisk, Sweep};
 pub use environment::{
     BACKGROUND_PREFIX, DENIED_ENV, DynEnvironment, EnvDescription, EnvError, EnvKind, EnvProgress,

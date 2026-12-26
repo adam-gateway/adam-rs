@@ -80,6 +80,30 @@ impl GitCredentials for StaticToken {
     }
 }
 
+/// No token for any repository: every request for one is refused with the words the application chose, which the model
+/// (and the person) then read. For an agent that has no account on a code host, which is a choice and not a missing setting.
+#[derive(Clone, Copy, Debug)]
+pub struct NoCredentials(&'static str);
+
+impl NoCredentials {
+    /// Refuse with `why`: say what is missing and what can be done without it.
+    pub const fn new(why: &'static str) -> Self {
+        Self(why)
+    }
+}
+
+#[async_trait]
+impl GitCredentials for NoCredentials {
+    async fn token_for(&self, _repo: &RepoRef) -> Result<SecretString, WorkspaceError> {
+        Err(WorkspaceError::Invalid(self.0.to_owned()))
+    }
+
+    /// No account at all, which is a list with nothing in it and not `None` (every account).
+    async fn acts_for(&self) -> Result<Option<Vec<String>>, WorkspaceError> {
+        Ok(Some(Vec::new()))
+    }
+}
+
 /// A token that is only valid for certain hosts.
 ///
 /// [`token_for`](GitCredentials::token_for) refuses (with
