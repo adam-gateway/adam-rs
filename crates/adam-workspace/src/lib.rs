@@ -83,9 +83,9 @@ mod worktree;
 #[cfg(feature = "test-util")]
 pub use code_host::MemoryCodeHost;
 pub use code_host::{
-    Checks, CodeHost, CreatedRepository, DynCodeHost, MergeMethod, MergePullRequest,
-    MergedPullRequest, NewPullRequest, NewRepository, NewSignedCommit, OwnerKind, PullRequest,
-    PullRequestStatus, TreeChange, TreeChangeKind,
+    Checks, CodeHost, CreatedRepository, DynCodeHost, ListedRepository, MergeMethod,
+    MergePullRequest, MergedPullRequest, NewPullRequest, NewRepository, NewSignedCommit, OwnerKind,
+    PullRequest, PullRequestStatus, RepositoryPage, TreeChange, TreeChangeKind,
 };
 pub use confine::{
     Confine, ConfineError, Confined, Confinement, DynConfine, Ended, Enforcement, Isolation,

@@ -630,6 +630,14 @@ impl CodeHost for GithubBehindMock {
             .await
     }
 
+    async fn list_repositories(
+        &self,
+        host_repo: &RepoRef,
+        page: u32,
+    ) -> Result<adam_workspace::RepositoryPage, WorkspaceError> {
+        self.inner.list_repositories(host_repo, page).await
+    }
+
     async fn create_signed_commit(
         &self,
         new: adam_workspace::NewSignedCommit,

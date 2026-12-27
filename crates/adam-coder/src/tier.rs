@@ -97,6 +97,7 @@ pub fn known(tool: &str) -> Option<AccessTier> {
         // asks; `prepare_workspace` makes a private checkout; the helpers read.
         "prepare_workspace"
         | "request_repository"
+        | "list_repositories"
         | "run_command"
         | "read_file"
         | "read_files"
