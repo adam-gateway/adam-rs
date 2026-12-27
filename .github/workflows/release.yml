@@ -177,6 +177,7 @@ jobs:
       packages: write
     outputs:
       digest: ${{ steps.build.outputs.digest }}
+      slim-digest: ${{ steps.slim.outputs.digest }}
     services:
       # The coder's database for the container smoke test: PostgreSQL 18.7, the store's floor (ADR 0082,
       # decision 11), by tag and digest (the OCI index of docker.io/library/postgres:18.7, *verified
@@ -246,6 +247,38 @@ jobs:
           EXPECT_REVISION: ${{ github.sha }}
         run: cargo xtask image agent-smoke coder:release
 
+      # The slim image of the same file (`--target slim`): the same binaries, no toolchains, for a coder whose commands
+      # run in pods of their own. `publish` names it X.Y.Z-slim in the same package.
+      - id: slim
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: docker/coder/Dockerfile
+          target: slim
+          platforms: linux/amd64
+          build-args: |
+            ADAM_BUILD_REVISION=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
+            org.opencontainers.image.version=${{ needs.gate.outputs.version }}-slim
+          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
+          provenance: mode=max
+          sbom: true
+          cache-from: type=gha
+      - name: Scan and smoke-test the slim image
+        timeout-minutes: 15
+        env:
+          DIGEST: ${{ steps.slim.outputs.digest }}
+          EXPECT_REVISION: ${{ github.sha }}
+        run: |
+          set -eu
+          docker pull "$IMAGE@$DIGEST"
+          docker tag "$IMAGE@$DIGEST" coder:release-slim
+          docker save coder:release-slim -o "${RUNNER_TEMP}/slim.tar"
+          cargo xtask ci scan-image "${RUNNER_TEMP}/slim.tar"
+          cargo xtask image container-smoke --slim coder:release-slim
+
   # Sign the image's digest, then name it X.Y.Z and X.Y; package the chart with image.tag X.Y.Z, push it and
   # sign it. The only job with an OIDC token.
   publish:
@@ -261,6 +294,7 @@ jobs:
       VERSION: ${{ needs.gate.outputs.version }}
       MINOR: ${{ needs.gate.outputs.minor }}
       DIGEST: ${{ needs.build.outputs.digest }}
+      SLIM_DIGEST: ${{ needs.build.outputs.slim-digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -285,8 +319,11 @@ jobs:
       - name: Sign the image
         run: |
           set -eu
-          case "$DIGEST" in sha256:*) ;; *) echo "::error::no digest from the build job"; exit 1 ;; esac
+          for digest in "$DIGEST" "$SLIM_DIGEST"; do
+            case "$digest" in sha256:*) ;; *) echo "::error::no digest from the build job"; exit 1 ;; esac
+          done
           cosign sign --yes "$IMAGE@$DIGEST"
+          cosign sign --yes "$IMAGE@$SLIM_DIGEST"
 
       # A published X.Y.Z is never moved: the same digest is a re-run (nothing to do), another digest stops
       # the release. X.Y follows the newest patch of its minor.
@@ -296,26 +333,31 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -eu
-          rc=0
-          current=$(cargo xtask release registry-digest "$IMAGE" "$VERSION") || rc=$?
-          if [ "$rc" -eq 0 ] && [ "$current" != "$DIGEST" ]; then
-            echo "::error::$IMAGE:$VERSION is already published at $current; this run built $DIGEST. A released tag is never moved."
-            exit 1
-          elif [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then
-            echo "::error::could not tell whether $IMAGE:$VERSION is published; not tagging past that"
-            exit 1
-          fi
-          # A carbon copy of the index, so each tag names the very digest that was signed.
-          docker buildx imagetools create --prefer-index=false \
-            -t "$IMAGE:$VERSION" -t "$IMAGE:$MINOR" "$IMAGE@$DIGEST"
-          for tag in "$VERSION" "$MINOR"; do
-            got=$(cargo xtask release registry-digest "$IMAGE" "$tag")
-            if [ "$got" != "$DIGEST" ]; then
-              echo "::error::$IMAGE:$tag is $got, not the signed $DIGEST"
+          # $1 the digest, $2 the tag that is never moved, $3 the one that follows the newest patch.
+          name_it() {
+            rc=0
+            current=$(cargo xtask release registry-digest "$IMAGE" "$2") || rc=$?
+            if [ "$rc" -eq 0 ] && [ "$current" != "$1" ]; then
+              echo "::error::$IMAGE:$2 is already published at $current; this run built $1. A released tag is never moved."
+              exit 1
+            elif [ "$rc" -ne 0 ] && [ "$rc" -ne 3 ]; then
+              echo "::error::could not tell whether $IMAGE:$2 is published; not tagging past that"
               exit 1
             fi
-          done
-          echo "$IMAGE:$VERSION@$DIGEST (also :$MINOR)" >> "$GITHUB_STEP_SUMMARY"
+            # A carbon copy of the index, so each tag names the very digest that was signed.
+            docker buildx imagetools create --prefer-index=false \
+              -t "$IMAGE:$2" -t "$IMAGE:$3" "$IMAGE@$1"
+            for tag in "$2" "$3"; do
+              got=$(cargo xtask release registry-digest "$IMAGE" "$tag")
+              if [ "$got" != "$1" ]; then
+                echo "::error::$IMAGE:$tag is $got, not the signed $1"
+                exit 1
+              fi
+            done
+            echo "$IMAGE:$2@$1 (also :$3)" >> "$GITHUB_STEP_SUMMARY"
+          }
+          name_it "$DIGEST" "$VERSION" "$MINOR"
+          name_it "$SLIM_DIGEST" "$VERSION-slim" "$MINOR-slim"
 
       # The chart of the tag's commit, with image.tag set to X.Y.Z in the copy that is packaged. values.yaml on
       # main keeps coder.yml's `sha-<7>`.
