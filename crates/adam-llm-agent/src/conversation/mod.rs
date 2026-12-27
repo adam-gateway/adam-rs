@@ -299,6 +299,15 @@ pub(crate) fn asks_through(context: &Map<String, Value>, run: RunId) -> bool {
             == Some(run.to_string().as_str())
 }
 
+/// See [`Conversation::held_reply`].
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HeldReply {
+    /// The whole reply.
+    pub text: String,
+    /// The stream its words were sent as ([`RunEvent::TextDelta`](adam_runtime::RunEvent)).
+    pub stream: String,
+}
+
 /// A tool call that asked the user a question and waits for the answer.
 ///
 /// One kind of [`PendingWait`], stored in [`Conversation::pending_wait`], so it
@@ -1021,6 +1030,12 @@ pub struct Conversation {
     /// existed, and not written while `0`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub report_corrections: u32,
+    /// A reply the agent did not end the run with, because it asked the model for one more turn (the
+    /// coder: the reply ended with a question, and the model is asking it again with choices). The
+    /// client has seen it only as it was written: whoever holds it states it whole. Absent from state
+    /// written before it existed, and not written while it is `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub held_reply: Option<HeldReply>,
     /// The latest model turn stopped at the output limit (`FinishReason::Length`): a call of it whose
     /// arguments are not JSON is most likely cut off, and its error says so. Absent from state
     /// written before it existed, and not written while `false`.
@@ -1694,6 +1709,7 @@ impl Conversation {
             plan: self.plan.clone(),
             thinking_cuts: self.thinking_cuts,
             report_corrections: self.report_corrections,
+            held_reply: self.held_reply.clone(),
             output_cut: self.output_cut,
             limit: self.limit.clone(),
             repeats: self.repeats.clone(),

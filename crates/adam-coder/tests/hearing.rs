@@ -676,8 +676,9 @@ async fn once_an_asked_agent_wrote_no_words_are_a_consent_in_the_run() {
                 "request_repository",
                 json!({"repo_url": LIB, "reason": "the greeting lives there"}),
             )]);
-            m.push_text("Anything else?");
-            m.push_text("Sure?");
+            // Each in words, and in words again when it is asked for choices.
+            m.push_text("Anything else?").push_text("Anything else?");
+            m.push_text("Sure?").push_text("Sure?");
             m.push_text("Done.");
         },
         common::message_for("main", "Look around, please"),
@@ -702,7 +703,7 @@ async fn once_an_asked_agent_wrote_no_words_are_a_consent_in_the_run() {
             s.notes_of(s.run).await
         }
     };
-    let notes = answer(common::message_for("ask:1", "Yes, add acme/lib"), 2).await;
+    let notes = answer(common::message_for("ask:1", "Yes, add acme/lib"), 3).await;
     assert!(notes.asked_by_an_agent);
     assert!(notes.consents.is_empty(), "{:?}", notes.consents);
     // The step that reads this message still has the asked agent's context; the one after it, which

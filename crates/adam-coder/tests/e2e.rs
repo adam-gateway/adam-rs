@@ -217,6 +217,17 @@ fn settled(view: &RunView) -> bool {
     view.waiting || view.status.is_terminal()
 }
 
+/// A model that asks in words, and in the same words again once it is told to ask with choices.
+trait AsksInWords {
+    fn push_question(&self, words: &str) -> &Self;
+}
+
+impl AsksInWords for MockModel {
+    fn push_question(&self, words: &str) -> &Self {
+        self.push_text(words).push_text(words)
+    }
+}
+
 fn run_id(task_id: &str) -> RunId {
     RunId(task_id.parse().expect("task id is a run id"))
 }
@@ -853,7 +864,7 @@ async fn a_scratch_file_that_was_not_shared_does_not_complete_the_run(store: Dyn
     let mock = Arc::new(MockModel::new());
     push_a_chart_in_scratch(&mock);
     let reply = "chart.svg is made. Do you want it shown to you?";
-    mock.push_text(reply);
+    mock.push_question(reply);
     let server = Server::start(coder_with(&fx, &mock, store)).await;
     let worker = spawn_worker(&server.coder);
 
@@ -883,7 +894,7 @@ async fn a_run_in_a_repository_that_shared_a_file_but_opened_no_pull_request_sti
     )])
     .push_tool_calls(vec![call("r2", "share_file", json!({"path": "README.md"}))]);
     let reply = "That is the README. Shall I change it?";
-    mock.push_text(reply);
+    mock.push_question(reply);
     let server = Server::start(coder_with(&fx, &mock, store)).await;
     let worker = spawn_worker(&server.coder);
 
@@ -932,7 +943,7 @@ async fn a_scratch_project_is_published_to_the_repository_the_person_names(store
             "run_checks",
             json!({"command": "sh ./check.sh", "repo": "fib"}),
         )])
-        .push_text(question)
+        .push_question(question)
         .push_tool_calls(vec![call(
             "s5",
             "publish_scratch",
@@ -1267,6 +1278,89 @@ async fn a_plain_text_stop_is_a_question_and_the_answer_resumes_the_run(store: D
     );
     assert_eq!(fx.created_pulls().await.len(), 1);
     assert_eq!(fx.agent_branches().len(), 1);
+}
+
+/// Waff's report of 2026-12-27: a reply that ended with a question was a card with a text field, and
+/// the person typed "yes". The model asks it again with choices; the reply it wrote is what the wait
+/// states, once and whole, and the set is the question.
+async fn a_report_that_ends_with_a_question_is_asked_again_with_choices(store: DynStore) {
+    let fx = Fixture::new().await;
+    let mock = Arc::new(MockModel::new());
+    let report = "## Done\n\nThe build is green.\n\nShall I run the flow test?";
+    mock.push_text(report)
+        .push_tool_calls(vec![call(
+            "ask1",
+            "questions",
+            json!({"questions": [{"kind": "single", "prompt": "Run the flow test?",
+                "options": [{"label": "Yes"}, {"label": "No"}]}]}),
+        )])
+        .push_text("It passes.");
+    let server = Server::start(coder_with(&fx, &mock, store)).await;
+    let worker = spawn_worker(&server.coder);
+
+    let seen = run_to_end(&server, "Build the flow and check it").await;
+    assert_eq!(seen.last_state, Some(TaskState::InputRequired), "{seen:?}");
+    let last = mock.requests()[1].messages.last().unwrap().text();
+    assert!(last.contains("`questions`"), "asked for choices: {last}");
+    let run = run_id(&seen.task_id);
+    let view = server.coder.runtime.view(run).await.unwrap().unwrap();
+    let wait = &view.state["pending_wait"];
+    assert_eq!(wait["question"], report, "the reply is stated whole");
+    assert!(wait["stream"].is_string(), "under its own stream: {wait}");
+    assert_eq!(wait["ui"]["questions"][0]["options"][0]["label"], "Yes");
+    assert!(view.state.get("held_reply").is_none(), "{}", view.state);
+    assert!(seen.saw_message(report), "{:#?}", seen.messages);
+    assert!(
+        seen.saw_message("Run the flow test?"),
+        "{:#?}",
+        seen.messages
+    );
+
+    let mut follow = user("Yes");
+    follow.task_id = Some(seen.task_id.clone());
+    server.client.send_message(&request(follow)).await.unwrap();
+    let done = wait_for(&server.coder.runtime, run, "the run to finish", |v| {
+        v.status.is_terminal()
+    })
+    .await;
+    worker.stop().await;
+    assert_eq!(done.status, RunStatus::Done, "{:?}", done.error);
+    assert_eq!(mock.requests().len(), 3, "asked for choices once");
+}
+
+/// A model that does not take the hint: its reply is the question as before, asked for once more only.
+/// One that goes on with work instead has its reply stated on the way, so nothing it wrote is lost.
+async fn a_held_reply_is_never_lost(store: DynStore) {
+    let fx = Fixture::new().await;
+    let mock = Arc::new(MockModel::new());
+    let report = "The build is green.\n\nShall I run the flow test?";
+    mock.push_text(report)
+        .push_text("Shall I run the flow test?");
+    let server = Server::start(coder_with(&fx, &mock, store.clone())).await;
+    let worker = spawn_worker(&server.coder);
+    let seen = run_to_end(&server, "Build the flow and check it").await;
+    worker.stop().await;
+    assert_eq!(seen.last_state, Some(TaskState::InputRequired), "{seen:?}");
+    assert_eq!(mock.requests().len(), 2, "asked again once");
+    let view = server.coder.runtime.view(run_id(&seen.task_id)).await;
+    let state = view.unwrap().unwrap().state;
+    assert_eq!(state["pending_wait"]["question"], report);
+    assert!(state["pending_wait"]["stream"].is_string());
+
+    let mock = Arc::new(MockModel::new());
+    mock.push_text(report)
+        .push_tool_calls(vec![call("s1", "start_scratch", json!({"name": "flow"}))])
+        .push_text("I ran it: it passes.");
+    let server = Server::start(coder_with(&fx, &mock, store)).await;
+    let worker = spawn_worker(&server.coder);
+    let seen = run_to_end(&server, "Build the flow and check it").await;
+    worker.stop().await;
+    assert_eq!(seen.last_state, Some(TaskState::Completed), "{seen:?}");
+    assert!(
+        seen.saw_message("Shall I run the flow test?"),
+        "the reply is stated as words said on the way: {:#?}",
+        seen.messages
+    );
 }
 
 /// The owner's job 7: the final answer ("Merged - main is at 1912174") asks nothing, so the task is
@@ -1828,7 +1922,7 @@ async fn checks_without_a_pull_request_then_text_is_a_question(store: DynStore) 
         "run_checks",
         json!({"command": "git status && git diff --stat"}),
     )])
-    .push_text("Nothing to change: the worktree is clean. Should I do anything else?");
+    .push_question("Nothing to change: the worktree is clean. Should I do anything else?");
     let server = Server::start(coder_with(&fx, &mock, store)).await;
     let worker = spawn_worker(&server.coder);
     let seen = run_to_end(&server, &format!("Check {} and report", fx.remote_url())).await;
@@ -1915,7 +2009,7 @@ async fn an_invented_repository_is_refused_and_the_model_must_ask(store: DynStor
 async fn a_message_in_the_context_of_a_parked_run_continues_it(store: DynStore) {
     let fx = Fixture::new().await;
     let mock = Arc::new(MockModel::new());
-    mock.push_text("Which base branch should I use?");
+    mock.push_question("Which base branch should I use?");
     happy_script(&mock, &fx.remote_url());
     let server = Server::start(coder_with(&fx, &mock, store)).await;
     let worker = spawn_worker(&server.coder);
@@ -2092,7 +2186,9 @@ async fn red_checks_with_cycles_left_then_text_is_a_question(store: DynStore) {
         "run_checks",
         json!({"command": common::red("echo not yet; exit 1")}),
     )])
-    .push_text("The check fails and I am not sure how to fix it. Which approach do you prefer?");
+    .push_question(
+        "The check fails and I am not sure how to fix it. Which approach do you prefer?",
+    );
     let server = Server::start(coder_with(&fx, &mock, store)).await;
     let worker = spawn_worker(&server.coder);
     let seen = run_to_end(&server, &format!("Fix {}", fx.remote_url())).await;
@@ -2126,7 +2222,7 @@ async fn a_repository_in_quoted_findings_is_not_named(store: DynStore) {
         "prepare_workspace",
         json!({"repo_url": fx.remote_url(), "base_branch": "main"}),
     )])
-    .push_text("Ready. What should I change?");
+    .push_question("Ready. What should I change?");
     let server = Server::start(coder_with(&fx, &mock, store)).await;
     let worker = spawn_worker(&server.coder);
     let rework = format!(
@@ -5088,7 +5184,7 @@ async fn a_repository_is_created_after_the_person_says_yes_and_the_project_goes_
             "run_checks",
             json!({"command": "sh ./check.sh", "repo": "fib"}),
         )])
-        .push_text("fib.sh is written and its check passes. Where should it go?")
+        .push_question("fib.sh is written and its check passes. Where should it go?")
         .push_tool_calls(vec![call(
             "c1",
             "create_repository",
@@ -5132,7 +5228,7 @@ async fn a_repository_is_created_after_the_person_says_yes_and_the_project_goes_
     follow.task_id = Some(seen.task_id.clone());
     server.client.send_message(&request(follow)).await.unwrap();
     parked = wait_for(&server.coder.runtime, run, "the run asks to create", |v| {
-        v.waiting && v.version > parked.version && mock.requests().len() == 6
+        v.waiting && v.version > parked.version && mock.requests().len() == 7
     })
     .await;
     let parts = status_parts(&server, &seen.task_id).await;
@@ -5161,7 +5257,7 @@ async fn a_repository_is_created_after_the_person_says_yes_and_the_project_goes_
     server.client.send_message(&request(yes)).await.unwrap();
     let done = wait_for(&server.coder.runtime, run, "the run to finish", |v| {
         v.status.is_terminal()
-            || (v.waiting && v.version > parked.version && mock.requests().len() == 12)
+            || (v.waiting && v.version > parked.version && mock.requests().len() == 13)
     })
     .await;
     worker.stop().await;
@@ -5217,7 +5313,7 @@ async fn a_no_to_creating_a_repository_creates_nothing(store: DynStore) {
         "create_repository",
         json!({"owner": "acme", "name": "fibonacci"}),
     )])
-    .push_text("Understood: I will not create it. Which repository should I use?");
+    .push_question("Understood: I will not create it. Which repository should I use?");
     let server = Server::start(coder_with(&fx, &mock, store)).await;
     let worker = spawn_worker(&server.coder);
 
@@ -5245,7 +5341,7 @@ async fn a_no_to_creating_a_repository_creates_nothing(store: DynStore) {
         .await
         .unwrap();
     wait_for(&server.coder.runtime, run, "the run settles again", |v| {
-        settled(v) && v.version > parked.version && mock.requests().len() == 3
+        settled(v) && v.version > parked.version && mock.requests().len() == 4
     })
     .await;
     worker.stop().await;
@@ -5680,6 +5776,8 @@ macro_rules! coder_suite {
                 a_scratch_project_is_published_to_the_repository_the_person_names,
                 questions_parks_and_an_a2a_follow_up_resumes,
                 a_plain_text_stop_is_a_question_and_the_answer_resumes_the_run,
+                a_report_that_ends_with_a_question_is_asked_again_with_choices,
+                a_held_reply_is_never_lost,
                 a_firing_that_stops_on_a_question_fails_instead_of_waiting,
                 a_question_is_answered_from_a_look_around_and_costs_no_check_cycles,
                 an_answer_that_asks_nothing_completes_the_task,
