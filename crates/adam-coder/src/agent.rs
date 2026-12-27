@@ -1464,12 +1464,8 @@ async fn settle_held(ctx: &Ctx, transition: &mut Transition<Conversation>) {
             if !meant_none && !held.text.contains(&said) {
                 added.push(said.as_str());
             }
-            // Told once, it neither sent the file nor said so: the person reads that nothing came.
-            if for_a_file
-                && !meant_none
-                && !sent_since_the_person_wrote(state)
-                && (added.is_empty() || claims_a_file(state, &said))
-            {
+            // Told once, it sent nothing: the person reads that nothing came, whatever the model says of it.
+            if for_a_file && !meant_none && !sent_since_the_person_wrote(state) {
                 added.push(NOTHING_SENT);
             }
             if let Value::Object(output) = output {

@@ -1394,6 +1394,29 @@ async fn a_reply_that_names_a_file_nobody_got_is_told_to_send_it(store: DynStore
     assert_eq!(output["text"], format!("{reply}\n\nSent: site.tar.gz."));
 }
 
+/// The model shares a file that is not there and says "Sent" all the same: the call failed, so the person
+/// reads that nothing came.
+async fn a_file_that_could_not_be_shared_is_not_called_sent(store: DynStore) {
+    let fx = Fixture::new().await;
+    let mock = Arc::new(MockModel::new());
+    let reply = "The site is attached as `site.zip`.";
+    mock.push_tool_calls(vec![call("s1", "start_scratch", json!({"name": "site"}))])
+        .push_text(reply)
+        .push_tool_calls(vec![call("f1", "share_file", json!({"path": "site.zip"}))])
+        .push_text("Sent: site.zip.");
+    let server = Server::start(coder_with(&fx, &mock, store)).await;
+    let worker = spawn_worker(&server.coder);
+    let seen = run_to_end(&server, "Build me a site and send it").await;
+    worker.stop().await;
+    assert_eq!(seen.last_state, Some(TaskState::Completed), "{seen:?}");
+    let view = server.coder.runtime.view(run_id(&seen.task_id)).await;
+    let output = view.unwrap().unwrap().output.expect("an answer");
+    assert_eq!(
+        output["text"],
+        format!("{reply}\n\nSent: site.zip.\n\nNo file was sent with this answer.")
+    );
+}
+
 /// The same reply from a model that does nothing about it: the person reads that nothing was sent.
 async fn a_reply_that_goes_on_naming_a_file_nobody_got_is_corrected(store: DynStore) {
     let fx = Fixture::new().await;
@@ -5831,6 +5854,7 @@ macro_rules! coder_suite {
                 a_held_reply_is_never_lost,
                 a_reply_that_names_a_file_nobody_got_is_told_to_send_it,
                 a_reply_that_goes_on_naming_a_file_nobody_got_is_corrected,
+                a_file_that_could_not_be_shared_is_not_called_sent,
                 a_firing_that_stops_on_a_question_fails_instead_of_waiting,
                 a_question_is_answered_from_a_look_around_and_costs_no_check_cycles,
                 an_answer_that_asks_nothing_completes_the_task,

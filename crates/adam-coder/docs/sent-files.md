@@ -15,11 +15,9 @@ sequenceDiagram
     alt it shares the file
         M->>C: share_file, then one line
         C-->>P: the reply, the file and the line
-    else it says why not
+    else nothing goes out, whatever it says
         M->>C: one line
-        C-->>P: the reply and the line
-    else it says the same again
-        C-->>P: the reply and "No file was sent with this answer."
+        C-->>P: the reply, the line and "No file was sent with this answer."
     end
 ```
 
@@ -38,4 +36,4 @@ stateDiagram-v2
 - **What counts as sent:** a tool answered `Shared ...` since the person's last message, or earlier for a file of that name.
 - **The limit:** a claim in other words is not seen. A wrong guess costs one model turn: the model answers `OK`, and the
   reply stays as it was.
-- **Not covered:** a file that `share_file` handed over and the orchestrator then could not keep.
+- **Not covered:** one of several named files that did not go out, and a file that `share_file` handed over and the orchestrator then could not keep.
