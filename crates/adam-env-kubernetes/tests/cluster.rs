@@ -42,8 +42,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use adam_env_kubernetes::{
-    KubeEnvironment, Placement, PodTemplate, Settings, SlotMount, WorkspaceMounts, WorktreeDirs,
-    pod_name, run_hash,
+    DEFAULT_POD_NAME_PREFIX, KubeEnvironment, Placement, PodTemplate, Settings, SlotMount,
+    WorkspaceMounts, WorktreeDirs, pod_name, run_hash,
 };
 use adam_workspace::testing_stdio::{
     StdioProbe, framed_stdio_until_eof, framed_stdio_until_kill, silence,
@@ -174,7 +174,11 @@ impl Cluster {
             .stderr(false);
         let mut process = self
             .pods()
-            .exec(&pod_name(run), argv.iter().copied(), &params)
+            .exec(
+                &pod_name(DEFAULT_POD_NAME_PREFIX, run),
+                argv.iter().copied(),
+                &params,
+            )
             .await
             .expect("exec");
         let status = process.take_status().expect("a status");
@@ -218,7 +222,11 @@ impl Cluster {
     }
 
     async fn gone(&self, run: &str) -> bool {
-        self.pods().get_opt(&pod_name(run)).await.unwrap().is_none()
+        self.pods()
+            .get_opt(&pod_name(DEFAULT_POD_NAME_PREFIX, run))
+            .await
+            .unwrap()
+            .is_none()
     }
 
     async fn make_workdir(&self, run: &str) -> PathBuf {
@@ -358,12 +366,21 @@ async fn commands_run_in_the_runs_own_pod(c: &Cluster) {
             .read(|state| state.iter().any(|s| s.id == "run-pod")),
         "making the pod was reported"
     );
-    assert!(session.describe().summary.contains(&pod_name(&run_id)));
+    assert!(
+        session
+            .describe()
+            .summary
+            .contains(&pod_name(DEFAULT_POD_NAME_PREFIX, &run_id))
+    );
     // Idempotent: the same pod, and nothing to report.
     let again = Steps::default();
     env.ensure(&ws, &again).await.unwrap();
     assert!(again.0.read(|state| state.is_empty()));
-    let pod = c.pods().get(&pod_name(&run_id)).await.unwrap();
+    let pod = c
+        .pods()
+        .get(&pod_name(DEFAULT_POD_NAME_PREFIX, &run_id))
+        .await
+        .unwrap();
     let labels = pod.metadata.labels.unwrap();
     assert_eq!(labels["adam.vymalo.com/run"], run_hash(&run_id));
     assert_eq!(labels["app.kubernetes.io/managed-by"], "adam-agent");
@@ -509,7 +526,7 @@ async fn a_repository_image_moves_the_run_and_a_build_is_refused(c: &Cluster) {
     assert_eq!(run_image(c, &run).await.as_deref(), Some(image.as_str()));
     assert_eq!(
         c.pods()
-            .get(&pod_name(&run))
+            .get(&pod_name(DEFAULT_POD_NAME_PREFIX, &run))
             .await
             .unwrap()
             .metadata
@@ -562,7 +579,7 @@ async fn a_repository_image_moves_the_run_and_a_build_is_refused(c: &Cluster) {
 /// The image of the run container of the pod of `run`.
 async fn run_image(c: &Cluster, run: &str) -> Option<String> {
     c.pods()
-        .get(&pod_name(run))
+        .get(&pod_name(DEFAULT_POD_NAME_PREFIX, run))
         .await
         .unwrap()
         .spec
@@ -718,15 +735,24 @@ async fn the_admission_policy_refuses_everything_but_the_intended_pod(c: &Cluste
     let good = |run: &str| {
         let run_dir = PathBuf::from(format!("/work/workspaces/{run}"));
         let mounts = WorkspaceMounts::plan(template.workspace_path(), &run_dir, &[], &[]).unwrap();
-        template.render(run, &pod_name(run), placement, &mounts, None)
+        template.render(
+            run,
+            &pod_name(DEFAULT_POD_NAME_PREFIX, run),
+            placement,
+            &mounts,
+            None,
+        )
     };
     let accepted = c.run_id("adm-ok");
     pods.create(&PostParams::default(), &good(&accepted))
         .await
         .expect("the intended pod is accepted");
-    pods.delete(&pod_name(&accepted), &DeleteParams::default())
-        .await
-        .unwrap();
+    pods.delete(
+        &pod_name(DEFAULT_POD_NAME_PREFIX, &accepted),
+        &DeleteParams::default(),
+    )
+    .await
+    .unwrap();
 
     type Change = Box<dyn Fn(&mut Pod)>;
     let changes: Vec<(&str, Change)> = vec![
@@ -1025,7 +1051,7 @@ async fn a_run_pod_sees_only_its_own_run(c: &Cluster) {
     .expect("the mounts");
     let pod = template.render(
         RUN,
-        &pod_name(RUN),
+        &pod_name(DEFAULT_POD_NAME_PREFIX, RUN),
         Placement {
             namespace: &c.namespace,
             instance: &c.instance,
@@ -1036,14 +1062,19 @@ async fn a_run_pod_sees_only_its_own_run(c: &Cluster) {
     );
     let pods = c.pods();
     // A leftover of an earlier attempt is not this attempt's pod.
-    let _ = pods.delete(&pod_name(RUN), &DeleteParams::default()).await;
+    let _ = pods
+        .delete(
+            &pod_name(DEFAULT_POD_NAME_PREFIX, RUN),
+            &DeleteParams::default(),
+        )
+        .await;
     c.wait_for("an earlier pod to be gone", 60, async || c.gone(RUN).await)
         .await;
     pods.create(&PostParams::default(), &pod)
         .await
         .expect("the policy admits the pod with the run's own mounts");
     c.wait_for("the pod to be ready", 240, async || {
-        pods.get_opt(&pod_name(RUN))
+        pods.get_opt(&pod_name(DEFAULT_POD_NAME_PREFIX, RUN))
             .await
             .unwrap()
             .and_then(|p| p.status)
@@ -1197,9 +1228,12 @@ async fn a_run_pod_sees_only_its_own_run(c: &Cluster) {
     .await;
     assert_eq!(code, 0, "git works with the entries read-only: {out}");
 
-    pods.delete(&pod_name(RUN), &DeleteParams::default())
-        .await
-        .unwrap();
+    pods.delete(
+        &pod_name(DEFAULT_POD_NAME_PREFIX, RUN),
+        &DeleteParams::default(),
+    )
+    .await
+    .unwrap();
     c.wait_for("the pod to be gone", 60, async || c.gone(RUN).await)
         .await;
 }
@@ -1295,7 +1329,7 @@ async fn person_pod(c: &Cluster, person: &Person) {
     .expect("the mounts");
     let pod = template.render(
         person.run,
-        &pod_name(person.run),
+        &pod_name(DEFAULT_POD_NAME_PREFIX, person.run),
         Placement {
             namespace: &c.namespace,
             instance: &c.instance,
@@ -1306,7 +1340,10 @@ async fn person_pod(c: &Cluster, person: &Person) {
     );
     let pods = c.pods();
     let _ = pods
-        .delete(&pod_name(person.run), &DeleteParams::default())
+        .delete(
+            &pod_name(DEFAULT_POD_NAME_PREFIX, person.run),
+            &DeleteParams::default(),
+        )
         .await;
     c.wait_for("an earlier pod to be gone", 60, async || {
         c.gone(person.run).await
@@ -1316,7 +1353,7 @@ async fn person_pod(c: &Cluster, person: &Person) {
         .await
         .expect("the policy admits the pod with its person's mounts");
     c.wait_for("the pod to be ready", 240, async || {
-        pods.get_opt(&pod_name(person.run))
+        pods.get_opt(&pod_name(DEFAULT_POD_NAME_PREFIX, person.run))
             .await
             .unwrap()
             .and_then(|p| p.status)
@@ -1478,7 +1515,10 @@ async fn person_mirrors_against_a_real_cluster() {
     for person in [&ada, &bob] {
         cluster
             .pods()
-            .delete(&pod_name(person.run), &DeleteParams::default())
+            .delete(
+                &pod_name(DEFAULT_POD_NAME_PREFIX, person.run),
+                &DeleteParams::default(),
+            )
             .await
             .unwrap();
         cluster

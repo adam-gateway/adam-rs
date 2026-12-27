@@ -877,6 +877,34 @@ async fn a_copy_of_the_shipped_folder_is_the_embedded_agent() {
 
 /// The point of the feature: edit `instructions.md` in the folder and the model is sent the
 /// edited prompt, with no rebuild. The limit is still the process's (`max_check_cycles`).
+/// What the person who made the coder asks of it (`ADAM_AGENT_ADDITIONS_DIR`) is in the prompt as they
+/// wrote it, after the coder's own words, and braces in it are braces.
+#[tokio::test]
+async fn a_persons_additions_are_said_as_they_were_written() {
+    let fx = Fixture::new().await;
+    let mock = Arc::new(MockModel::new());
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(folder.path().join("agent")).unwrap();
+    std::fs::write(
+        folder.path().join("agent/instructions.md"),
+        "---\nname: k-1\ndescription: x\n---\n\nWrite {{name}} on every page.\n",
+    )
+    .unwrap();
+    let files = AgentFiles::load(None)
+        .unwrap()
+        .with_additions(Some(folder.path()))
+        .unwrap();
+    let coder = coder_from(&files, &fx, &mock);
+    let prompt = prompt_of(&coder);
+    let own = prompt
+        .find("Your name is Adam.")
+        .expect("the coder's words");
+    let added = prompt
+        .find("Write {{name}} on every page.")
+        .expect("the person's words, as written");
+    assert!(own < added);
+}
+
 #[tokio::test]
 async fn editing_the_folder_changes_what_the_model_is_sent() {
     let fx = Fixture::with(|s| {

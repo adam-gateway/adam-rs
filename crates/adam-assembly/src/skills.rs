@@ -69,6 +69,17 @@ fn skill_key(skill: &Skill) -> String {
 }
 
 impl SkillFiles {
+    /// Take the files `other` holds of `skill`.
+    pub(crate) fn take_skill(&mut self, other: &Self, skill: &Skill) {
+        let key = skill_key(skill);
+        for resource in &skill.resources {
+            let at = (key.clone(), resource.clone());
+            if let Some(bytes) = other.files.get(&at) {
+                self.files.insert(at, bytes.clone());
+            }
+        }
+    }
+
     /// The resources of an embedded agent and of its subagents, borrowed from the binary.
     pub(crate) fn from_embedded(agent: &EmbeddedAgent) -> Self {
         fn walk(agent: &EmbeddedAgent, out: &mut SkillFiles) {

@@ -753,7 +753,9 @@ pub async fn serve(
 ) -> anyhow::Result<()> {
     // The agent files first, for every role and before anything connects: a folder with a mistake
     // in it stops the process (exit 78) with every diagnostic, whether or not the database is up.
-    let files = AgentFiles::load(config.agent_dir.as_deref()).context("reading the agent files")?;
+    let files = AgentFiles::load(config.agent_dir.as_deref())
+        .and_then(|files| files.with_additions(config.agent_additions_dir.as_deref()))
+        .context("reading the agent files")?;
     files.log();
     // The process's own leaf (ADR 0109): asked for at once, so it is there by the first run; the model
     // client signs with it and `/readyz` follows it.

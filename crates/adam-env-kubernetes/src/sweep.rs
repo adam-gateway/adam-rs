@@ -480,7 +480,12 @@ mod tests {
     use crate::cpu::testkit::{FakeCpuSource, Reply, Scripted};
     use crate::fake::{OTHER, RUN, Steps, fixture_with_cpu, settings};
     use crate::guard::Thresholds;
-    use crate::names::pod_name;
+    use crate::names::DEFAULT_POD_NAME_PREFIX;
+
+    /// The name with the default prefix, which the rig's settings have.
+    fn pod_name(run: &str) -> String {
+        crate::names::pod_name(DEFAULT_POD_NAME_PREFIX, run)
+    }
 
     /// The run container asks for 250m, so 95 percent of it is this.
     const BUSY: u64 = 237_500_000;

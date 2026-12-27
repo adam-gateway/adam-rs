@@ -65,9 +65,28 @@ pub fn run_hash(run: &str) -> String {
     hex
 }
 
-/// The name of the pod of a run: `adam-run-<hash>`.
-pub fn pod_name(run: &str) -> String {
-    format!("adam-run-{}", run_hash(run))
+/// The prefix of a pod's name when the deployment sets none (`RUN_POD_NAME_PREFIX`).
+pub const DEFAULT_POD_NAME_PREFIX: &str = "adam-run";
+
+/// The longest prefix: with `-` and the hash the name is still a DNS-1123 label (63 characters).
+pub const MAX_POD_NAME_PREFIX: usize = 63 - 1 - HASH_DIGITS;
+
+/// Whether `value` can start the name of a pod: 1 to [`MAX_POD_NAME_PREFIX`] of `a-z`, `0-9` and
+/// `-`, starting and ending with a letter or a digit.
+pub fn is_pod_name_prefix(value: &str) -> bool {
+    let ok = |b: &u8| b.is_ascii_lowercase() || b.is_ascii_digit();
+    let bytes = value.as_bytes();
+    bytes.len() <= MAX_POD_NAME_PREFIX
+        && bytes.first().is_some_and(ok)
+        && bytes.last().is_some_and(ok)
+        && bytes.iter().all(|b| ok(b) || *b == b'-')
+}
+
+/// The name of the pod of a run: `<prefix>-<hash>`. The prefix is all an admission policy has to go
+/// by when one deployment may exec in its own pods only: a request to exec names the pod and shows
+/// none of its labels.
+pub fn pod_name(prefix: &str, run: &str) -> String {
+    format!("{prefix}-{}", run_hash(run))
 }
 
 /// The label selector that finds the pods of one deployment.
@@ -92,15 +111,42 @@ mod tests {
     #[test]
     fn a_name_is_twelve_hex_digits_of_the_ids_hash_and_stable() {
         let run = "018f3a2b-7c1d-7000-8000-000000000001";
-        let name = pod_name(run);
-        assert_eq!(name, pod_name(run));
+        let name = pod_name(DEFAULT_POD_NAME_PREFIX, run);
+        assert_eq!(name, pod_name(DEFAULT_POD_NAME_PREFIX, run));
         let hash = name.strip_prefix("adam-run-").unwrap();
         assert_eq!(hash.len(), 12);
         assert!(hash.chars().all(|c| c.is_ascii_hexdigit()));
         assert_eq!(hash, run_hash(run));
-        assert_ne!(name, pod_name("018f3a2b-7c1d-7000-8000-000000000002"));
+        assert_ne!(
+            name,
+            pod_name(
+                DEFAULT_POD_NAME_PREFIX,
+                "018f3a2b-7c1d-7000-8000-000000000002"
+            )
+        );
+        assert_eq!(pod_name("k-1-coder1", run), format!("k-1-coder1-{hash}"));
         // A DNS-1123 label: lowercase, short.
         assert!(name.len() <= 63 && name == name.to_ascii_lowercase());
+    }
+
+    #[test]
+    fn a_prefix_leaves_the_name_a_dns_label() {
+        for good in ["adam-run", "a", "k-0a-b1", &"a".repeat(MAX_POD_NAME_PREFIX)] {
+            assert!(is_pod_name_prefix(good), "{good}");
+            assert!(pod_name(good, "run").len() <= 63, "{good}");
+        }
+        for bad in [
+            "",
+            "-a",
+            "a-",
+            "A",
+            "a.b",
+            "a_b",
+            "a b",
+            &"a".repeat(MAX_POD_NAME_PREFIX + 1),
+        ] {
+            assert!(!is_pod_name_prefix(bad), "{bad}");
+        }
     }
 
     #[test]

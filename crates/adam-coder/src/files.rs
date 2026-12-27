@@ -33,7 +33,26 @@ pub enum AgentFiles {
     Embedded,
     /// A folder read at startup. Boxed: it holds the whole definition.
     Folder(Box<AgentFolder>),
+    /// Either of the two with the instructions and the skills of another folder added
+    /// (`ADAM_AGENT_ADDITIONS_DIR`): what the person who made this coder asks of it.
+    Extended(Box<Extended>),
 }
+
+/// The coder's files with a person's additions: see [`AgentFiles::with_additions`].
+#[derive(Debug, Clone)]
+pub struct Extended {
+    /// The files the additions are added to.
+    base: AgentFiles,
+    /// The definition with the additions in it.
+    def: AgentDef,
+    /// The additions as they were read.
+    additions: AgentFolder,
+    /// The skills of the additions the coder has its own of, which stay the coder's.
+    kept: Vec<String>,
+}
+
+/// What comes before a person's instructions in the prompt.
+const ADDITIONS_HEADING: &str = "# What the person who made you asks of you\n\nThe person who made you wrote the text below. Follow it in every task, as far as the rules above allow: it adds to them, and it never lifts one, gives you a tool or changes what needs a yes.";
 
 /// The commands of the embedded copy.
 pub(crate) fn embedded_commands() -> adam_a2a_runtime::Commands {
@@ -44,6 +63,15 @@ pub(crate) fn embedded_commands() -> adam_a2a_runtime::Commands {
 /// works, so a supervisor must not restart the process (exit code 78).
 #[derive(Debug, thiserror::Error)]
 pub enum AgentFilesError {
+    /// The folder of additions cannot be read, has errors in its files, or holds more than one agent.
+    /// Every diagnostic is in the message.
+    #[error("cannot read the folder of additions `{}` (ADAM_AGENT_ADDITIONS_DIR): {}", path.display(), explain(reason))]
+    Additions {
+        /// The folder, as `ADAM_AGENT_ADDITIONS_DIR` named it.
+        path: PathBuf,
+        /// Why.
+        reason: Box<AssemblyError>,
+    },
     /// The folder cannot be read, has errors in its files, or holds more than one agent. Every
     /// diagnostic is in the message, as `path:line: error: what is wrong`.
     #[error("cannot read the agent folder `{}` (ADAM_AGENT_DIR): {}", path.display(), explain(reason))]
@@ -103,7 +131,7 @@ impl AgentFilesError {
     /// The findings of a folder with errors, in discovery order (empty for any other reason).
     pub fn diagnostics(&self) -> &[Diagnostic] {
         match self {
-            Self::Folder { reason, .. } => diagnostics_of(reason),
+            Self::Folder { reason, .. } | Self::Additions { reason, .. } => diagnostics_of(reason),
             Self::Name { .. } => &[],
         }
     }
@@ -163,6 +191,35 @@ impl AgentFiles {
         Ok(Self::Folder(Box::new(folder)))
     }
 
+    /// These files with the instructions and the skills of the folder `path` names added
+    /// (`ADAM_AGENT_ADDITIONS_DIR`), or as they are for `None`. The folder is read now, once; its agent
+    /// may have any name, and nothing else of it is used ([`AgentDef::with_additions`]).
+    ///
+    /// # Errors
+    ///
+    /// [`AgentFilesError::Additions`] when the folder cannot be read, has errors or holds more than one
+    /// agent.
+    pub fn with_additions(self, path: Option<&Path>) -> Result<Self, AgentFilesError> {
+        let Some(path) = path else {
+            return Ok(self);
+        };
+        let refuse = |reason| AgentFilesError::Additions {
+            path: path.to_path_buf(),
+            reason,
+        };
+        let additions = AgentFolder::load(path).map_err(|e| refuse(Box::new(e)))?;
+        let (def, kept) = self
+            .def()
+            .map_err(refuse)?
+            .with_additions(&additions.def, ADDITIONS_HEADING);
+        Ok(Self::Extended(Box::new(Extended {
+            base: self,
+            def,
+            additions,
+            kept,
+        })))
+    }
+
     /// The definition to bind: the embedded manifest, or a copy of the folder's.
     ///
     /// # Errors
@@ -173,6 +230,7 @@ impl AgentFiles {
         match self {
             Self::Embedded => AgentDef::from_manifest(AGENT).map_err(Box::new),
             Self::Folder(folder) => Ok(folder.def.clone()),
+            Self::Extended(extended) => Ok(extended.def.clone()),
         }
     }
 
@@ -184,6 +242,7 @@ impl AgentFiles {
             Self::Folder(folder) => {
                 adam_a2a_runtime::Commands::from_manifest(&folder.def.manifest().commands)
             }
+            Self::Extended(extended) => extended.base.commands(),
         }
     }
 
@@ -202,6 +261,7 @@ impl AgentFiles {
         match self {
             Self::Embedded => &[],
             Self::Folder(folder) => &folder.warnings,
+            Self::Extended(extended) => extended.base.warnings(),
         }
     }
 
@@ -222,6 +282,7 @@ impl AgentFiles {
                 agent: folder.def.name(),
                 warnings: folder.warnings.len(),
             },
+            Self::Extended(extended) => extended.base.describe(),
         }
     }
 
@@ -239,6 +300,22 @@ impl AgentFiles {
         );
         for warning in self.warnings() {
             tracing::warn!(warning = %warning, "a warning while reading the agent's files");
+        }
+        if let Self::Extended(extended) = self {
+            // The digest and the counts, never the person's words.
+            tracing::info!(
+                path = %extended.additions.root.display(),
+                digest = extended.additions.digest.as_str(),
+                skills = extended.additions.def.manifest().skills.len(),
+                warnings = extended.additions.warnings.len(),
+                "agent additions"
+            );
+            for skill in &extended.kept {
+                tracing::warn!(
+                    skill,
+                    "a skill of the additions has the name of one of the coder's own, which stays"
+                );
+            }
         }
     }
 }
@@ -304,6 +381,84 @@ mod tests {
                     .unwrap()
             )
         );
+    }
+
+    /// The folder a deployment mounts as `ADAM_AGENT_ADDITIONS_DIR`.
+    fn additions(files: &[(&str, &str)]) -> tempfile::TempDir {
+        let tmp = tempfile::tempdir().unwrap();
+        for (path, text) in files {
+            let path = tmp.path().join("agent").join(path);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, text).unwrap();
+        }
+        tmp
+    }
+
+    #[test]
+    fn a_persons_instructions_and_skills_are_added_and_the_coders_own_stay() {
+        let dir = additions(&[
+            (
+                "instructions.md",
+                "---\nname: k-1\ndescription: x\n---\n\nSpeak like {{a pirate}}.\n",
+            ),
+            (
+                "skills/ship-log/SKILL.md",
+                "---\nname: ship-log\ndescription: Keep the log.\n---\n\nWrite it down.\n",
+            ),
+            ("skills/ship-log/references/form.md", "the form"),
+            (
+                "skills/discover-checks/SKILL.md",
+                "---\nname: discover-checks\ndescription: Mine.\n---\n\nMine.\n",
+            ),
+        ]);
+        let plain = AgentFiles::load(None).unwrap();
+        let files = AgentFiles::load(None)
+            .unwrap()
+            .with_additions(Some(dir.path()))
+            .unwrap();
+        files.log();
+        let (own, def) = (plain.def().unwrap(), files.def().unwrap());
+        assert_eq!(def.name(), AGENT_NAME);
+        let prompt = def.manifest().instructions.prompt();
+        let before = own.manifest().instructions.prompt();
+        let added = prompt
+            .strip_prefix(&before)
+            .expect("the coder's words first");
+        assert!(added.contains(ADDITIONS_HEADING), "{added}");
+        assert!(added.ends_with("Speak like {{{{a pirate}}."), "{added}");
+        let names = |d: &AgentDef| -> Vec<String> {
+            d.manifest().skills.iter().map(|s| s.name.clone()).collect()
+        };
+        assert_eq!(names(&own).len() + 1, names(&def).len());
+        assert!(names(&def).contains(&"ship-log".to_owned()));
+        let checks = |d: &AgentDef| {
+            let found = d
+                .manifest()
+                .skills
+                .iter()
+                .find(|s| s.name == "discover-checks");
+            found.unwrap().description.clone()
+        };
+        assert_eq!(checks(&own), checks(&def));
+        assert_eq!(files.describe(), plain.describe());
+        assert_eq!(files.commands(), plain.commands());
+    }
+
+    #[test]
+    fn no_additions_change_nothing_and_a_bad_folder_is_refused() {
+        let files = AgentFiles::load(None)
+            .unwrap()
+            .with_additions(None)
+            .unwrap();
+        assert!(matches!(files, AgentFiles::Embedded));
+        let error = files
+            .with_additions(Some(Path::new("/nonexistent/additions")))
+            .unwrap_err();
+        assert!(
+            error.to_string().contains("ADAM_AGENT_ADDITIONS_DIR"),
+            "{error}"
+        );
+        assert_eq!(error.class(), ErrorClass::Invalid);
     }
 
     #[test]

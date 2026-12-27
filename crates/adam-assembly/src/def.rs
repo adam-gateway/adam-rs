@@ -382,6 +382,41 @@ impl AgentDef {
         }
     }
 
+    /// Add the instructions and the skills of `additions` to the root agent's own, under `heading`: what
+    /// a person asks of an agent whose own words stay (`ADAM_AGENT_ADDITIONS_DIR`).
+    ///
+    /// * The text comes last in the prompt and is **plain**: a `{{` in it is two characters, never a
+    ///   placeholder, so no text a person writes can fail the bind or read a var.
+    /// * A skill comes with the files it bundles. A name the agent already has keeps the agent's own
+    ///   skill, and the answer names it, for the caller to log.
+    /// * Nothing else of `additions` is used: no name, card, tool, server, command or subagent.
+    #[must_use]
+    pub fn with_additions(mut self, additions: &Self, heading: &str) -> (Self, Vec<String>) {
+        let text = additions.manifest.instructions.prompt();
+        if !text.trim().is_empty() {
+            self.manifest.instructions.parts.push(InstructionPart {
+                file: "additions".to_owned(),
+                body: format!("{heading}\n\n{}", text.trim()).replace("{{", "{{{{"),
+            });
+        }
+        let mut kept = Vec::new();
+        for skill in &additions.manifest.skills {
+            if self
+                .manifest
+                .skills
+                .iter()
+                .any(|own| own.name == skill.name)
+            {
+                kept.push(skill.name.clone());
+                continue;
+            }
+            self.files.take_skill(&additions.files, skill);
+            self.manifest.skills.push(skill.clone());
+        }
+        self.manifest.skills.sort_by(|a, b| a.name.cmp(&b.name));
+        (self, kept)
+    }
+
     /// Leave the server `name` out of the root agent's own (`mcp.json`), so that `connect_mcp` does not connect it and the model
     /// has none of its tools. For a deployment that has nothing to give the server, such as an account. A name that is not there
     /// changes nothing; the servers of subagents are untouched.

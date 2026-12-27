@@ -57,6 +57,7 @@
 //! | `RUN_POD_TEMPLATE_FILE` | with `kubernetes`: the Pod (YAML or JSON) every run pod is made from: image, resources, priority class, security context, volumes, variables from Secrets, node affinity; the chart mounts it; an existing file | required with `kubernetes` |
 //! | `RUN_POD_NAMESPACE` | the namespace of the run pods: the coder's own | the ServiceAccount's namespace file; required when there is none |
 //! | `RUN_POD_INSTANCE` | the release's `app.kubernetes.io/instance`: the label that finds this deployment's pods; a label value | required with `kubernetes` |
+//! | `RUN_POD_NAME_PREFIX` | what the names of the run pods start with, `<prefix>-<hash of the run>`: up to 50 of `a-z`, `0-9` and `-`. A deployment with more than one coder in a namespace gives each its own, so that an admission policy can tell whose pod a request to exec names | `adam-run` |
 //! | `RUN_POD_CONTAINER` | the container of the template the commands run in | `run` |
 //! | `RUN_POD_EXEC_BINARY` | the program that runs one command in a pod (shipped in the image) | `adam-kube-exec` |
 //! | `RUN_POD_READY_TIMEOUT_SECS` | how long a pod may take to be ready: scheduling, pulling the image, starting | `300` |
@@ -75,6 +76,7 @@
 //! | `RUN_POD_CPU_GUARD_WARN_SECS` | rule R2, warn only: the CPU high for this long **even with tool activity** is logged and counted, never stopped; `0` is off, else 600 to 86400 | `0` |
 //! | `ADAM_EXTRA_MCP_FILE` | roles that run workers: a file of extra MCP servers, in the shape of `mcp.json`, added to the agent's own (the folder's, or the embedded copy's) before they connect; it must be an existing file, and a server name the agent already has is refused at startup (exit 78). A variable it names as `${VAR}` is hidden from every process the coder starts and its value is redacted from tool output, like the `mcp.json`'s own | unset: only the agent's own servers |
 //! | `ADAM_REFERENCES_FILE` | roles that run workers: a file of references, `{"references": [{"name", "url", "branch"?, "description"}]}`: repositories the agent may **read** beside the one it works on and never write, **added** to the `references:` of the agent's own files; it must be an existing file of valid references, and a name the agent already declares is refused at startup (exit 78). See [`tools::references`](crate::tools::references) | unset: only the agent's own references |
+//! | `ADAM_AGENT_ADDITIONS_DIR` | a folder of the same shape whose instructions and skills are **added** to the coder's own, read once at startup: what the person who made this coder asks of it. Its text is plain (no `{{placeholder}}`), a skill the coder already has keeps the coder's, and nothing else of the folder is used. It must exist and hold one agent | unset: nothing is added |
 //! | `ADAM_AGENT_DIR` | the folder that holds `agent/` (or `agent/` itself): the coder's instructions, card, skills and subagents, read once at startup by every role ([`AgentFiles`](crate::AgentFiles)); it must exist | unset: the copy embedded in the binary |
 //!
 //! # Roles
@@ -135,7 +137,7 @@
 use std::path::PathBuf;
 use std::time::Duration;
 
-use adam::AGENT_DIR_ENV;
+use adam::{AGENT_ADDITIONS_DIR_ENV, AGENT_DIR_ENV};
 use adam_a2a::AccessTier;
 use adam_cell::Lazy;
 use adam_code_host_github::{AppKey, AppOwners};
@@ -211,6 +213,7 @@ pub const ENV_ONLY: &[&str] = &[
 /// credentials, the workspace, the checks, the language servers, the background commands and where
 /// a run's processes run.
 const CODER_KEYS: &[Key] = &[
+    Key::new("agent.additions_dir", AGENT_ADDITIONS_DIR_ENV, Kind::String),
     Key::new(
         "agent.references_file",
         "ADAM_REFERENCES_FILE",
@@ -331,6 +334,7 @@ const CODER_KEYS: &[Key] = &[
     ),
     Key::new("run_pod.namespace", "RUN_POD_NAMESPACE", Kind::String),
     Key::new("run_pod.instance", "RUN_POD_INSTANCE", Kind::String),
+    Key::new("run_pod.name_prefix", "RUN_POD_NAME_PREFIX", Kind::String).default_value("adam-run"),
     Key::new("run_pod.container", "RUN_POD_CONTAINER", Kind::String).default_value("run"),
     Key::new("run_pod.exec_binary", "RUN_POD_EXEC_BINARY", Kind::String)
         .default_value("adam-kube-exec"),
@@ -419,6 +423,9 @@ pub fn keys() -> &'static [Key] {
 pub struct Config {
     /// What every agent binary reads: the role, the database, how the process is reached.
     pub service: ServiceConfig,
+    /// `ADAM_AGENT_ADDITIONS_DIR`: a folder whose instructions and skills are added to the coder's
+    /// own, an existing directory.
+    pub agent_additions_dir: Option<PathBuf>,
     /// `ADAM_AGENT_DIR`: the folder the agent's files are read from, an existing directory.
     /// `None`: the copy embedded in the binary. Every role reads it.
     pub agent_dir: Option<PathBuf>,
@@ -439,6 +446,7 @@ impl std::fmt::Debug for Config {
         f.debug_struct("Config")
             .field("service", &self.service)
             .field("agent_dir", &self.agent_dir)
+            .field("agent_additions_dir", &self.agent_additions_dir)
             .field("max_access_tier", &self.max_access_tier)
             .field("worker", &self.worker)
             .field("ignored", &self.ignored)
@@ -601,6 +609,8 @@ pub struct RunPodsConfig {
     pub namespace: String,
     /// `RUN_POD_INSTANCE`: a label value.
     pub instance: String,
+    /// `RUN_POD_NAME_PREFIX`.
+    pub name_prefix: String,
     /// `RUN_POD_CONTAINER`.
     pub container: String,
     /// `RUN_POD_EXEC_BINARY`.
@@ -633,6 +643,7 @@ impl RunPodsConfig {
             self.instance.clone(),
             worker,
         );
+        settings.pod_name_prefix.clone_from(&self.name_prefix);
         settings.container.clone_from(&self.container);
         settings.exec_client.clone_from(&self.exec_binary);
         settings.ready_timeout = self.ready_timeout;
@@ -783,6 +794,16 @@ impl RunPodsConfig {
             )),
             Some(_) => {}
         }
+        let name_prefix = get("RUN_POD_NAME_PREFIX")
+            .map(|v| v.trim().to_owned())
+            .filter(|v| !v.is_empty())
+            .unwrap_or_else(|| adam_env_kubernetes::DEFAULT_POD_NAME_PREFIX.to_owned());
+        if !adam_env_kubernetes::is_pod_name_prefix(&name_prefix) {
+            problems.push(format!(
+                "RUN_POD_NAME_PREFIX {name_prefix:?} cannot start a pod's name (1 to {} of a-z, 0-9 and `-`, starting and ending with a letter or a digit)",
+                adam_env_kubernetes::MAX_POD_NAME_PREFIX
+            ));
+        }
         let container = get("RUN_POD_CONTAINER")
             .map(|v| v.trim().to_owned())
             .unwrap_or_else(|| adam_env_kubernetes::DEFAULT_CONTAINER.to_owned());
@@ -813,6 +834,7 @@ impl RunPodsConfig {
             template_file: template_file?,
             namespace: namespace?,
             instance: instance?,
+            name_prefix,
             container,
             exec_binary: PathBuf::from(
                 get("RUN_POD_EXEC_BINARY").unwrap_or_else(|| "adam-kube-exec".to_owned()),
@@ -1243,6 +1265,24 @@ impl std::fmt::Debug for WorkerConfig {
     }
 }
 
+/// `ADAM_AGENT_ADDITIONS_DIR`, read through `get` (blank is unset): an existing directory, or `None`
+/// for a coder with its own words alone.
+pub(crate) fn parse_agent_additions_dir(
+    get: &impl Fn(&str) -> Option<String>,
+    problems: &mut Vec<String>,
+) -> Option<PathBuf> {
+    let path = PathBuf::from(get(AGENT_ADDITIONS_DIR_ENV)?);
+    if path.is_dir() {
+        return Some(path);
+    }
+    problems.push(format!(
+        "{AGENT_ADDITIONS_DIR_ENV} {:?} is not a directory (name the folder that holds `agent/`, or \
+         `agent/` itself; unset it to add nothing)",
+        path.display().to_string()
+    ));
+    None
+}
+
 /// `ADAM_AGENT_DIR`, read through `get` (blank is unset): an existing directory, or `None` for the
 /// copy embedded in the binary. Every role reads it, and so does `export`. A problem is added to
 /// `problems` when it names no directory.
@@ -1299,6 +1339,7 @@ impl Config {
         let service = ServiceConfig::parse(&lookup, &mut problems);
 
         let agent_dir = parse_agent_dir(&get, &mut problems);
+        let agent_additions_dir = parse_agent_additions_dir(&get, &mut problems);
 
         let max_access_tier = match get("MAX_ACCESS_TIER") {
             None => crate::tier::DEFAULT_MAX,
@@ -1344,6 +1385,7 @@ impl Config {
         Ok(Self {
             service,
             agent_dir,
+            agent_additions_dir,
             max_access_tier,
             worker,
             ignored,
@@ -3048,6 +3090,22 @@ mod tests {
     }
 
     #[test]
+    fn a_prefix_that_cannot_start_a_pods_name_and_additions_that_are_not_there_are_problems() {
+        let mut vars = full();
+        vars.insert("RUN_ENVIRONMENT", "kubernetes");
+        vars.insert("RUN_POD_NAME_PREFIX", "Coder_1");
+        vars.insert("ADAM_AGENT_ADDITIONS_DIR", "/nonexistent/additions");
+        let err = parse(&vars).unwrap_err();
+        for name in ["RUN_POD_NAME_PREFIX", "ADAM_AGENT_ADDITIONS_DIR"] {
+            assert!(
+                err.problems.iter().any(|p| p.starts_with(name)),
+                "{name}: {:?}",
+                err.problems
+            );
+        }
+    }
+
+    #[test]
     fn the_agent_dir_shows_in_debug_output() {
         let dir = tempfile::tempdir().unwrap();
         let shown = format!(
@@ -3721,6 +3779,7 @@ mod tests {
         assert_eq!(pods.template_file, dir.path().join("pod.yaml"));
         assert_eq!(pods.namespace, "coder-ns");
         assert_eq!(pods.instance, "coder");
+        assert_eq!(pods.name_prefix, "adam-run");
         assert_eq!(pods.container, "run");
         assert_eq!(pods.exec_binary, PathBuf::from("adam-kube-exec"));
         assert_eq!(pods.ready_timeout, Duration::from_secs(300));
@@ -3916,6 +3975,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut vars = kubernetes_vars(dir.path());
         vars.insert("RUN_POD_CONTAINER", "work".into());
+        vars.insert("RUN_POD_NAME_PREFIX", "k-1-coder1".into());
         vars.insert("RUN_POD_EXEC_BINARY", "/usr/local/bin/kx".into());
         vars.insert("RUN_POD_READY_TIMEOUT_SECS", "600".into());
         vars.insert("RUN_POD_IDLE_SECS", "0".into());
@@ -3929,6 +3989,7 @@ mod tests {
         else {
             panic!("kubernetes was asked for");
         };
+        assert_eq!(pods.name_prefix, "k-1-coder1");
         assert_eq!(pods.container, "work");
         assert_eq!(pods.exec_binary, PathBuf::from("/usr/local/bin/kx"));
         assert_eq!(pods.ready_timeout, Duration::from_secs(600));
