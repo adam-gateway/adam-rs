@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.51.1](https://github.com/vymalo/another-adam-rs/compare/v0.51.0...v0.51.1) (2026-12-27)
+
+
+### Bug Fixes
+
+* **coder:** a file that could not be shared is not called sent ([#1134](https://github.com/vymalo/another-adam-rs/issues/1134)) ([e16edb4](https://github.com/vymalo/another-adam-rs/commit/e16edb44327c834153b85e9dd0558b6a7899e4bf))
+* **coder:** a reply that names a file nobody got is told to send it ([#1132](https://github.com/vymalo/another-adam-rs/issues/1132)) ([9115e93](https://github.com/vymalo/another-adam-rs/commit/9115e938cf1dd3935f3cab1c296ef1f75e47ba58))
+
+
+### Chores
+
+* **deploy:** bump coder to sha-a28f36a ([46b8319](https://github.com/vymalo/another-adam-rs/commit/46b8319b9b8c7170eeae9509a1ba329baf38da04))
+
 ## [0.51.0](https://github.com/vymalo/another-adam-rs/compare/v0.50.0...v0.51.0) (2026-12-27)
 
 
