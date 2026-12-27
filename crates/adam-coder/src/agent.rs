@@ -24,6 +24,7 @@ use serde_json::{Value, json};
 
 use crate::files::AgentFiles;
 use crate::redact::Redactor;
+use crate::sent_files::{NOTHING_SENT, SEND_OR_SAY, claims_a_file, sent_since_the_person_wrote};
 use crate::tier;
 use crate::tools::admin::MERGE_PULL_REQUEST;
 use crate::tools::consent::{
@@ -1078,8 +1079,8 @@ fn person_sayings(state: &Conversation, inbox: &[Inbound]) -> Vec<Heard> {
             Message::User { content } => {
                 for (part, text) in content.iter().enumerate() {
                     let is_marker = at < state.messages.len() && state.is_omission_marker(at, part);
-                    // Nor is the turn that asks the model for choices ([`ASK_WITH_CHOICES`]).
-                    if !is_marker && text.as_text() != ASK_WITH_CHOICES {
+                    // Nor is a turn of ours ([`ASK_WITH_CHOICES`], [`SEND_OR_SAY`]).
+                    if !is_marker && ![ASK_WITH_CHOICES, SEND_OR_SAY].contains(&text.as_text()) {
                         said.push(Heard {
                             text: without_untrusted(text.as_text()),
                             when,
@@ -1335,18 +1336,45 @@ const ASK_WITH_CHOICES: &str = "Your reply ended with a question. The person ans
 /// the run has a turn left. A run asks for this once a reply: what comes back is taken as it is. The
 /// question a greeting is answered with has nothing to choose from ([`only_greeted`]).
 fn asked_in_words(state: &Conversation, output: &Value, max_turns: u32) -> Option<HeldReply> {
-    if output.get("truncated").and_then(Value::as_bool) == Some(true) || state.turns >= max_turns {
-        return None;
-    }
     if only_greeted(state) {
         return None;
     }
-    let text = output.get("text").and_then(Value::as_str)?;
-    let stream = output.get("stream").and_then(Value::as_str)?;
-    ends_with_a_question(&without_code_and_links(text)).then(|| HeldReply {
-        text: text.to_owned(),
-        stream: stream.to_owned(),
+    holdable(state, output, max_turns)
+        .filter(|held| ends_with_a_question(&without_code_and_links(&held.text)))
+}
+
+/// Whether the reply `output` says that a file went to the person when none did: the model gets one
+/// more turn to send it or to say so ([`SEND_OR_SAY`]).
+fn claimed_a_file(state: &Conversation, output: &Value, max_turns: u32) -> Option<HeldReply> {
+    holdable(state, output, max_turns).filter(|held| claims_a_file(state, &held.text))
+}
+
+/// The reply `output` as one that can be held while the model has another turn: it is whole, its stream
+/// is known (so it can be stated later), and the run has a turn left.
+fn holdable(state: &Conversation, output: &Value, max_turns: u32) -> Option<HeldReply> {
+    if output.get("truncated").and_then(Value::as_bool) == Some(true) || state.turns >= max_turns {
+        return None;
+    }
+    Some(HeldReply {
+        text: output.get("text").and_then(Value::as_str)?.to_owned(),
+        stream: output.get("stream").and_then(Value::as_str)?.to_owned(),
     })
+}
+
+/// Gives the model one more turn with `told`, and keeps the reply `held` until it is over.
+fn hold(mut state: Conversation, held: HeldReply, told: &str) -> Transition<Conversation> {
+    state.held_reply = Some(held);
+    Arc::make_mut(&mut state.messages).push(Message::user_text(told));
+    Transition::Continue(state)
+}
+
+/// Whether the reply is held because it named a file that did not go out ([`SEND_OR_SAY`]).
+fn held_for_a_file(state: &Conversation) -> bool {
+    state
+        .messages
+        .iter()
+        .rfind(|m| matches!(m, Message::User { .. }))
+        .is_some_and(|m| m.text() == SEND_OR_SAY)
 }
 
 /// Whether the conversation is a word or two of the person's and the reply to them ("Hi"). The reply
@@ -1362,6 +1390,10 @@ fn only_greeted(state: &Conversation) -> bool {
 /// Whether the model did something else than ask since it was told to ([`ASK_WITH_CHOICES`]): it called
 /// another tool, or the person wrote. The held reply is then no longer the question the run ends on.
 fn moved_on(state: &Conversation) -> bool {
+    // Sending the file takes tools: only the person's next word ends that.
+    if held_for_a_file(state) {
+        return false;
+    }
     let asked = state
         .messages
         .iter()
@@ -1426,12 +1458,27 @@ async fn settle_held(ctx: &Ctx, transition: &mut Transition<Conversation>) {
                 .unwrap_or_default()
                 .trim()
                 .to_owned();
+            let for_a_file = held_for_a_file(state);
+            let meant_none = for_a_file && said.trim_end_matches('.').eq_ignore_ascii_case("ok");
+            let mut added = Vec::new();
+            if !meant_none && !held.text.contains(&said) {
+                added.push(said.as_str());
+            }
+            // Told once, it neither sent the file nor said so: the person reads that nothing came.
+            if for_a_file
+                && !meant_none
+                && !sent_since_the_person_wrote(state)
+                && (added.is_empty() || claims_a_file(state, &said))
+            {
+                added.push(NOTHING_SENT);
+            }
             if let Value::Object(output) = output {
-                if held.text.contains(&said) {
+                if added.is_empty() {
                     output.insert("text".into(), json!(held.text));
                     output.insert("stream".into(), json!(held.stream));
                 } else {
-                    output.insert("text".into(), json!(format!("{}\n\n{said}", held.text)));
+                    let text = format!("{}\n\n{}", held.text, added.join("\n\n"));
+                    output.insert("text".into(), json!(text));
                     output.remove("stream");
                 }
             }
@@ -1657,11 +1704,18 @@ impl Agent for CoderAgent {
                 let notes = self.env.notes.load(&run).await.map_err(|e| {
                     AgentError::transient("cannot read the run notes").with_source(e)
                 })?;
+                let max_turns = self.assembly.root().limits().max_turns;
                 Ok(match self.verdict(&notes) {
                     Some(error) => Transition::Fail {
                         state,
                         error: redactor.failure_text(error),
                     },
+                    None if !holding
+                        && !is_limited(&output)
+                        && let Some(held) = claimed_a_file(&state, &output, max_turns) =>
+                    {
+                        hold(state, held, SEND_OR_SAY)
+                    }
                     None if notes.pull_request.is_some() => Transition::Done { state, output },
                     None => {
                         // The slots the run works in: a reference is read, so a run that only read
@@ -1706,17 +1760,9 @@ impl Agent for CoderAgent {
                                     error: redactor.failure_text(unattended_ending(&output)),
                                 }
                             } else if !holding
-                                && let Some(held) = asked_in_words(
-                                    &state,
-                                    &output,
-                                    self.assembly.root().limits().max_turns,
-                                )
+                                && let Some(held) = asked_in_words(&state, &output, max_turns)
                             {
-                                let mut state = state;
-                                state.held_reply = Some(held);
-                                Arc::make_mut(&mut state.messages)
-                                    .push(Message::user_text(ASK_WITH_CHOICES));
-                                Transition::Continue(state)
+                                hold(state, held, ASK_WITH_CHOICES)
                             } else {
                                 stop_as_question(ctx, state, output, !slots.is_empty()).await
                             }
