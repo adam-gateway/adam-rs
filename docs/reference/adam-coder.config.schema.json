@@ -258,6 +258,11 @@
     "agent": {
       "additionalProperties": false,
       "properties": {
+        "additions_dir": {
+          "description": "`coder` profile: a folder of the same shape whose instructions and skills are **added** to the coder's own, read once at startup.",
+          "type": "string",
+          "x-adam-env": "ADAM_AGENT_ADDITIONS_DIR"
+        },
         "dir": {
           "description": "the folder of `agent/` files, read once at startup by every role; must exist (else exit 78)",
           "type": "string",
@@ -1743,6 +1748,12 @@
           "description": "the release's `app.kubernetes.io/instance`, which finds this deployment's pods.",
           "type": "string",
           "x-adam-env": "RUN_POD_INSTANCE"
+        },
+        "name_prefix": {
+          "default": "adam-run",
+          "description": "what the names of run pods start with (`<prefix>-<hash of the run>`): up to 50 of `a-z`, `0-9` and `-`",
+          "type": "string",
+          "x-adam-env": "RUN_POD_NAME_PREFIX"
         },
         "namespace": {
           "description": "the namespace of run pods.",

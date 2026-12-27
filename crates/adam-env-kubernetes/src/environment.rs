@@ -121,6 +121,11 @@ enum Chosen {
 }
 
 impl Inner {
+    /// The name of the pod of `run`: the deployment's prefix and the run's hash.
+    pub(crate) fn pod_name(&self, run: &str) -> String {
+        pod_name(&self.settings.pod_name_prefix, run)
+    }
+
     /// Note that the pod of `run` is in use now.
     pub(crate) fn touch(&self, run: &str) {
         self.used
@@ -361,8 +366,8 @@ impl KubeEnvironment {
     }
 
     /// The name of the pod of `run`.
-    pub fn pod_name(run: &str) -> String {
-        pod_name(run)
+    pub fn pod_name(&self, run: &str) -> String {
+        self.inner.pod_name(run)
     }
 
     /// The pods of this deployment, by label.
@@ -914,7 +919,7 @@ impl Environment for KubeEnvironment {
     ) -> Result<Arc<dyn EnvSession>, EnvError> {
         let run = workspace.run().to_owned();
         self.inner.refuse_if_stopped(&run)?;
-        let name = pod_name(&run);
+        let name = self.inner.pod_name(&run);
         // Single-flight per run in this process; across workers, the pod's name is the lock (a
         // create that finds the pod there reuses it), and a dropped future leaves nothing but a pod
         // that the next call finds.
@@ -942,7 +947,7 @@ impl Environment for KubeEnvironment {
     async fn release(&self, run: &str) -> Result<(), EnvError> {
         let lock = self.inner.lock_of(run);
         let _held = lock.lock().await;
-        self.inner.delete(&pod_name(run)).await?;
+        self.inner.delete(&self.inner.pod_name(run)).await?;
         self.inner.forget(run);
         self.inner.stopped.with(|state| state.remove(run));
         Ok(())
@@ -1041,7 +1046,7 @@ impl Environment for KubeEnvironment {
         if self.inner.is_stopped(run) {
             return Ok(());
         }
-        let name = pod_name(run);
+        let name = self.inner.pod_name(run);
         // The lock of `ensure` and `release`: a pod that is being made is not looked at half made.
         let lock = self.inner.lock_of(run);
         let _held = lock.lock().await;

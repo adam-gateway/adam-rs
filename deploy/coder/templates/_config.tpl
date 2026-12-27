@@ -43,6 +43,7 @@ A2A_SCHEDULES_MIN_INTERVAL_SECS a2a.schedules_min_interval_secs i
 A2A_BINDINGS a2a.bindings l
 ACTIVITY_BEARER_TOKENS activity.bearer_tokens l
 ACTIVITY_LISTEN_ADDR activity.listen_addr s
+ADAM_AGENT_ADDITIONS_DIR agent.additions_dir s
 ADAM_AGENT_DIR agent.dir s
 ADAM_DATABASE_DIRECT_URL database.direct_url s
 ADAM_DATABASE_POOL_ACQUIRE_TIMEOUT_MS database.pool.acquire_timeout_ms i
@@ -187,6 +188,7 @@ RUN_POD_EXEC_BINARY run_pod.exec_binary s
 RUN_POD_IDLE_SECS run_pod.idle_secs i
 RUN_POD_INSTANCE run_pod.instance s
 RUN_POD_NAMESPACE run_pod.namespace s
+RUN_POD_NAME_PREFIX run_pod.name_prefix s
 RUN_POD_READY_TIMEOUT_SECS run_pod.ready_timeout_secs i
 RUN_POD_REPOSITORY_IMAGES run_pod.repository_images l
 RUN_POD_TEMPLATE_FILE run_pod.template_file s

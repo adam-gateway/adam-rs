@@ -56,6 +56,8 @@ activity:
   listen_addr: "example"
 
 agent:
+  # a folder of the same shape whose instructions and skills are **added** to the coder's own.
+  additions_dir: "/etc/adam/additions"
   # the folder of `agent/` files, read once at startup by every role; must exist (else exit 78)
   dir: "/opt/adam/agent"
   # a file of extra MCP servers in the shape of `mcp.json`, **added** to the agent's own (a name clash is exit 78)
@@ -423,6 +425,8 @@ run_pod:
   idle_secs: 900
   # the release's `app.kubernetes.io/instance`, which finds this deployment's pods.
   instance: "adam"
+  # what the names of run pods start with.
+  name_prefix: "coder-run"
   # the namespace of run pods.
   namespace: "adam"
   # how long a pod may take to be ready.

@@ -22,3 +22,9 @@ exactly one agent (`Error::NotOneAgent`): a process serves one. `digest` covers 
 the files its skills bundle, so a folder and the same files embedded by `build.rs` have one digest; log it to
 say which files a process runs. `AgentDef::from_dir(path)` is the one-shot form for a path that may hold
 several agents.
+
+## Add a person's words to an agent
+
+`AgentDef::with_additions(additions, heading)` adds the instructions and the skills of another definition to an agent's own.
+The coder does it with the folder `ADAM_AGENT_ADDITIONS_DIR` names. The text comes last and is plain, so `{{` in it is two
+characters. A skill the agent already has stays the agent's, and the answer names it. Nothing else of the folder is used.

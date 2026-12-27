@@ -83,8 +83,9 @@ pub use guard::{Activity, Finding, Observation, PodWindow, Rule, Thresholds, Ver
 pub use invocation::{DEFAULT_ADAM_EXEC, Invocation, Mode, UsageError, is_env_name, is_exec_id};
 pub use mounts::{Mount, SlotMount, WorkspaceMounts, WorktreeDirs};
 pub use names::{
-    INSTANCE_LABEL, MANAGED_BY, MANAGED_BY_LABEL, MOUNTS_ANNOTATION, RUN_ID_ANNOTATION, RUN_LABEL,
-    WORKER_ANNOTATION, is_label_value, pod_name, run_hash, selector,
+    DEFAULT_POD_NAME_PREFIX, INSTANCE_LABEL, MANAGED_BY, MANAGED_BY_LABEL, MAX_POD_NAME_PREFIX,
+    MOUNTS_ANNOTATION, RUN_ID_ANNOTATION, RUN_LABEL, WORKER_ANNOTATION, is_label_value,
+    is_pod_name_prefix, pod_name, run_hash, selector,
 };
 pub use settings::{
     CLIENT_ENV, DEFAULT_CONTAINER, GuardAction, GuardSettings, Settings, TOOLS_DIR,

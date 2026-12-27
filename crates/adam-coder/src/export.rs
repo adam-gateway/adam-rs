@@ -58,6 +58,7 @@ pub async fn run_with(
     let get = |name: &str| lookup(name).filter(|v| !v.trim().is_empty());
     let mut problems = Vec::new();
     let agent_dir = crate::config::parse_agent_dir(&get, &mut problems);
+    let additions_dir = crate::config::parse_agent_additions_dir(&get, &mut problems);
     let database_url = match get("DATABASE_URL") {
         Some(url) => SecretString::from(url),
         None => {
@@ -79,7 +80,9 @@ pub async fn run_with(
     };
     ConfigError::check(problems).context("reading the configuration")?;
 
-    let files = AgentFiles::load(agent_dir.as_deref()).context("reading the agent files")?;
+    let files = AgentFiles::load(agent_dir.as_deref())
+        .and_then(|files| files.with_additions(additions_dir.as_deref()))
+        .context("reading the agent files")?;
     files.log();
     let mut def = files
         .def()

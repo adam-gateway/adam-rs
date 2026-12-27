@@ -705,7 +705,12 @@ mod tests {
     use super::*;
     use adam_error::{Classify, ErrorClass};
 
-    use crate::names::{pod_name, run_hash};
+    use crate::names::{DEFAULT_POD_NAME_PREFIX, run_hash};
+
+    /// The name with the default prefix, which the rig's settings have.
+    fn pod_name(run: &str) -> String {
+        crate::names::pod_name(DEFAULT_POD_NAME_PREFIX, run)
+    }
 
     /// A log sink for the tests: what the environment logged at `warn` and above.
     #[derive(Clone, Default)]

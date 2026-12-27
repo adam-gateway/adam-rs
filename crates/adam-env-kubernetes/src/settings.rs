@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use crate::guard::Thresholds;
 use crate::invocation::DEFAULT_ADAM_EXEC;
+use crate::names::DEFAULT_POD_NAME_PREFIX;
 
 /// The directory the template mounts the tools in (`adam-exec`), read-only, in the run container.
 pub const TOOLS_DIR: &str = "/opt/adam/bin";
@@ -60,6 +61,9 @@ pub struct Settings {
     /// The release's `app.kubernetes.io/instance` label value (`RUN_POD_INSTANCE`): the pods this
     /// deployment lists, sweeps and counts are the ones that carry it.
     pub instance: String,
+    /// What the names of the pods start with (`RUN_POD_NAME_PREFIX`, `adam-run`): see
+    /// [`pod_name`](crate::pod_name).
+    pub pod_name_prefix: String,
     /// The worker making the pods (`WORKER_ID`, else the deployment's id): the idle timeout is that
     /// worker's own.
     pub worker: String,
@@ -113,6 +117,7 @@ impl Settings {
         Self {
             namespace: namespace.into(),
             instance: instance.into(),
+            pod_name_prefix: DEFAULT_POD_NAME_PREFIX.to_owned(),
             worker: worker.into(),
             container: DEFAULT_CONTAINER.to_owned(),
             exec_client: PathBuf::from("adam-kube-exec"),

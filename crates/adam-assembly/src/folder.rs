@@ -22,6 +22,11 @@ use crate::error::Error;
 /// `ADAM_AGENT_DIR=/etc/adam/agent`.
 pub const AGENT_DIR_ENV: &str = "ADAM_AGENT_DIR";
 
+/// The environment variable that names a folder whose instructions and skills are added to an
+/// agent's own: `ADAM_AGENT_ADDITIONS_DIR=/etc/adam/additions`. It never replaces a word or a skill
+/// of the agent: see [`AgentDef::with_additions`].
+pub const AGENT_ADDITIONS_DIR_ENV: &str = "ADAM_AGENT_ADDITIONS_DIR";
+
 /// The environment variable that names a file of extra MCP servers, in the shape of `mcp.json`
 /// (`{"mcpServers": {...}}`), to add to the agent's own at startup:
 /// `ADAM_EXTRA_MCP_FILE=/etc/adam/extra-mcp/mcp.json`. It adds servers to the folder's `mcp.json`

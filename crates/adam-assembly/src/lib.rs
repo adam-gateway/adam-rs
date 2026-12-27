@@ -193,8 +193,8 @@ pub use error::{
     SkillField, ToolClash,
 };
 pub use folder::{
-    AGENT_DIR_ENV, AgentFolder, EXTRA_MCP_FILE_ENV, agent_dir, agent_dir_from_env,
-    extra_mcp_file_from_env,
+    AGENT_ADDITIONS_DIR_ENV, AGENT_DIR_ENV, AgentFolder, EXTRA_MCP_FILE_ENV, agent_dir,
+    agent_dir_from_env, extra_mcp_file_from_env,
 };
 pub use groups::{
     FIND_TOOLS, GROUP_LOADER_PREFIX, Group, Groups, MAX_GROUP_NAME_CHARS, MAX_KEYWORD_CHARS,
