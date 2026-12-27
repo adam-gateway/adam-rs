@@ -3,8 +3,8 @@
 //! A file reaches the person only through a tool that hands it over (`share_file`, or an MCP tool's
 //! file). A model that wrote an archive in the worktree sometimes ends with "it is attached to this
 //! conversation" and never calls the tool (2026-12-27). The person then looks for a file that is
-//! nowhere. The model is told once and sends it or says so ([`SEND_OR_SAY`]); when it does neither,
-//! the reply gets a line that says that nothing was sent ([`NOTHING_SENT`]).
+//! nowhere. The model is told once and sends it or says so ([`SEND_OR_SAY`]); when nothing
+//! went out after that either, the reply gets a line that says so ([`NOTHING_SENT`]).
 //!
 //! What is read are the words, in the languages of [`HANDED_OVER`]. A claim in another language, or
 //! one that names no file, is not seen: this lowers the number of false claims, it proves nothing.
@@ -20,7 +20,7 @@ pub const SEND_OR_SAY: &str = "Your reply says that the person has a file, and n
     was sent. If a file cannot be sent, say so plainly in that line, and why. The person has your \
     reply, so do not repeat it. If your reply meant no file of yours, answer only `OK`.";
 
-/// What a reply ends with when it still says so and nothing was sent.
+/// What a reply ends with when the model was told and still nothing was sent.
 pub const NOTHING_SENT: &str = "No file was sent with this answer.";
 
 /// How a reply says that a file is with the person: English, German, French, Spanish, Portuguese.
