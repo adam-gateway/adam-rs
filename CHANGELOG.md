@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.50.0](https://github.com/vymalo/another-adam-rs/compare/v0.49.0...v0.50.0) (2026-12-27)
+
+
+### Features
+
+* **coder:** a person's instructions beside the coder's own, and a name prefix for run pods ([#1125](https://github.com/vymalo/another-adam-rs/issues/1125)) ([d67965d](https://github.com/vymalo/another-adam-rs/commit/d67965d62b4cb6721d821a319c073b92c9b6f275))
+
 ## [0.49.0](https://github.com/vymalo/another-adam-rs/compare/v0.48.0...v0.49.0) (2026-12-27)
 
 
