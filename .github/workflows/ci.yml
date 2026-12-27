@@ -5,16 +5,19 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, closed]
 
+# A pull request's group is its number, not its ref: once merged, `github.ref` is main. The run its closing starts skips every job
+# and takes the group, so GitHub cancels what is still queued or running at once, with no runner.
 concurrency:
   # A merge on main is a verification, so a push gets a group of its own per
   # commit: GitHub cancels a *pending* run when a newer one joins its group even
   # with `cancel-in-progress: false`, so a per-ref group on a busy main meant a
   # pending run was replaced by the next merge and never reached a verdict
   # (ANR-1360: d3281289, dfc99a8e and 5178c56c all ended `cancelled`). A pull
-  # request keeps the per-ref group: its next head supersedes the previous run,
+  # request keeps one group: its next head supersedes the previous run,
   # which is the cheap behaviour, and `cancel-in-progress` cancels it outright.
-  group: ci-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -41,6 +44,7 @@ jobs:
   # skipped reports `skipped`, which `lint` accepts — branch protection still sees the check.
   changes:
     name: changes
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -391,7 +395,7 @@ jobs:
     # `changes` is in the list so a failure in the decider cannot pass as "everything was skipped":
     # if it fails, this job fails with it.
     needs: [changes, fmt, clippy-default, clippy-features, doctest-default, doctest-features, rustdoc, embedded, sqlite-probe, sqlite-rusqlite-minimum, phone-targets, wasm-questions, windows-check, windows-test, macos-test, sandbox]
-    if: always()
+    if: always() && github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -545,6 +549,7 @@ jobs:
 
   # Every workflow file parses and is type-correct; shell in `run:` is shellchecked.
   actionlint:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -557,6 +562,7 @@ jobs:
   # The Homebrew formula writer of release.yml (ADR 0084, amended 2026-11-27): the golden formula and tap README for
   # fixed checksums and a Ruby syntax check of the formula. Needs no compiler.
   release-tools:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:

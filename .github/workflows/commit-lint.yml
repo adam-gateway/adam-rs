@@ -7,11 +7,13 @@ name: Commit Lint
 
 on:
   pull_request:
-    types: [opened, edited, synchronize, reopened]
+    types: [opened, edited, synchronize, reopened, closed]
 
 permissions:
   contents: read
 
+# A pull request's group is its number, not its ref: once merged, `github.ref` is main. The run its closing starts skips every job
+# and takes the group, so GitHub cancels what is still queued or running at once, with no runner.
 concurrency:
   group: commit-lint-${{ github.event.pull_request.number }}
   cancel-in-progress: true
@@ -22,7 +24,7 @@ jobs:
     # deletes the head branch and puts no head commit on `main`, so the range cannot resolve and
     # the check would report a red "not every subject is a Conventional Commit" on a change that
     # was never linted (ANR-1611). After a merge the title is already on `main`; nothing to lint.
-    if: github.event.pull_request.state == 'open'
+    if: github.event.pull_request.state == 'open' && github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:

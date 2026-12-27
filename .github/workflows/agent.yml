@@ -14,6 +14,7 @@ on:
   push:
     branches: [main]
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     paths:
       - crates/**
       - bin/**
@@ -31,8 +32,10 @@ on:
 env:
   IMAGE: ghcr.io/vymalo/another-adam-rs/agent
 
+# A pull request's group is its number, not its ref: once merged, `github.ref` is main. The run its closing starts skips every job
+# and takes the group, so GitHub cancels what is still queued or running at once, with no runner.
 concurrency:
-  group: "agent-image-${{ github.event_name == 'pull_request' && github.ref || github.sha }}"
+  group: "agent-image-${{ github.event.pull_request.number || github.sha }}"
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -41,6 +44,7 @@ permissions:
 jobs:
   dockerfile:
     name: lint the agent Dockerfile
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -50,6 +54,7 @@ jobs:
 
   image:
     name: build and smoke-test the agent image
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:

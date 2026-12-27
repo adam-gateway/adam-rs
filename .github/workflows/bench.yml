@@ -9,13 +9,16 @@ on:
       - 'tools/xtask/src/bench.rs'
       - '.github/workflows/bench.yml'
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     paths:
       - 'bench/**'
       - 'tools/xtask/src/bench.rs'
       - '.github/workflows/bench.yml'
 
+# A pull request's group is its number, not its ref: once merged, `github.ref` is main. The run its closing starts skips every job
+# and takes the group, so GitHub cancels what is still queued or running at once, with no runner.
 concurrency:
-  group: bench-${{ github.ref }}
+  group: bench-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -23,6 +26,7 @@ permissions:
 
 jobs:
   test:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     strategy:

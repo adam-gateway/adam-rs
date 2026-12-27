@@ -50,6 +50,7 @@ on:
     paths-ignore:
       - deploy/coder/values.yaml
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     paths:
       - crates/**
       - bin/**
@@ -88,8 +89,10 @@ env:
 # burst of merges replaced the v0.6.0 commit's run, and release.yml's gate reads that run (ANR-1195, ADR 0084
 # amended 2026-11-27). Every merge getting a group of its own would run a 90-minute build for each one in parallel.
 # coder.yml has no tag trigger: a tag's commit is reached by this main push, or by a dispatch on the tag.
+# A pull request's group is its number, not its ref: once merged, `github.ref` is main. The run its closing starts skips every job
+# and takes the group, so GitHub cancels what is still queued or running at once, with no runner.
 concurrency:
-  group: "coder-${{ github.event_name == 'pull_request' && github.ref || (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'chore: release')) && github.sha || github.ref }}"
+  group: "coder-${{ github.event.pull_request.number || (github.event_name == 'workflow_dispatch' || startsWith(github.event.head_commit.message, 'chore: release')) && github.sha || github.ref }}"
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -104,6 +107,7 @@ jobs:
   # `needs.image-push.outputs.pushed`, which is what should happen when there is no new image.
   changes:
     name: changes
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -142,6 +146,7 @@ jobs:
 
   helm:
     name: helm lint and template
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -300,6 +305,7 @@ jobs:
 
   dockerfile:
     name: lint Dockerfile
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -309,6 +315,7 @@ jobs:
 
   scripts:
     name: shell scripts and stub model
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -319,7 +326,7 @@ jobs:
 
   bump-dry-run:
     name: show the tag bump
-    if: github.event_name == 'pull_request'
+    if: github.event_name == 'pull_request' && github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
