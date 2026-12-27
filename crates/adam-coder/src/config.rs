@@ -973,6 +973,19 @@ impl GitHubAuth {
         )
     }
 
+    /// The accounts a GitHub App acts for, as the deployment names them: empty for a pinned installation and for `*`, whose accounts
+    /// only GitHub knows. `None` for a token and for no account.
+    pub fn app_accounts(&self) -> Option<Vec<String>> {
+        match self {
+            Self::App(GitHubAppConfig {
+                installations: AppInstallations::Owners(AppOwners::Only(owners)),
+                ..
+            }) => Some(owners.iter().cloned().collect()),
+            Self::App(_) => Some(Vec::new()),
+            _ => None,
+        }
+    }
+
     /// Whether the installation is found by the owner of each repository (a GitHub App with
     /// `GITHUB_APP_OWNERS`, no pin): a call to the GitHub MCP server then has to name its account, and
     /// `get_me` (an App is not a user) is refused.

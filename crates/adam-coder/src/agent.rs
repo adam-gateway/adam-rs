@@ -415,6 +415,12 @@ impl CoderAgent {
             Some(references) => bound.tool_source(references),
             None => bound,
         };
+        // Whose GitHub it is, and that a command needs no login: said by the process, because a person's own folder has a prompt
+        // that never mentions it.
+        let bound = match &env.settings.github_app_accounts {
+            Some(accounts) => bound.tool_source(crate::tools::github::GitHubSource::new(accounts)),
+            None => bound,
+        };
         let bound = bound
             // The tools of the conversation's endpoint, offered at every model turn.
             .tool_source(env.ui.source())

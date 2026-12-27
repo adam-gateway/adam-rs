@@ -38,7 +38,10 @@
 //! API. With a personal access token or a pinned installation one token serves every call, whatever
 //! the call is about. For an App that finds the installation of each owner a call must be about one
 //! account: a search that names none or several is an error result asking for one, and `get_me`
-//! (the authenticated *user*, which an App is not) is an error result.
+//! (the authenticated *user*, which an App is not) is an error result. An App with one account has no
+//! other to mean: a call that names none runs as that one. A call about an account the App does not act
+//! for runs with the token of the App's own (first) account, which reads the public repositories of
+//! everybody and nothing private of theirs.
 //!
 //! The listing at startup uses [`LISTING_ONLY_BEARER`], a placeholder of the form the server
 //! accepts: `tools/list` makes no request to GitHub (*verified 2026-10-03* against
@@ -47,7 +50,7 @@
 
 use adam::mcp::CallBearer;
 use adam_llm_agent::ToolError;
-use adam_workspace::{DynGitCredentials, RepoRef};
+use adam_workspace::{DynGitCredentials, RepoRef, WorkspaceError};
 use async_trait::async_trait;
 use secrecy::SecretString;
 use serde_json::{Map, Value};
@@ -257,6 +260,26 @@ impl GitHubReadBearer {
             .then(|| RepoRef::new(format!("https://{}/{owner}/{repo}", self.host), "main"))
     }
 
+    /// The accounts the credentials act for; none where they cannot say now, which only makes a message less helpful.
+    async fn accounts(&self) -> Vec<String> {
+        self.creds
+            .acts_for()
+            .await
+            .ok()
+            .flatten()
+            .unwrap_or_default()
+    }
+
+    /// The accounts as the end of a sentence, or nothing.
+    async fn for_accounts(&self) -> String {
+        let accounts = self.accounts().await;
+        if accounts.is_empty() {
+            String::new()
+        } else {
+            format!(" (it acts for: {})", accounts.join(", "))
+        }
+    }
+
     fn any_repository(&self) -> RepoRef {
         RepoRef::new(
             format!("https://{}/{ANY_REPOSITORY}/{ANY_REPOSITORY}", self.host),
@@ -288,18 +311,27 @@ impl CallBearer for GitHubReadBearer {
         let target = target_of(tool, arguments);
         let repository = if self.needs_owner {
             if tool == "get_me" {
-                return Err(ToolError::Permanent(
-                    "get_me is not available: the coder acts as a GitHub App, which is not a user. \
-                     Read what you need with the other tools, naming the owner and repository"
-                        .to_owned(),
-                ));
+                return Err(ToolError::Permanent(format!(
+                    "get_me is not available: the coder acts as a GitHub App, which is not a user{}. \
+                     `list_repositories` says for which accounts and repositories; read them with the \
+                     other tools, naming the owner and repository",
+                    self.for_accounts().await
+                )));
             }
-            match &target {
+            let named = match &target {
                 Target::Repository { owner, repo } => self.repository(owner, repo),
                 Target::Account(owner) => self.repository(owner, ANY_REPOSITORY),
-                Target::Several | Target::None => None,
+                // An App with one account has no other to mean: the call runs as that one.
+                Target::None => match self.accounts().await.as_slice() {
+                    [only] => self.repository(only, ANY_REPOSITORY),
+                    _ => None,
+                },
+                Target::Several => None,
+            };
+            match named {
+                Some(repository) => repository,
+                None => return Err(ask_for_one_account(&target, &self.for_accounts().await)),
             }
-            .ok_or_else(|| ask_for_one_account(&target))?
         } else {
             // One token serves every call: the repository only decides what the credentials look
             // at (the host, and their own redaction), and a name that is no URL component is not
@@ -311,15 +343,38 @@ impl CallBearer for GitHubReadBearer {
             }
             .unwrap_or_else(|| self.any_repository())
         };
-        self.creds
-            .token_for(&repository)
-            .await
-            .map_err(|e| workspace_error(&e))
+        let refused = match self.creds.token_for(&repository).await {
+            Ok(token) => return Ok(token),
+            Err(e) => e,
+        };
+        // A public repository of somebody else: the App acts for no such account, and needs not to. Its token for its own account
+        // reads what everybody may read and nothing more of theirs, and the server's tools only read.
+        if self.needs_owner
+            && let Target::Repository { owner, .. } | Target::Account(owner) = &target
+            && matches!(
+                refused,
+                WorkspaceError::Auth(_) | WorkspaceError::Invalid(_)
+            )
+        {
+            let accounts = self.accounts().await;
+            if !accounts.iter().any(|a| a.eq_ignore_ascii_case(owner))
+                && let Some(own) = accounts
+                    .first()
+                    .and_then(|a| self.repository(a, ANY_REPOSITORY))
+            {
+                return self
+                    .creds
+                    .token_for(&own)
+                    .await
+                    .map_err(|e| workspace_error(&e));
+            }
+        }
+        Err(workspace_error(&refused))
     }
 }
 
 /// What to tell the model when an App cannot choose an installation for a call.
-fn ask_for_one_account(target: &Target) -> ToolError {
+fn ask_for_one_account(target: &Target, accounts: &str) -> ToolError {
     let what = match target {
         Target::Several => "names more than one account",
         Target::Repository { .. } | Target::Account(_) => {
@@ -328,8 +383,8 @@ fn ask_for_one_account(target: &Target) -> ToolError {
         Target::None => "names no account",
     };
     ToolError::Permanent(format!(
-        "this call {what}. The coder acts as a GitHub App installed on several accounts and uses \
-         the installation of one account per call: give `owner` (and `repo`), or put exactly one \
+        "this call {what}. The coder acts as a GitHub App and uses the \
+         installation of one account per call{accounts}: give `owner` (and `repo`), or put exactly one \
          `org:`, `user:` or `repo:` qualifier in the `query`, and search one account at a time"
     ))
 }
@@ -363,6 +418,7 @@ mod tests {
     /// Credentials that remember what they were asked for and answer with a token that names it.
     #[derive(Default)]
     struct Recording {
+        accounts: Vec<String>,
         asked: Cell<Vec<String>>,
         fail: Cell<Option<WorkspaceError>>,
     }
@@ -375,6 +431,10 @@ mod tests {
                 Some(e) => Err(e),
                 None => Ok(SecretString::from(format!("ghs_token_for_{}", repo.url))),
             }
+        }
+
+        async fn acts_for(&self) -> Result<Option<Vec<String>>, WorkspaceError> {
+            Ok(Some(self.accounts.clone()))
         }
     }
 
@@ -715,6 +775,62 @@ mod tests {
             token(&one, "get_me", json!({})).await,
             "ghs_token_for_https://github.com/-/-"
         );
+    }
+
+    /// A person's own App has one account: a search that names none can only mean that one, and a refusal names it, so the model
+    /// never has to ask the person whose GitHub it is.
+    #[tokio::test]
+    async fn an_app_with_one_account_needs_no_name_and_says_which_it_is() {
+        let creds = Arc::new(Recording {
+            accounts: vec!["octocat".to_owned()],
+            ..Recording::default()
+        });
+        let one = bearer(&creds, true);
+        assert_eq!(
+            token(&one, "search_repositories", json!({"query": "cratestack"})).await,
+            "ghs_token_for_https://github.com/octocat/-"
+        );
+        for (tool, arguments) in [
+            ("get_me", json!({})),
+            ("search_code", json!({"query": "org:acme org:other"})),
+        ] {
+            let err = one.for_call(tool, &args(arguments)).await.unwrap_err();
+            assert!(err.to_string().contains("(it acts for: octocat)"), "{err}");
+        }
+        // Somebody else's public repository is read with the App's own token; a refusal about its own account stays one.
+        creds
+            .fail
+            .set(Some(WorkspaceError::Invalid("not in the list".to_owned())));
+        assert_eq!(
+            token(
+                &one,
+                "get_file_contents",
+                json!({"owner": "cratestack", "repo": "cratestack"})
+            )
+            .await,
+            "ghs_token_for_https://github.com/octocat/-"
+        );
+        creds
+            .fail
+            .set(Some(WorkspaceError::Auth("not installed".to_owned())));
+        let err = one
+            .for_call(
+                "get_file_contents",
+                &args(json!({"owner": "Octocat", "repo": "r"})),
+            )
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("not installed"), "{err}");
+        // With two, a call still has to say which.
+        let creds = Arc::new(Recording {
+            accounts: vec!["acme".to_owned(), "octocat".to_owned()],
+            ..Recording::default()
+        });
+        let err = bearer(&creds, true)
+            .for_call("search_code", &args(json!({"query": "fn main"})))
+            .await
+            .unwrap_err();
+        assert!(err.to_string().contains("acme, octocat"), "{err}");
     }
 
     #[test]

@@ -15,8 +15,9 @@ use serde_json::json;
 use adam_workspace::DynGitCredentials;
 use adam_workspace::RepoRef;
 use adam_workspace::{
-    Checks, CodeHost, CreatedRepository, MergePullRequest, MergedPullRequest, NewPullRequest,
-    NewRepository, NewSignedCommit, OwnerKind, PullRequest, PullRequestStatus, TreeChangeKind,
+    Checks, CodeHost, CreatedRepository, ListedRepository, MergePullRequest, MergedPullRequest,
+    NewPullRequest, NewRepository, NewSignedCommit, OwnerKind, PullRequest, PullRequestStatus,
+    RepositoryPage, TreeChangeKind,
 };
 use adam_workspace::{WorkspaceError, WorkspaceResult};
 
@@ -30,6 +31,8 @@ const API_VERSION: &str = "2022-11-28";
 /// Check runs read for one commit: a page and how many pages. More are reported as unfinished.
 const CHECK_RUNS_PER_PAGE: u32 = 100;
 const MAX_CHECK_RUN_PAGES: u32 = 3;
+/// Repositories read in one page: the most GitHub gives.
+const REPOSITORIES_PER_PAGE: usize = 100;
 const DEFAULT_USER_AGENT: &str = concat!("adam-workspace/", env!("CARGO_PKG_VERSION"));
 
 /// GitHub REST client implementing [`CodeHost`].
@@ -499,6 +502,53 @@ impl CodeHost for GitHub {
             html_url: found.html_url,
             default_branch: found.default_branch.unwrap_or_else(|| "main".to_owned()),
         }))
+    }
+
+    #[tracing::instrument(skip(self, host_repo), fields(repo = %host_repo.url))]
+    async fn list_repositories(
+        &self,
+        host_repo: &RepoRef,
+        page: u32,
+    ) -> Result<RepositoryPage, WorkspaceError> {
+        #[derive(Deserialize)]
+        struct Listed {
+            full_name: String,
+            #[serde(default)]
+            private: bool,
+            #[serde(default)]
+            archived: bool,
+        }
+        #[derive(Deserialize)]
+        struct Page {
+            repositories: Vec<Listed>,
+        }
+        let token = self.creds.token_for(host_repo).await?;
+        let resp = self
+            .request(
+                Method::GET,
+                &format!("/installation/repositories?per_page={REPOSITORIES_PER_PAGE}&page={page}"),
+                &token,
+            )
+            .send()
+            .await
+            .map_err(|e| transport(e, &token))?;
+        let read: Page = check(resp, &token)
+            .await?
+            .json()
+            .await
+            .map_err(|e| decode_error(e, &token))?;
+        Ok(RepositoryPage {
+            more: read.repositories.len() >= REPOSITORIES_PER_PAGE,
+            repositories: read
+                .repositories
+                .into_iter()
+                .map(|r| ListedRepository {
+                    full_name: r.full_name,
+                    private: r.private,
+                    archived: r.archived,
+                })
+                .collect(),
+        })
     }
 
     #[tracing::instrument(skip(self, host_repo), fields(owner))]

@@ -2945,3 +2945,64 @@ async fn a_repository_skill_that_allows_a_tool_does_not_lift_the_tier() {
     assert_eq!(adam_coder::tier::needs("load_skill"), AccessTier::Plan);
     assert_eq!(adam_coder::tier::needs("read_skill_file"), AccessTier::Plan);
 }
+
+// ---------------------------------------------------------------------------- the person's own GitHub
+
+/// A rig for a GitHub App that acts for `octocat`, whose installation has three repositories.
+async fn listing_rig() -> Rig {
+    use wiremock::matchers::{method, path};
+    let fx = Fixture::new().await.acting_for(&["octocat"]);
+    wiremock::Mock::given(method("GET"))
+        .and(path("/installation/repositories"))
+        .respond_with(wiremock::ResponseTemplate::new(200).set_body_json(json!({
+            "total_count": 3,
+            "repositories": [
+                {"full_name": "octocat/another-spiking", "private": true},
+                {"full_name": "octocat/site", "private": false},
+                {"full_name": "octocat/old", "private": false, "archived": true},
+            ],
+        })))
+        .mount(&fx.github)
+        .await;
+    Rig::new(fx.tweaked(|s| s.github_app_accounts = Some(vec!["octocat".to_owned()])))
+}
+
+#[tokio::test]
+async fn a_github_app_lists_its_accounts_and_repositories_and_a_token_has_no_such_tool() {
+    let rig = listing_rig().await;
+    let all = rig.call("list_repositories", json!({})).await.unwrap();
+    assert_eq!(
+        all.content,
+        "octocat:\n  octocat/another-spiking, private\n  octocat/site\n  octocat/old, archived (read only)"
+    );
+    let some = rig
+        .call("list_repositories", json!({"query": "SPIK"}))
+        .await
+        .unwrap();
+    assert_eq!(some.content, "octocat:\n  octocat/another-spiking, private");
+    let none = rig
+        .call("list_repositories", json!({"query": "nothing"}))
+        .await
+        .unwrap();
+    assert_eq!(none.content, "octocat:\n  none");
+    // Reading the list is allowed under every tier, and grants nothing.
+    assert_eq!(
+        adam_coder::tier::known("list_repositories"),
+        Some(AccessTier::Plan)
+    );
+    let token = Fixture::new().await;
+    assert!(coder_tools(&token.env).get("list_repositories").is_none());
+}
+
+/// A person's own agent has a prompt that never mentions GitHub: the process says whose account it is, on every turn.
+#[tokio::test]
+async fn the_model_is_told_the_account_and_that_no_login_is_needed() {
+    let rig = listing_rig().await;
+    let (requests, _) = drive(&rig.fx, "I connected gh", None, |mock| {
+        mock.push_text("Good.");
+    })
+    .await;
+    let system = serde_json::to_string(&requests[0]).unwrap();
+    assert!(system.contains("You act for `octocat`."), "{system}");
+    assert!(system.contains("Commands have no `gh`"), "{system}");
+}

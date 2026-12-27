@@ -615,6 +615,36 @@ mod create {
         client(&server).create_repository(request).await.unwrap();
     }
 
+    /// The list is the installation's: what the person chose for the App, private ones included. A full page has a next one.
+    #[tokio::test]
+    async fn the_repositories_of_the_installation_are_listed_page_by_page() {
+        let server = MockServer::start().await;
+        let listed = |n: usize| {
+            let repositories: Vec<_> = (0..n)
+                .map(|i| json!({"full_name": format!("acme/r{i}"), "private": i == 0}))
+                .collect();
+            json!({"total_count": 101, "repositories": repositories})
+        };
+        for (page, n) in [("1", 100), ("2", 1)] {
+            Mock::given(method("GET"))
+                .and(path("/installation/repositories"))
+                .and(query_param("per_page", "100"))
+                .and(query_param("page", page))
+                .and(header("authorization", format!("Bearer {TOKEN}").as_str()))
+                .respond_with(ResponseTemplate::new(200).set_body_json(listed(n)))
+                .expect(1)
+                .mount(&server)
+                .await;
+        }
+        let host = client(&server);
+        let first = host.list_repositories(&at("acme", "-"), 1).await.unwrap();
+        assert!(first.more && first.repositories.len() == 100);
+        assert!(first.repositories[0].private && !first.repositories[1].private);
+        let last = host.list_repositories(&at("acme", "-"), 2).await.unwrap();
+        assert!(!last.more);
+        assert_eq!(last.repositories[0].full_name, "acme/r0");
+    }
+
     #[tokio::test]
     async fn a_repository_that_exists_is_found_and_one_that_does_not_is_none() {
         let server = MockServer::start().await;

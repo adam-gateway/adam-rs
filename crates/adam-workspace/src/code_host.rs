@@ -77,6 +77,21 @@ pub trait CodeHost: Send + Sync + 'static {
         Ok(None)
     }
 
+    /// One page (from 1) of the repositories the credentials of `host_repo` may use in the account that owns it: for a GitHub
+    /// App, those chosen for its installation there. Only the host and the owner of `host_repo` matter.
+    ///
+    /// The default is an error, as for [`create_repository`](Self::create_repository).
+    async fn list_repositories(
+        &self,
+        host_repo: &RepoRef,
+        page: u32,
+    ) -> Result<RepositoryPage, WorkspaceError> {
+        let _ = (host_repo, page);
+        Err(WorkspaceError::Invalid(
+            "this code host cannot list repositories".to_owned(),
+        ))
+    }
+
     /// Whether `owner` is a person or an organisation on the host that `host_repo` is on (the
     /// credentials and the host check are those of `host_repo`; only its host matters).
     ///
@@ -395,6 +410,26 @@ pub struct CreatedRepository {
     pub html_url: String,
     /// The branch a first push creates (what the host says: `main`).
     pub default_branch: String,
+}
+
+/// A repository as [`CodeHost::list_repositories`] lists it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ListedRepository {
+    /// `owner/name` as the host spells it.
+    pub full_name: String,
+    /// Only people with access see it.
+    pub private: bool,
+    /// Nothing can be pushed to it.
+    pub archived: bool,
+}
+
+/// One page of [`CodeHost::list_repositories`].
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct RepositoryPage {
+    /// The repositories, in the host's order.
+    pub repositories: Vec<ListedRepository>,
+    /// There is a next page.
+    pub more: bool,
 }
 
 /// Shared handle to a [`CodeHost`] implementation.

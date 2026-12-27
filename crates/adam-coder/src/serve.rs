@@ -160,6 +160,7 @@ async fn build_agent(
     // `GITHUB_APP_OWNERS=*` is not such a list: it needs `CREATE_REPO_OWNERS`.
     settings.create_for_installed_owners = worker.github.names_its_accounts();
     settings.github_account = worker.github.is_some();
+    settings.github_app_accounts = worker.github.app_accounts();
     settings.max_access_tier = max_access_tier;
     settings.check_timeout = worker.check_timeout;
     settings.environment_start = worker.run_environment.start_bound();

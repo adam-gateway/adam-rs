@@ -124,6 +124,7 @@ pub mod environment;
 pub mod files;
 pub mod find;
 pub(crate) mod gitcli;
+pub mod github;
 pub mod inspect;
 pub(crate) mod lifecycle;
 pub mod lsp;
@@ -263,6 +264,9 @@ pub struct CoderSettings {
     /// Whether the coder has a GitHub account (`true`). `false` for `GITHUB_AUTH=none`: the prompt then says that there is none and
     /// what can be done without one, and `create_repository` is not offered.
     pub github_account: bool,
+    /// The coder is a GitHub App, which acts for these accounts; an empty list is "wherever it is installed". `None` (a token, or no
+    /// account): [`list_repositories`](github::LIST_REPOSITORIES) is not offered and the prompt says nothing of it.
+    pub github_app_accounts: Option<Vec<String>>,
     /// The highest access tier a run may work under, whatever a message asks for
     /// (`MAX_ACCESS_TIER`): the tools check it against the tier the notes hold. The default is
     /// [`DEFAULT_MAX`](crate::tier::DEFAULT_MAX), `auto`: renaming and deleting a repository are
@@ -371,6 +375,7 @@ impl CoderSettings {
             create_repo_owners: Vec::new(),
             create_for_installed_owners: false,
             github_account: true,
+            github_app_accounts: None,
             max_access_tier: crate::tier::DEFAULT_MAX,
             environment_start: Duration::ZERO,
             background_commands_max: 4,
@@ -1160,6 +1165,11 @@ pub fn coder_tools(env: &Arc<ToolEnv>) -> ToolSet {
         ToolSet::new().tool(create::CreateRepository)
     } else {
         ToolSet::new()
+    };
+    let creating = if env.settings.github_app_accounts.is_some() {
+        creating.tool(github::ListRepositories)
+    } else {
+        creating
     };
     let looking = tools![
         inspect::RunCommand,
