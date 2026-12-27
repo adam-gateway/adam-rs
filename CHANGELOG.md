@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.49.0](https://github.com/vymalo/another-adam-rs/compare/v0.48.0...v0.49.0) (2026-12-27)
+
+
+### Features
+
+* **coder:** a slim image for a coder whose commands run in pods of their own ([#1123](https://github.com/vymalo/another-adam-rs/issues/1123)) ([9f8cc90](https://github.com/vymalo/another-adam-rs/commit/9f8cc9030c60e6e9a50afae1c580cf583938389a))
+
+
+### Chores
+
+* **deploy:** bump coder to sha-2698f9a ([8b911f3](https://github.com/vymalo/another-adam-rs/commit/8b911f3be60a20ff309f51e27d3d3e3297029bd2))
+* **deploy:** bump coder to sha-d939a93 ([968cde6](https://github.com/vymalo/another-adam-rs/commit/968cde660ac8fcce5044b43a1c930cb6abb6c8c0))
+
 ## [0.48.0](https://github.com/vymalo/another-adam-rs/compare/v0.47.0...v0.48.0) (2026-12-26)
 
 
