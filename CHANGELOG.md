@@ -1,5 +1,28 @@
 # Changelog
 
+## [0.51.0](https://github.com/vymalo/another-adam-rs/compare/v0.50.0...v0.51.0) (2026-12-27)
+
+
+### Features
+
+* **coder:** a GitHub App knows its accounts, lists its repositories and reads public ones ([#1130](https://github.com/vymalo/another-adam-rs/issues/1130)) ([a28f36a](https://github.com/vymalo/another-adam-rs/commit/a28f36a33e89cf7c71ee05aa68a476440a220f48))
+* **coder:** ask with choices when a reply ends with a question ([#1131](https://github.com/vymalo/another-adam-rs/issues/1131)) ([7c024ab](https://github.com/vymalo/another-adam-rs/commit/7c024ab6fa6aceb7f5ac4003f77ac2aed66cabbe))
+
+
+### Continuous Integration
+
+* leave no job waiting once a pull request is closed ([#1129](https://github.com/vymalo/another-adam-rs/issues/1129)) ([24639af](https://github.com/vymalo/another-adam-rs/commit/24639af2ba90e50a1b2e6ae2fdcc036801fff013))
+* stop a pull request's runs when it closes ([#1128](https://github.com/vymalo/another-adam-rs/issues/1128)) ([6d3e42c](https://github.com/vymalo/another-adam-rs/commit/6d3e42c7099c944a9fc12564e5a2c88b12bcc1c8))
+
+
+### Chores
+
+* **deploy:** bump coder to sha-149015f ([53f36c0](https://github.com/vymalo/another-adam-rs/commit/53f36c006b86b5044ca2360e2dfd848db1809924))
+* **deploy:** bump coder to sha-24639af ([d6af1e7](https://github.com/vymalo/another-adam-rs/commit/d6af1e72742a30ebe2cef476bd53cebc67a666f5))
+* **deploy:** bump coder to sha-6d3e42c ([f2ceaaa](https://github.com/vymalo/another-adam-rs/commit/f2ceaaa5a264b7cfe3bd40698d8ed194b175c96f))
+* **deploy:** bump coder to sha-7c27d45 ([601f82e](https://github.com/vymalo/another-adam-rs/commit/601f82ef7ddb5d7790e1f0de273a1393ec44318d))
+* **deploy:** bump coder to sha-d67965d ([fc5bfd0](https://github.com/vymalo/another-adam-rs/commit/fc5bfd0280dd5234ff9f3c363685567bfb300b8e))
+
 ## [0.50.0](https://github.com/vymalo/another-adam-rs/compare/v0.49.0...v0.50.0) (2026-12-27)
 
 
