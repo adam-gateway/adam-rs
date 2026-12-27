@@ -8,7 +8,7 @@ A folder agent that needs no toolchain runs from the much smaller [agent image](
 docker buildx build -f docker/coder/Dockerfile .
 ```
 
-**One image comes from this file.** adam signs no model call (the owner's decision of 2026-12-03): the person's envelope
+**Two images come from this file:** the one above, and [the slim one](#the-slim-image). adam signs no model call (the owner's decision of 2026-12-03): the person's envelope
 and its binding travel with each call and the gateway checks them. The binaries exit 78 on any `TURN_SIGNING_*`,
 `TURN_VERIFY_*` or `RUN_CERT_*` setting, naming it. The `coder-signed` image and the `run-signer` sidecar no longer exist.
 
@@ -37,6 +37,19 @@ the Dart server, taplo, yaml-language-server, vscode-json-language-server, bash-
 docker-langserver and clangd; ADR 0044, ADR 0091) and a pinned CPython at `/opt/python`. The `image` job of
 `coder.yml` runs the real-server tests in the built image and fails when one is missing.
 
+## The slim image
+
+`docker buildx build -f docker/coder/Dockerfile --target slim .` makes the coder without the toolchains: Debian, git, tini,
+the five binaries and `github-mcp-server`. A release publishes it as `coder:X.Y.Z-slim`, signed as the other one is. It is
+135 MB compressed, against 3.3 GB (measured on 2026-12-27 with the binaries of 0.48.0).
+
+Use it when the coder's commands run in pods of their own (`runPods`). The coder then starts git, `adam-kube-exec` and
+its sidecars only, and the run pod's image brings the compilers, the language servers and the browser. The egress proxy, the
+git sandbox and the init container of a run pod work from it too. Without run pods, use the full image: a repository's
+commands run beside the coder there.
+
+## Certificates
+
 Static linking brings no certificates: the binaries that speak HTTPS (`adam-agent`,
 `adam-kube-exec`) read the system's CA bundle, so an image that runs them without one cannot reach an HTTPS
 gateway, GitHub or a git remote.
@@ -46,7 +59,7 @@ gateway, GitHub or a git remote.
 | Script | What it checks |
 |---|---|
 | `cargo xtask image static-smoke <image>` | `file` says each binary is static, the image's default user is 10001, and each starts in `debian:bookworm-slim` and Alpine as uid 10001, ending on its configuration error (78; 64 for `adam-kube-exec`), never a loader error |
-| `cargo xtask image container-smoke <image>` | the coder starts under tini twice against a stub model (needs a Postgres): with the defaults it serves no standard A2A binding and no docs, with `A2A_BINDINGS=standard` and `A2A_DOCS=true` it serves both bindings fail-closed and takes a task to completion |
+| `cargo xtask image container-smoke <image>` | the coder starts under tini twice against a stub model (needs a Postgres): with the defaults it serves no standard A2A binding and no docs, with `A2A_BINDINGS=standard` and `A2A_DOCS=true` it serves both bindings fail-closed and takes a task to completion. `--slim` expects the slim image: no toolchain in it |
 | `cargo xtask image agent-smoke <image>` | the same two starts of the image with `--entrypoint tini -- adam-agent` |
 | `cargo xtask image http-smoke <base-url> <bearer-token>` | the HTTP checks of one start: `EXPECT_STANDARD=false` (default) asserts the card lists no interface and `/`, HTTP+JSON, `/docs`, `/openapi.json` and `/rpc` are not served; `EXPECT_STANDARD=true` asserts both bindings, the docs, 401 without a token and one task (run by the container and agent smoke tests) |
 | `test/github-mcp-tools.sh` | the GitHub MCP server lists the coder's read tools over stdio, with no credential |

@@ -23,7 +23,12 @@ pub enum Cmd {
     Static { image: String },
     /// The coder image as the coder: its tools, its auth, one task, and SIGTERM
     #[command(name = "container-smoke")]
-    Container { image: String },
+    Container {
+        image: String,
+        /// The image is the slim one (`--target slim`): no toolchain is expected, and none may be there
+        #[arg(long)]
+        slim: bool,
+    },
     /// adam-agent in the coder image, with an example folder (AGENT_FOLDER names another)
     #[command(name = "agent-smoke")]
     Agent { image: String },
@@ -43,7 +48,14 @@ pub enum Cmd {
 pub fn run(cmd: Cmd) -> Result<()> {
     match cmd {
         Cmd::Static { image } => static_binaries::run(&image),
-        Cmd::Container { image } => coder::run(&image),
+        Cmd::Container { image, slim } => {
+            let kind = if slim {
+                coder::Image::Slim
+            } else {
+                coder::Image::Full
+            };
+            coder::run(&image, kind)
+        }
         Cmd::Agent { image } => agent::run(&image, agent::Image::Coder),
         Cmd::AgentImage { image } => agent::run(&image, agent::Image::Slim),
         Cmd::Http { base, token } => {

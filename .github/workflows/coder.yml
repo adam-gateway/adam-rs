@@ -415,6 +415,33 @@ jobs:
         env:
           EXPECT_REVISION: ${{ github.sha }}
         run: cargo xtask image container-smoke coder:smoke
+      # The slim image of the same file (`--target slim`), for a coder whose commands run in pods of their own: every
+      # binary comes from the cache of the build above, so this is a minute.
+      - uses: docker/build-push-action@v7
+        if: steps.guard.outputs.ready == 'true'
+        with:
+          context: .
+          file: docker/coder/Dockerfile
+          target: slim
+          platforms: linux/amd64
+          push: false
+          load: true
+          tags: coder:slim
+          labels: |
+            org.opencontainers.image.revision=${{ github.sha }}
+          build-args: |
+            ADAM_BUILD_REVISION=${{ github.sha }}
+          cache-from: type=gha
+      - name: Container smoke test of the slim image
+        if: steps.guard.outputs.ready == 'true'
+        env:
+          EXPECT_REVISION: ${{ github.sha }}
+        run: |
+          set -eu
+          cargo xtask image container-smoke --slim coder:slim
+          docker save coder:slim -o "${RUNNER_TEMP}/slim.tar"
+          cargo xtask ci scan-image "${RUNNER_TEMP}/slim.tar"
+          docker image inspect coder:slim --format 'slim: uncompressed {{.Size}} bytes' | tee -a "$GITHUB_STEP_SUMMARY"
       # The same image, the other binary: no agent folder, no agent (exit 78); with the example
       # folder mounted it serves that card, completes a task and stops on SIGTERM.
       - name: Container smoke test of adam-agent

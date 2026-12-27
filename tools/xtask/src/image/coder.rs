@@ -53,6 +53,29 @@ const SHELL_CHECKS: [(&str, &str, &str); 5] = [
     ),
 ];
 
+/// The slim image (`docker/coder/Dockerfile`, stage `slim`) serves a coder whose commands run in pods of their own.
+const SLIM_SHELL_CHECKS: [(&str, &str, &str); 2] = [
+    (
+        "git --version && github-mcp-server --version && command -v tini && command -v adam-agent && test -x /opt/adam/bin/adam-exec && test -O /work",
+        "git, github-mcp-server, tini, adam-agent and the run pod's tools are there, and /work is the user's",
+        "a program or a folder the coder needs is missing",
+    ),
+    (
+        r#"for c in cargo node python3 go flutter opencode; do test -z "$(command -v "$c")" || exit 1; done"#,
+        "no toolchain is in the slim image",
+        "the slim image carries a toolchain: those belong in the run pod's image",
+    ),
+];
+
+/// Which of the two images of `docker/coder/Dockerfile` is under test.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Image {
+    /// With the toolchains.
+    Full,
+    /// Without them.
+    Slim,
+}
+
 const BINARIES: [&str; 6] = [
     "adam-agent",
     "adam-kube-exec",
@@ -97,10 +120,14 @@ fn start_mcp(sidecar: &Container, image: &str) -> Result<()> {
 }
 
 /// The image, and the coder that runs from it.
-fn check_image(container: &Container, image: &str, report: &mut Report) -> Result<()> {
+fn check_image(container: &Container, image: &str, kind: Image, report: &mut Report) -> Result<()> {
     let uid = container.exec(&["id", "-u"])?.stdout.trim().to_string();
     check_uid(&uid, report);
-    for (script, good, bad) in SHELL_CHECKS {
+    let checks: &[(&str, &str, &str)] = match kind {
+        Image::Full => &SHELL_CHECKS,
+        Image::Slim => &SLIM_SHELL_CHECKS,
+    };
+    for &(script, good, bad) in checks {
         report.check(container.login_shell(script), good, bad);
     }
     for name in BINARIES {
@@ -147,7 +174,7 @@ fn check_image(container: &Container, image: &str, report: &mut Report) -> Resul
     Ok(())
 }
 
-pub fn run(image: &str) -> Result<()> {
+pub fn run(image: &str, kind: Image) -> Result<()> {
     let port = env_or("CODER_PORT", "8080");
     let base = format!("http://127.0.0.1:{port}");
     let sidecar = Container::named("coder-smoke-github-mcp");
@@ -178,7 +205,7 @@ pub fn run(image: &str) -> Result<()> {
                 format!("http smoke FAILED (standard bindings: {standard})"),
             );
         }
-        check_image(&container, image, report)?;
+        check_image(&container, image, kind, report)?;
         container.check_stop(report)
     })
 }

@@ -8,7 +8,7 @@
 #
 #   docker buildx build -f docker/coder/Dockerfile .
 #
-# One image comes from this file. adam signs no model call (ADR 0104, the owner's decision of 2026-12-03): the
+# Two images come from this file: this one, and the slim one of the stage `slim`. adam signs no model call (ADR 0104, the owner's decision of 2026-12-03): the
 # person's envelope and its binding travel with each call, and the gateway checks them. The binaries refuse any
 # TURN_SIGNING_*, TURN_VERIFY_* or RUN_CERT_* setting (exit 78).
 #
@@ -116,6 +116,37 @@ RUN git clone --quiet https://github.com/github/github-mcp-server . \
  && CGO_ENABLED=0 go build -trimpath \
       -ldflags="-s -w -X main.version=$GITHUB_MCP_VERSION -X main.commit=$GITHUB_MCP_COMMIT -X main.date=1970-01-01T00:00:00Z" \
       -o /server/github-mcp-server ./cmd/github-mcp-server
+
+# The slim coder image (`--target slim`, published as `coder:X.Y.Z-slim`): the same binaries without the toolchains, for
+# a coder whose commands run in pods of their own (`runPods`, ADR 0038). That coder starts git, `adam-kube-exec` and its
+# sidecars, and nothing else: the compilers, the language servers and the browser are in the run pod's image. It is a
+# few percent of the size of the image below, so a coder that slept is back in seconds on a node that never ran it.
+# Without run pods, use the image below: the repository's commands run beside the coder there.
+# debian:trixie-slim by digest of its index, the same as docker/coder/test/run-pod.Dockerfile.
+FROM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS slim
+
+LABEL org.opencontainers.image.source="https://github.com/vymalo/another-adam-rs" \
+      org.opencontainers.image.description="adam-agent as the coder whose commands run in pods of their own: git and the static binaries, no toolchains" \
+      org.opencontainers.image.licenses="MIT OR Apache-2.0"
+
+# hadolint ignore=DL3005,DL3008
+RUN apt-get update \
+ && apt-get upgrade -y --no-install-recommends \
+ && apt-get install -y --no-install-recommends ca-certificates git tini \
+ && apt-get clean \
+ && rm -rf /var/lib/apt/lists/* \
+ && groupadd --gid 10001 agent \
+ && useradd --uid 10001 --gid 10001 --create-home --shell /bin/bash agent \
+ && install -d -o 10001 -g 10001 /work
+COPY --from=build /out/adam-agent /out/adam-kube-exec /out/adam-egress /out/adam-git-sandbox /out/adam-git /usr/local/bin/
+COPY --from=github-mcp /server/github-mcp-server /usr/local/bin/github-mcp-server
+COPY --chmod=0755 crates/adam-env-kubernetes/src/adam-exec.sh /opt/adam/bin/adam-exec
+ENV LISTEN_ADDR=0.0.0.0:8080 \
+    RUST_LOG=info
+USER 10001
+WORKDIR /work
+EXPOSE 8080
+ENTRYPOINT ["tini", "--", "adam-agent"]
 
 FROM ghcr.io/vymalo/another-agentic-images/workspace:${WORKSPACE_TAG}
 
