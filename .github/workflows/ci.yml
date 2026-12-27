@@ -10,14 +10,14 @@ on:
 # A pull request's group is its number, not its ref: once merged, `github.ref` is main. The run its closing starts skips every job
 # and takes the group, so GitHub cancels what is still queued or running at once, with no runner.
 concurrency:
-  # A merge on main is a verification, so a push gets a group of its own per
-  # commit: GitHub cancels a *pending* run when a newer one joins its group even
-  # with `cancel-in-progress: false`, so a per-ref group on a busy main meant a
-  # pending run was replaced by the next merge and never reached a verdict
-  # (ANR-1360: d3281289, dfc99a8e and 5178c56c all ended `cancelled`). A pull
-  # request keeps one group: its next head supersedes the previous run,
-  # which is the cheap behaviour, and `cancel-in-progress` cancels it outright.
-  group: ci-${{ github.workflow }}-${{ github.event_name == 'push' && github.sha || github.event.pull_request.number || github.ref }}
+  # On main, the release commit (release-please's squash, "chore: release main (#N)") has a group of its own, its sha. Every
+  # other push shares one group and skips to the newest, as coder.yml does: a group holds one running and one pending run,
+  # and a newer pending run replaces the older pending one. The run that is going on always ends. No change goes
+  # unchecked: `changes` below compares with the last commit of main that got a verdict, so the newest run also covers the
+  # commits it replaced. Every commit had a group of its own before (ANR-1360, when `changes` looked at one push alone);
+  # on 2026-12-27 six merges in 75 minutes queued about 200 jobs that way, in front of the release builds. A pull request
+  # keeps one group: its next head supersedes the previous run, and `cancel-in-progress` cancels it outright.
+  group: "ci-${{ github.workflow }}-${{ github.event.pull_request.number || (startsWith(github.event.head_commit.message, 'chore: release') && github.sha) || github.ref }}"
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -47,6 +47,9 @@ jobs:
     if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read # the earlier runs of main, to find the last one with a verdict
     outputs:
       rust: ${{ steps.areas.outputs.rust }}
       docs: ${{ steps.areas.outputs.docs }}
@@ -59,14 +62,24 @@ jobs:
           fetch-depth: 0
       - name: Which areas changed
         id: areas
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -eu
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             base="${{ github.event.pull_request.base.sha }}"
             head="${{ github.event.pull_request.head.sha }}"
           else
-            base="${{ github.event.before }}"
+            # The newest commit of main whose run reached a verdict, green or red. A run that was replaced or cancelled has
+            # none, so what it had to check is in this range. No such commit, or not an ancestor: base stays empty, every
+            # area on.
             head="${{ github.sha }}"
+            base=""
+            verdicts=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100" \
+              --jq '.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure") | .head_sha') || verdicts=""
+            for sha in $verdicts; do
+              if [ "$sha" != "$head" ] && git merge-base --is-ancestor "$sha" "$head" 2>/dev/null; then base="$sha"; break; fi
+            done
           fi
           # A base we cannot resolve (a new branch, a force-push, a shallow history) decides nothing:
           # run everything rather than guess.
