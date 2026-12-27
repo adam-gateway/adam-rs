@@ -102,6 +102,7 @@ pub mod mcp_secrets;
 pub mod profile;
 pub mod redact;
 mod repos;
+mod sent_files;
 mod serve;
 pub mod si_memory;
 pub mod tier;

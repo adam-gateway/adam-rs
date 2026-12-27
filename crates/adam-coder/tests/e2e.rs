@@ -1363,6 +1363,57 @@ async fn a_held_reply_is_never_lost(store: DynStore) {
     );
 }
 
+/// Waff's report of 2026-12-27: "It is attached to this conversation", and no file had gone out. The
+/// model is told once; it sends the file, and the reply it wrote is then true and stays whole.
+async fn a_reply_that_names_a_file_nobody_got_is_told_to_send_it(store: DynStore) {
+    let fx = Fixture::new().await;
+    let mock = Arc::new(MockModel::new());
+    let reply = "The site is ready. It is attached to this conversation as `site.tar.gz`.";
+    mock.push_tool_calls(vec![call("s1", "start_scratch", json!({"name": "site"}))])
+        .push_tool_calls(vec![call(
+            "w1",
+            "write_file",
+            json!({"path": "site.tar.gz", "content": "an archive"}),
+        )])
+        .push_text(reply)
+        .push_tool_calls(vec![call(
+            "f1",
+            "share_file",
+            json!({"path": "site.tar.gz"}),
+        )])
+        .push_text("Sent: site.tar.gz.");
+    let server = Server::start(coder_with(&fx, &mock, store)).await;
+    let worker = spawn_worker(&server.coder);
+    let seen = run_to_end(&server, "Build me a site and send it").await;
+    worker.stop().await;
+    assert_eq!(seen.last_state, Some(TaskState::Completed), "{seen:?}");
+    let told = mock.requests()[3].messages.last().unwrap().text();
+    assert!(told.contains("`share_file`"), "told to send it: {told}");
+    let view = server.coder.runtime.view(run_id(&seen.task_id)).await;
+    let output = view.unwrap().unwrap().output.expect("an answer");
+    assert_eq!(output["text"], format!("{reply}\n\nSent: site.tar.gz."));
+}
+
+/// The same reply from a model that does nothing about it: the person reads that nothing was sent.
+async fn a_reply_that_goes_on_naming_a_file_nobody_got_is_corrected(store: DynStore) {
+    let fx = Fixture::new().await;
+    let mock = Arc::new(MockModel::new());
+    let reply = "The site is attached as `site.zip`.";
+    mock.push_text(reply).push_text(reply);
+    let server = Server::start(coder_with(&fx, &mock, store)).await;
+    let worker = spawn_worker(&server.coder);
+    let seen = run_to_end(&server, "Build me a site and send it").await;
+    worker.stop().await;
+    assert_eq!(seen.last_state, Some(TaskState::Completed), "{seen:?}");
+    assert_eq!(mock.requests().len(), 2, "told once");
+    let view = server.coder.runtime.view(run_id(&seen.task_id)).await;
+    let output = view.unwrap().unwrap().output.expect("an answer");
+    assert_eq!(
+        output["text"],
+        format!("{reply}\n\nNo file was sent with this answer.")
+    );
+}
+
 /// The owner's job 7: the final answer ("Merged - main is at 1912174") asks nothing, so the task is
 /// complete, not `input-required` (the thread showed it as blocked). The workspace was only looked at,
 /// so no repository work is left; the thread's next message starts the next task, which continues the
@@ -5778,6 +5829,8 @@ macro_rules! coder_suite {
                 a_plain_text_stop_is_a_question_and_the_answer_resumes_the_run,
                 a_report_that_ends_with_a_question_is_asked_again_with_choices,
                 a_held_reply_is_never_lost,
+                a_reply_that_names_a_file_nobody_got_is_told_to_send_it,
+                a_reply_that_goes_on_naming_a_file_nobody_got_is_corrected,
                 a_firing_that_stops_on_a_question_fails_instead_of_waiting,
                 a_question_is_answered_from_a_look_around_and_costs_no_check_cycles,
                 an_answer_that_asks_nothing_completes_the_task,
