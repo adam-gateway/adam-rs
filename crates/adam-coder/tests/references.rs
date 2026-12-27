@@ -1941,6 +1941,8 @@ async fn a_file_shared_from_a_reference_does_not_deliver_the_run() {
                 "share_file",
                 json!({"path": "tokens.css", "repo": "design"}),
             )])
+            // In words, and in words again when it is asked for choices.
+            .push_text("Which blue do you want?")
             .push_text("Which blue do you want?");
     })
     .await;

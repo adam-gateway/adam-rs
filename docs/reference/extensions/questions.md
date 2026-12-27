@@ -16,6 +16,9 @@ message has `{"optionCode": true}` in its metadata under the extension's URI. Fo
 question's `description`.
 
 - "Not now" (`skipped: true`) ends the call and the run goes on.
+- The coder's reply that ends with a question in words is not a card of its own: the model is asked once more, in the same
+  turn, to put the question in a set with choices. The task's status then holds the reply, whole, and the set. A model that
+  asks in words again gets one text question. The answer to a greeting is never asked again.
 - Words typed instead of the set reach the model as they are. No words are a consent to a repository or a merge.
 - `ask_user` and its `Choices` form are gone.
 - An option's `explore` is dropped: the agent offers no `child-sessions/v1` helper, which the contract says to treat so.

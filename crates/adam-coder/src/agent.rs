@@ -10,11 +10,14 @@ use adam_a2a_runtime::{
 };
 use adam_core::RunId;
 use adam_error::report;
-use adam_llm_agent::{Conversation, DynTool, LlmStarter, ModelPark, PendingWait, ToolSet};
+use adam_llm_agent::{
+    Conversation, DynTool, HeldReply, LlmStarter, ModelPark, PendingWait, StepEvent, StepIcon,
+    StepKind, StepState, ToolSet,
+};
 use adam_model::{DynModel, Message, ToolCall};
 use adam_runtime::{
-    Agent, AgentError, AgentStarter, Ctx, Inbound, RUN_FINISHED_KIND, RunEvent, RuntimeBuilder,
-    Transition,
+    AGENT_TEXT_KIND, Agent, AgentError, AgentStarter, Ctx, Inbound, RUN_FINISHED_KIND, RunEvent,
+    RuntimeBuilder, Transition,
 };
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -1069,7 +1072,8 @@ fn person_sayings(state: &Conversation, inbox: &[Inbound]) -> Vec<Heard> {
             Message::User { content } => {
                 for (part, text) in content.iter().enumerate() {
                     let is_marker = at < state.messages.len() && state.is_omission_marker(at, part);
-                    if !is_marker {
+                    // Nor is the turn that asks the model for choices ([`ASK_WITH_CHOICES`]).
+                    if !is_marker && text.as_text() != ASK_WITH_CHOICES {
                         said.push(Heard {
                             text: without_untrusted(text.as_text()),
                             when,
@@ -1309,6 +1313,127 @@ fn stop_call_id(turns: u32) -> String {
     format!("stop{:05}", turns.min(99_999))
 }
 
+/// The turn a model gets when its reply ended with a question in words: a person answers with a press,
+/// not by typing "yes" (the owner, 2026-12-27). Only the model knows the choices, so nothing here
+/// guesses them from its words. It names no repository and says no yes: `person_sayings` leaves it out,
+/// and nothing else that reads a user message could take it for the person's.
+const ASK_WITH_CHOICES: &str = "Your reply ended with a question. The person answers on a card, with a \
+    press, and never has to type an answer such as yes. They see your whole reply, so do not repeat \
+    any of it. Call `questions` now with only what you need answered: each `prompt` one short line, of \
+    kind `single` with the choices as `options` (Yes and No, when that is all it takes) and \
+    `recommended` on the one you would pick. Use kind `text` only for what the person alone can write, \
+    such as a name. Call no other tool and write no words.";
+
+/// Whether the reply `output` is asked again with choices ([`ASK_WITH_CHOICES`]) before the run waits:
+/// it ends with a question in words, it is whole, its stream is known (so it can be stated later), and
+/// the run has a turn left. A run asks for this once a reply: what comes back is taken as it is. The
+/// question a greeting is answered with has nothing to choose from ([`only_greeted`]).
+fn asked_in_words(state: &Conversation, output: &Value, max_turns: u32) -> Option<HeldReply> {
+    if output.get("truncated").and_then(Value::as_bool) == Some(true) || state.turns >= max_turns {
+        return None;
+    }
+    if only_greeted(state) {
+        return None;
+    }
+    let text = output.get("text").and_then(Value::as_str)?;
+    let stream = output.get("stream").and_then(Value::as_str)?;
+    ends_with_a_question(&without_code_and_links(text)).then(|| HeldReply {
+        text: text.to_owned(),
+        stream: stream.to_owned(),
+    })
+}
+
+/// Whether the conversation is a word or two of the person's and the reply to them ("Hi"). The reply
+/// asks what it can help with, which only words can answer, so no second model turn is spent on it.
+fn only_greeted(state: &Conversation) -> bool {
+    let [Message::User { .. }, Message::Assistant { .. }] = state.messages.as_slice() else {
+        return false;
+    };
+    let said = state.messages[0].text();
+    said.len() <= 24 && said.split_whitespace().count() <= 2
+}
+
+/// Whether the model did something else than ask since it was told to ([`ASK_WITH_CHOICES`]): it called
+/// another tool, or the person wrote. The held reply is then no longer the question the run ends on.
+fn moved_on(state: &Conversation) -> bool {
+    let asked = state
+        .messages
+        .iter()
+        .rposition(|m| matches!(m, Message::User { .. } if m.text() == ASK_WITH_CHOICES));
+    // A summary took the turn out of the history: the reply is said rather than kept for ever.
+    let Some(asked) = asked else {
+        return true;
+    };
+    state.messages[asked + 1..].iter().any(|m| match m {
+        Message::User { .. } => true,
+        Message::Assistant { tool_calls, .. } => {
+            tool_calls.iter().any(|c| c.name != adam_ui::QUESTIONS)
+        }
+        _ => false,
+    })
+}
+
+/// States the held reply as words the model said on its way, when no wait will state it.
+async fn state_held(ctx: &Ctx, state: &mut Conversation) {
+    if let Some(held) = state.held_reply.take() {
+        ctx.emit(RunEvent::Custom {
+            kind: AGENT_TEXT_KIND.into(),
+            payload: json!({ "text": held.text, "turn": state.turns, "stream": held.stream }),
+        })
+        .await;
+    }
+}
+
+/// The reply a run held while its model asked again with choices ([`ASK_WITH_CHOICES`]), after a step:
+/// it is what the person reads above the card, so the wait on the set states it, whole and durable, and
+/// nothing of it is lost when the model does something else.
+async fn settle_held(ctx: &Ctx, transition: &mut Transition<Conversation>) {
+    match transition {
+        Transition::Park { state, .. } | Transition::Wait { state, .. } => {
+            if state.held_reply.is_none() {
+                return;
+            }
+            if let Some(PendingWait::Question(asked)) = &mut state.pending_wait {
+                if asked.tool == adam_ui::QUESTIONS
+                    && let Some(held) = state.held_reply.take()
+                {
+                    asked.question = held.text;
+                    asked.stream = Some(held.stream);
+                } else {
+                    state_held(ctx, state).await;
+                }
+            }
+        }
+        Transition::Continue(state) if state.held_reply.is_some() && moved_on(state) => {
+            state_held(ctx, state).await;
+        }
+        Transition::Fail { state, .. } => state_held(ctx, state).await,
+        // The model answered in words again: those are added to the reply, unless it only said its
+        // question again. The reply alone keeps its stream.
+        Transition::Done { state, output } => {
+            let Some(held) = state.held_reply.take() else {
+                return;
+            };
+            let said = output
+                .get("text")
+                .and_then(Value::as_str)
+                .unwrap_or_default()
+                .trim()
+                .to_owned();
+            if let Value::Object(output) = output {
+                if held.text.contains(&said) {
+                    output.insert("text".into(), json!(held.text));
+                    output.insert("stream".into(), json!(held.stream));
+                } else {
+                    output.insert("text".into(), json!(format!("{}\n\n{said}", held.text)));
+                    output.remove("stream");
+                }
+            }
+        }
+        Transition::Continue(_) => {}
+    }
+}
+
 /// A model that stopped without opening a pull request and without a failure to report asked
 /// something (or has nothing to offer): park the run as `questions` would, with the model's text
 /// as the question.
@@ -1363,6 +1488,21 @@ async fn stop_as_question(
         payload: json!({ "question": question, "call_id": call.id }),
     })
     .await;
+    // The step of a call the model did not make: it says what was asked, as a real call's does, so that
+    // its end (the person's answer) is not an answer to nothing.
+    if let Value::Object(input) = call.arguments.clone() {
+        ctx.emit(RunEvent::Step(
+            StepEvent::new(
+                format!("tool:{}", call.id),
+                StepKind::Tool,
+                "Ask you",
+                StepState::Waiting,
+            )
+            .with_icon(StepIcon::Think)
+            .with_input(input),
+        ))
+        .await;
+    }
     state.pending_wait = Some(adam_llm_agent::PendingWait::Question(
         adam_llm_agent::PendingQuestion {
             call_id: call.id.clone(),
@@ -1479,10 +1619,12 @@ impl Agent for CoderAgent {
         // Whatever leaves this step as a failure, a retry note or the final
         // answer may quote a check's output, a command's output or a provider's
         // error body, so it passes through the redactor.
-        let transition = match self.assembly.root().step(ctx, state).await {
+        let holding = state.held_reply.is_some();
+        let mut transition = match self.assembly.root().step(ctx, state).await {
             Ok(t) => t,
             Err(e) => return Err(boundary_error(e, redactor)),
         };
+        settle_held(ctx, &mut transition).await;
         // Nothing a run started outlives it: the commands that keep running end with its last step
         // (a cancel never calls this, and the sweep of `BACKGROUND_SWEEP_SECS` reaches those), and
         // when the run parks on the person, who may take a while: a server nobody can use is not
@@ -1557,6 +1699,18 @@ impl Agent for CoderAgent {
                                     state,
                                     error: redactor.failure_text(unattended_ending(&output)),
                                 }
+                            } else if !holding
+                                && let Some(held) = asked_in_words(
+                                    &state,
+                                    &output,
+                                    self.assembly.root().limits().max_turns,
+                                )
+                            {
+                                let mut state = state;
+                                state.held_reply = Some(held);
+                                Arc::make_mut(&mut state.messages)
+                                    .push(Message::user_text(ASK_WITH_CHOICES));
+                                Transition::Continue(state)
                             } else {
                                 stop_as_question(ctx, state, output, !slots.is_empty()).await
                             }
@@ -2175,6 +2329,34 @@ mod tests {
             }];
             assert!(named_by(&said).is_empty(), "{line}");
         }
+    }
+
+    /// The turn that asks for choices is ours: it is no saying of the person's, in the history of a run
+    /// that named a repository or not.
+    #[test]
+    fn the_turn_that_asks_for_choices_is_not_the_persons_word() {
+        let history = conversation(vec![
+            Message::user_text("look around"),
+            Message::user_text(ASK_WITH_CHOICES),
+        ]);
+        let said = person_sayings(&history, &[]);
+        assert_eq!(said.len(), 1);
+        assert_eq!(said[0].text, "look around");
+    }
+
+    #[test]
+    fn only_a_short_first_word_with_no_work_behind_it_is_a_greeting() {
+        let reply = || assistant("What can I help with?", vec![]);
+        let greeted =
+            |said: &str| only_greeted(&conversation(vec![Message::user_text(said), reply()]));
+        assert!(greeted("Hi") && greeted("Guten Morgen"));
+        assert!(!greeted("Build me a site"));
+        assert!(!only_greeted(&conversation(vec![
+            Message::user_text("Hi"),
+            reply(),
+            Message::user_text("yes"),
+            reply(),
+        ])));
     }
 
     /// Every line the system adds about a picture, a file or a link is the framework's, whatever a
