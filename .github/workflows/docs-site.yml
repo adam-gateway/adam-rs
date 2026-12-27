@@ -6,6 +6,7 @@ name: Docs site
 # everything and uploads the artifact (that is its proof) but never deploys; only a push to main does.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, closed]
     paths: ["docs/**", "tools/docs-check/slug.mjs", "crates/**", "bin/**", "Cargo.toml", "Cargo.lock", ".github/workflows/docs-site.yml"]
   push:
     branches: [main]
@@ -15,16 +16,19 @@ on:
 permissions:
   contents: read
 
+# A pull request's group is its number, not its ref: once merged, `github.ref` is main. The run its closing starts skips every job
+# and takes the group, so GitHub cancels what is still queued or running at once, with no runner.
 concurrency:
   # One docs build per ref, and a newer one cancels the older (ANR-1457): the site publishes the
   # **newest** commit, so an older commit's build is deliberately not finished. That is the intent,
   # not an accident — a push that is superseded leaves its site unpublished on purpose. The group is
   # per ref (not per commit) so a burst of pushes to `main` cannot pile up deploys of the same site.
-  group: pages-${{ github.ref }}
+  group: pages-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: true
 
 jobs:
   build:
+    if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
