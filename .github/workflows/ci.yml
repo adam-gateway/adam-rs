@@ -395,7 +395,7 @@ jobs:
     # `changes` is in the list so a failure in the decider cannot pass as "everything was skipped":
     # if it fails, this job fails with it.
     needs: [changes, fmt, clippy-default, clippy-features, doctest-default, doctest-features, rustdoc, embedded, sqlite-probe, sqlite-rusqlite-minimum, phone-targets, wasm-questions, windows-check, windows-test, macos-test, sandbox]
-    if: always() && github.event.action != 'closed'
+    if: ${{ !cancelled() && github.event.action != 'closed' }}
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
