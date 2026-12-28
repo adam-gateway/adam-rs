@@ -14,6 +14,6 @@ let model: DynModel = Arc::new(ResponsesClient::new(ResponsesConfig::new(
 ```
 
 - [API](docs/api.md) and the request on the wire ([messages](docs/wire.md), [tools](docs/wire-tools.md)).
-- [Chained conversations](docs/chain.md) and [what comes back](docs/response.md).
+- [Chained conversations](docs/chain.md) and [what comes back](docs/response.md), also in the [compact form](docs/compact.md).
 - [Background mode](docs/background.md) ([jobs](docs/background-jobs.md)), [batch](docs/batch.md), [mixed batches](docs/mixed.md).
 - [Facts and tests](docs/facts.md).

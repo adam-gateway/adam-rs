@@ -38,6 +38,7 @@ async fn post(endpoint: &HttpEndpoint) -> Result<reqwest::Response, adam_model::
         .post(Post {
             body: br#"{"model":"m"}"#,
             streaming: false,
+            stream_accept: None,
             model: "m",
             run: None,
             prompt_statement: None,

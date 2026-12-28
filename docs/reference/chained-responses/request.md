@@ -11,5 +11,5 @@ A request chains to that id when all hold:
 - something new comes after it.
 
 Then `input` holds only the items after the turn, and `previous_response_id` names it. A response does not carry
-`instructions`, `tools` or `tool_choice` over, so every request sends them again. Otherwise the request holds the whole
+`instructions`, `tools` or `tool_choice` over, so every request sends them again, except [the same tools](same-tools.md). Otherwise the request holds the whole
 history, with `store: true` and no id, and its answer starts a new chain.

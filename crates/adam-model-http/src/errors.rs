@@ -12,6 +12,15 @@ const BODY_SNIPPET: usize = 500;
 /// The error codes that say "no such stored response": adam-gateway's and OpenAI's.
 const UNKNOWN_RESPONSE_CODES: [&str; 2] = ["response_not_found", "previous_response_not_found"];
 
+/// Whether an error body says that the endpoint could not read its stored responses (adam-gateway, *verified* 2026-12-28 in its
+/// source: `503` `response_store_unavailable`).
+pub(crate) fn is_store_unavailable(body: &str) -> bool {
+    serde_json::from_str::<Value>(body)
+        .ok()
+        .and_then(|value| error_field(&value, "code"))
+        .is_some_and(|code| code == "response_store_unavailable")
+}
+
 /// Map a non-2xx response.
 pub fn from_http(status: StatusCode, retry_after: Option<Duration>, body: &str) -> ModelError {
     let parsed: Option<Value> = serde_json::from_str(body).ok();

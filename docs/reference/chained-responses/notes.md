@@ -10,4 +10,4 @@ does the same for every call; a provider under zero data retention needs it.
 
 **Savings.** Take a 10-turn chat: one tool call per turn (two model calls), 6 KB system prompt, 12 tools, 2 KB tool output, 800 B answer. Request bodies total 571 KB unchained and 266 KB chained (53% less). With a 1.5 KB encrypted reasoning item per turn: 869 KB
 against 266 KB (69% less). The last request drops from 45 KB (75 KB with reasoning) to 14 KB. The system prompt and tools are
-sent every time and set the floor. *Measured* 2026-12-05 against a mock, with these sizes assumed.
+sent every time and set the floor, except [the same tools](same-tools.md). *Measured* 2026-12-05 against a mock, with these sizes assumed.

@@ -2,7 +2,9 @@
 
 A request sends only the items after the last turn the provider holds, with `previous_response_id`, while the history still matches (`ProviderTurn::response`). A provider that forgot the response gets the whole history once. A response saying `"store": false` is no chaining point.
 
-The client trusts a chain only while the provider echoes it: a chained call's answer must carry the `previous_response_id` that was sent. A gateway that answers `200` and ignores the id gives the model the new input alone. When the echo is missing, the client drops that answer and logs one warning. It sends the call again in full (`store: false`) and chains no more, clones included. That OpenAI always echoes the id is *unverified*. Rules, recovery, signed prompts: [Chained responses](../../../docs/reference/chained-responses.md).
+The client trusts a chain only with proof: a chained call's answer must carry the `previous_response_id` that was sent, or the header `Another-Tools: previous`, with which adam-gateway says that it keeps responses. A gateway that answers `200` and ignores the id gives the model the new input alone. Without proof, the client drops that answer and logs one warning. It sends the call again in full (`store: false`) and chains no more, clones included. That OpenAI always echoes the id is *unverified*. Rules, recovery, signed prompts: [Chained responses](../../../docs/reference/chained-responses.md).
+
+After an answer with that header, a chained call whose tools did not change sends `"tools": "previous"` in place of the list ([the same tools](../../../docs/reference/chained-responses/same-tools.md)).
 
 ## Binding
 

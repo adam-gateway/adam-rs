@@ -872,6 +872,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "adam-llm-stream"
+version = "0.4.0"
+source = "git+https://github.com/vaam-apps/adam-stream?rev=d46a29cc7b366238c9c9d9fcdb62a059d00a2dc7#d46a29cc7b366238c9c9d9fcdb62a059d00a2dc7"
+
+[[package]]
 name = "adam-lsp"
 version = "0.54.0"
 dependencies = [
@@ -1075,6 +1080,7 @@ dependencies = [
  "adam-model",
  "bytes",
  "ciborium",
+ "flate2",
  "futures",
  "httpdate",
  "memchr",
@@ -1141,12 +1147,14 @@ version = "0.54.0"
 dependencies = [
  "adam-cell",
  "adam-core",
+ "adam-llm-stream",
  "adam-model",
  "adam-model-http",
  "adam-model-testkit",
  "async-trait",
  "base64 0.22.1",
  "bytes",
+ "flate2",
  "futures",
  "jiff 0.2.37",
  "reqwest",
@@ -1652,6 +1660,12 @@ dependencies = [
  "url",
  "wiremock",
 ]
+
+[[package]]
+name = "adler2"
+version = "2.0.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
 name = "agent-client-protocol"
@@ -3421,6 +3435,8 @@ version = "1.1.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6e634e2e0ebac1ee034020da1ca582e17ffe4e0f5e985823721e168928136dcb"
 dependencies = [
+ "crc32fast",
+ "miniz_oxide",
  "zlib-rs",
 ]
 
@@ -4919,6 +4935,16 @@ checksum = "b05ae1ca1d2c55196b389c8308119aa0e2aa8d31115f018dcc23ba3c5d350eb3"
 dependencies = [
  "minicbor",
  "serde",
+]
+
+[[package]]
+name = "miniz_oxide"
+version = "0.9.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b63fbc4a50860e98e7b2aa7804ded1db5cbc3aff9193adaff57a6931bf7c4b4c"
+dependencies = [
+ "adler2",
+ "simd-adler32",
 ]
 
 [[package]]

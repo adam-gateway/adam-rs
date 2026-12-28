@@ -141,6 +141,7 @@ impl AnthropicClient {
                 Post {
                     body,
                     streaming: false,
+                    stream_accept: None,
                     model: &scope.model,
                     run: scope.run.as_deref(),
                     prompt_statement: None,
@@ -186,6 +187,7 @@ impl ModelJobs for AnthropicClient {
                 Post {
                     body: &body,
                     streaming: false,
+                    stream_accept: None,
                     model: &req.model,
                     run: req.run.as_deref(),
                     prompt_statement: req.prompt_statement.as_ref(),

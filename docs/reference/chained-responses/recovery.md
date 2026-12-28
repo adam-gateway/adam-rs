@@ -2,7 +2,8 @@
 
 **The provider forgot the response.** HTTP `404` with `response_not_found` (adam-gateway, *verified* 2026-12-05 in its
 source) or `previous_response_not_found` (OpenAI, *unverified*: from memory) means the id expired or was deleted. The client
-sends the whole history once, as a new chain. A second refusal is the call's error, class `NotFound`. The adam-gateway keeps a
+sends the whole history once, as a new chain. The same holds for `404` with `previous_tools_not_found` and for `503` with
+`response_store_unavailable` (adam-gateway, *verified* 2026-12-28 in its source). A second refusal is the call's error, class `NotFound`. The adam-gateway keeps a
 response for `responses.retention` (60 days in production). It answers the same code when an older response of the chain is
 missing, because it rebuilds a chain from every stored response in it.
 

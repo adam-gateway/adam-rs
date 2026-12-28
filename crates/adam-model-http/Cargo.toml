@@ -19,6 +19,7 @@ adam-error.workspace = true
 adam-model.workspace = true
 bytes.workspace = true
 ciborium.workspace = true
+flate2.workspace = true
 futures.workspace = true
 httpdate.workspace = true
 memchr.workspace = true

@@ -83,7 +83,15 @@ pub(crate) struct Built {
     /// ([`Prefix`]): the answer's output items are fed in and it becomes the answer's
     /// [`ResponseLink`](adam_model::ResponseLink).
     pub(crate) prefix: Prefix,
+    /// The fingerprint of the request's tools; `None` when it has none.
+    pub(crate) tools: Option<String>,
+    /// Whether the body says [`PREVIOUS_TOOLS`] in place of its tools.
+    pub(crate) previous_tools: bool,
 }
+
+/// The word that stands for the tools of the response a request continues, in place of the list (adam-gateway 6.19, *verified*
+/// 2026-12-28, its `docs/response-store.md`). Only sent to a provider that offered it.
+pub(crate) const PREVIOUS_TOOLS: &str = "previous";
 
 /// A running fingerprint of the items of a history (SHA-256 over each item's JSON, length-prefixed
 /// so two histories never hash alike by moving a boundary).
@@ -117,9 +125,13 @@ struct Rendered {
     ends: Vec<usize>,
 }
 
-/// The id a chained request names, and the position in the rendered items after which the new
+/// The link a chained request names, and the position in the rendered items after which the new
 /// items start. `None` when there is no turn the provider holds that this history still matches.
-fn chain_point(req: &ModelRequest, endpoint: &str, rendered: &Rendered) -> Option<(String, usize)> {
+fn chain_point<'a>(
+    req: &'a ModelRequest,
+    endpoint: &str,
+    rendered: &Rendered,
+) -> Option<(&'a ResponseLink, usize)> {
     // The last turn this binding replays: the provider holds that one and everything before it.
     let (index, turn) = req
         .messages
@@ -148,7 +160,7 @@ fn chain_point(req: &ModelRequest, endpoint: &str, rendered: &Rendered) -> Optio
     for item in &rendered.items[..end] {
         prefix.feed(item);
     }
-    (prefix.hex() == link.prefix).then(|| (link.id.clone(), end))
+    (prefix.hex() == link.prefix).then_some((link.as_ref(), end))
 }
 
 /// Serialize `req` as a stateless Responses body: `store: false`, the encrypted reasoning included,
@@ -212,16 +224,35 @@ pub(crate) fn build(
         .then(|| chain_point(req, options.endpoint, &rendered))
         .flatten();
     let input = match &point {
-        Some((id, end)) => {
-            body.insert("previous_response_id".into(), json!(id));
+        Some((link, end)) => {
+            body.insert("previous_response_id".into(), json!(link.id));
             rendered.items[*end..].to_vec()
         }
         None => rendered.items,
     };
     body.insert("input".into(), Value::Array(input));
+    let mut tools_print = None;
+    let mut previous_tools = false;
     if !req.tools.is_empty() {
         let (tools, choice) = tools_and_choice(req, takes_additional_tools);
-        body.insert("tools".into(), Value::Array(tools));
+        let mut print = Prefix::default();
+        for tool in &tools {
+            print.feed(tool);
+        }
+        let print = print.hex();
+        previous_tools = !tools.is_empty()
+            && point
+                .as_ref()
+                .is_some_and(|(link, _)| link.tools.as_ref() == Some(&print));
+        tools_print = (!tools.is_empty()).then_some(print);
+        body.insert(
+            "tools".into(),
+            if previous_tools {
+                json!(PREVIOUS_TOOLS)
+            } else {
+                Value::Array(tools)
+            },
+        );
         body.insert("tool_choice".into(), choice);
         // The agent runs the calls of one reply together (up to its parallel limit) and says so in its
         // instructions, so the request says the model may make several. OpenAI's default is true, but a
@@ -282,13 +313,16 @@ pub(crate) fn build(
         body,
         chained: point.is_some(),
         prefix,
+        tools: tools_print,
+        previous_tools,
     })
 }
 
 /// Link `response` to the response object `id` of the provider, given the fingerprint of the
-/// history its request carried: the next request may chain to it ([`State::Chain`]). A response with
+/// history its request carried: the next request may chain to it ([`State::Chain`]). `tools` is the fingerprint of the request's
+/// tools, when the provider can take them from this response. A response with
 /// no items, or that the provider gave no usable id, is left unlinked.
-pub(crate) fn link(response: &mut ModelResponse, mut prefix: Prefix) {
+pub(crate) fn link(response: &mut ModelResponse, mut prefix: Prefix, tools: Option<String>) {
     let Message::Assistant {
         provider: Some(turn),
         ..
@@ -303,6 +337,7 @@ pub(crate) fn link(response: &mut ModelResponse, mut prefix: Prefix) {
         prefix.feed(item);
     }
     link.prefix = prefix.hex();
+    link.tools = tools;
 }
 
 /// Take the link off `response`: its request was not made to be chained to.

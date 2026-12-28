@@ -4,7 +4,7 @@
 
 `post(Post)` is the main call:
 
-- It sends the **exact bytes** of `Post::body`, with headers from the credentials provider.
+- It sends the **exact bytes** of `Post::body` ([packed](#packed-bodies) only with `with_gzip`), with headers from the credentials provider.
 - After a `401` the provider asks to retry (`ModelCredentials::rejected`), it retries once.
 - It maps status 400 and up. A `402` the provider parks is `Refused { over_limit }`. `model_locked` is `ModelLocked`. A park is `Refused` with status, slug and wait only. Anything else is `from_http` ([errors](errors.md)).
 - `Post { body, streaming, model, run, prompt_statement, headers }`.
@@ -12,6 +12,12 @@
 `post_tier(Post)` is `post` on a cheaper service tier (ADR 0098 D7). No capacity is `ModelError::NoCapacity` (`Transient`): a `503`, or a `429` whose body says `capacity`, never one with a gateway problem type.
 
 Also `url`, `endpoint`, `timeout`, `with_credentials`, `with_extra_roots`. Other calls on the same API: [other calls](calls.md).
+
+## Packed bodies
+
+`with_gzip(true)` sends a JSON body of 1 KiB or more as gzip, but only after an answer of this endpoint said `Accept-Encoding: gzip` (RFC 7694). The first call is always plain. When a packed call is refused with `400`, `413` or `415` and the answer no longer says so, or with `413`, the same body goes once more, plain. Off by default. A signer that seals the body must see the sent bytes, so leave it off there.
+
+`StoreUnavailable` is the source of the `Transient` error for `response_store_unavailable`, so a wire can tell a store that is down from another `503`.
 
 ## Endpoint ids
 
