@@ -20,3 +20,11 @@ The limits of run-pod isolation and of local mode are known (ADR 0041, "Known li
 ## Supported versions
 
 Fixes land on `main`, and the coder image is rebuilt from it. No older branch is maintained.
+
+## How we check this repository
+
+GitHub CodeQL and OpenSSF Scorecard run once a week ([`security.yml`](.github/workflows/security.yml)). The "Security scan" badge
+says that the last scan finished. It does not say that the scan found nothing.
+
+We are preparing for ISO/IEC 27001 and have no certificate. That standard certifies how a company manages information
+security, never a repository or a product.
