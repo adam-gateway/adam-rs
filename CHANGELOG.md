@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.54.0](https://github.com/vymalo/another-adam-rs/compare/v0.53.0...v0.54.0) (2026-12-28)
+
+
+### Features
+
+* **adam-coder:** a conversation keeps its checkouts, for days or for good ([#1146](https://github.com/vymalo/another-adam-rs/issues/1146)) ([7578c18](https://github.com/vymalo/another-adam-rs/commit/7578c1817f4dd28f8e640877c497f5b46e98e6bf))
+
+
+### Chores
+
+* **deploy:** bump coder to sha-548728d ([a0b839c](https://github.com/vymalo/another-adam-rs/commit/a0b839ca78256ba5fa51bc7c57f0c5d2276aad15))
+* **deploy:** bump coder to sha-d19dabe ([f0d2de4](https://github.com/vymalo/another-adam-rs/commit/f0d2de4098f7223aa24496f7dc26d6e3dacdee00))
+
 ## [0.53.0](https://github.com/vymalo/another-adam-rs/compare/v0.52.1...v0.53.0) (2026-12-28)
 
 
