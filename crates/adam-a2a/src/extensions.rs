@@ -28,6 +28,7 @@
 //! | `identity/v1` | [`IDENTITY_EXTENSION`] | a message carries a short-lived signed assertion of who the person is (a pseudonym, and the state of their GitHub link when the card asks for it); the agent checks it against the orchestrator's published keys and keeps the facts, not the assertion (ADR 0064 of the orchestration layer, ADR 0072) |
 //! | `model-pick/v1` | [`MODEL_PICK_EXTENSION`] | the card lists the model aliases the deployment offers, and an activated message names one (`model`) for its run; an alias outside the list is refused as `model_not_offered` (ADR 0064, amended 2026-11-23) |
 //! | `memory/v1` | [`MEMORY_EXTENSION`] | the card lists the operations; a client that activates it, for a verified person, lists and deletes what agents learned with that person |
+//! | `context-erase/v1` | [`CONTEXT_ERASE_EXTENSION`] | the card lists it with no `params`; a client that activates it has one context of its own erased, with the work of its helpers (ADR 0118) |
 //! | `schedules/v1` | [`SCHEDULES_EXTENSION`] | the card lists the timetable kinds and limits; a client that activates it creates, lists and deletes schedules owned by the caller, and each firing is a task of the caller's |
 //! | `agent-mode/v1` | [`AGENT_MODE_EXTENSION`] | the card lists the primary modes the folder declares (`build`, `plan`) and the default; an activated message names one (`mode`) and it holds until another is picked; a mode outside the list is refused, and a mode only narrows (ADR 0039, decision 3) |
 //! | `resources/v1` | [`RESOURCES_EXTENSION`] | the agent reports its pools (`limit`, `inUse`, `waiting`) in the metadata of `working` status updates, at the start of work and at most every 2 s, only to a caller whose token the deployment named (ADR 0117) |
@@ -174,6 +175,14 @@ pub const SCHEDULES_EXTENSION: &str = "https://agents.vymalo.com/a2a/extensions/
 /// metadata under this URI to see and delete what agents learned with **that person**. Off unless the
 /// deployment turns it on (`A2A_MEMORY`); the contract is `docs/reference/memory-v1.md`.
 pub const MEMORY_EXTENSION: &str = "https://agents.vymalo.com/a2a/extensions/memory/v1";
+
+/// The URI of the `context-erase/v1` extension: a client that activates it sends `{"op": "erase"}` in
+/// a message's metadata under this URI, and the agent erases the context the message names, with the
+/// work of its helpers. Only the caller's own context, and safe to send again. Off unless the
+/// deployment turns it on (`A2A_CONTEXT_ERASE`); the contract is
+/// `docs/reference/extensions/context-erase.md`.
+pub const CONTEXT_ERASE_EXTENSION: &str =
+    "https://agents.vymalo.com/a2a/extensions/context-erase/v1";
 
 /// The limits the card of `schedules/v1` announces ([`ExtensionConfig::schedules`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -812,6 +821,15 @@ impl ExtensionConfig {
         extension
     }
 
+    /// The `context-erase/v1` extension: no `params`. Listing it says the agent erases a context when
+    /// its owner asks.
+    pub fn context_erase() -> Self {
+        let mut extension = Self::new(CONTEXT_ERASE_EXTENSION);
+        extension.description =
+            Some("Erases one context of the caller, with the work of its helpers.".into());
+        extension
+    }
+
     /// The `schedules/v1` extension: `params` are `{"kinds": ["cron", "at", "after"],
     /// "maxPerCaller", "minIntervalSecs", "maxPromptBytes", "pause": true}` (`pause`: the agent takes
     /// the `pause` and `resume` operations). `None` when `max_per_caller` is 0
@@ -1197,6 +1215,17 @@ mod tests {
             serde_json::Value::Object(required.params),
             json!({"claims": ["github"], "project": true, "memory": true, "required": true})
         );
+    }
+
+    #[test]
+    fn the_context_erase_entry_has_no_params() {
+        let e = ExtensionConfig::context_erase();
+        assert_eq!(
+            e.uri,
+            "https://agents.vymalo.com/a2a/extensions/context-erase/v1"
+        );
+        assert!(e.params.is_empty());
+        assert!(!e.required);
     }
 
     #[test]

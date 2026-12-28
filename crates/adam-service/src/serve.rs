@@ -1296,6 +1296,18 @@ async fn run(
         (false, _) => service,
     };
 
+    // `context-erase/v1`, only when the deployment turned it on and this process serves A2A: the card
+    // lists it and the backend honours it, or neither does.
+    let service = if config.a2a.context_erase && role.runs_control_plane() {
+        if let Some(card) = card.as_mut() {
+            card.extensions
+                .push(adam_a2a::ExtensionConfig::context_erase());
+        }
+        service.with_context_erase()
+    } else {
+        service
+    };
+
     // `resources/v1` (ADR 0117), when the deployment has it on (the default), this process serves A2A
     // and at least one caller may receive it: the card lists it and the backend reports, or neither
     // does. With no recipient nothing could be sent, so the card says nothing of it.

@@ -287,6 +287,8 @@ pub struct RuntimeTaskBackend {
     pub(crate) schedules: Option<crate::Schedules>,
     /// `memory/v1`, when the deployment turned it on and the card lists it.
     pub(crate) memory: Option<crate::MemoryPages>,
+    /// `context-erase/v1`: whether the deployment turned it on and the card lists it.
+    pub(crate) context_erase: bool,
     /// `resources/v1`, when the deployment turned it on and the card lists it.
     pub(crate) resources: Option<crate::Resources>,
     /// The helpers of `child-sessions/v1` this agent serves, when its card lists them.
@@ -337,6 +339,7 @@ impl RuntimeTaskBackend {
             commands: None,
             schedules: None,
             memory: None,
+            context_erase: false,
             resources: None,
             child_sessions: None,
             person: None,
@@ -459,6 +462,17 @@ impl RuntimeTaskBackend {
     #[must_use]
     pub fn with_memory(mut self, memory: crate::MemoryPages) -> Self {
         self.memory = Some(memory);
+        self
+    }
+
+    /// Serve `context-erase/v1` (ADR 0118): a caller has one context of theirs erased, with the
+    /// runs of its helpers ([`Runtime::erase_conversation`]). Without it a message that names the
+    /// extension is refused. The card must list
+    /// [`ExtensionConfig::context_erase`](adam_a2a::ExtensionConfig::context_erase), or no request
+    /// activates it.
+    #[must_use]
+    pub fn with_context_erase(mut self) -> Self {
+        self.context_erase = true;
         self
     }
 
@@ -1572,6 +1586,33 @@ impl TaskBackend for RuntimeTaskBackend {
             return memory
                 .call(&caller, &said, entry, context_id.as_deref())
                 .await;
+        }
+        // So does a call of `context-erase/v1`, which erases the context the message names.
+        if let Some(entry) = message
+            .metadata
+            .as_ref()
+            .and_then(|m| m.get(adam_a2a::CONTEXT_ERASE_EXTENSION))
+        {
+            if !self.context_erase {
+                return Err(BackendError::InvalidParams(
+                    "context-erase/v1 is not enabled for this agent".into(),
+                ));
+            }
+            if task_id.is_some() {
+                return Err(BackendError::InvalidParams(
+                    "a context-erase/v1 call names no task".into(),
+                ));
+            }
+            let said = self.person_of(&caller, &message, None).await?;
+            return crate::context_erase::call(
+                &self.runtime,
+                &self.agent,
+                &caller,
+                &said,
+                entry,
+                context_id.as_deref(),
+            )
+            .await;
         }
         // Who the message is sent for is settled before anything is written, and before the message
         // is read for anything else: a bad assertion, or none when the agent needs one, is refused

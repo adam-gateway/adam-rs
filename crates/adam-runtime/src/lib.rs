@@ -90,6 +90,7 @@ mod child;
 mod clock;
 mod ctx;
 mod envelope;
+mod erase;
 mod erased;
 mod events;
 mod file;
@@ -122,6 +123,7 @@ pub use child::{
 };
 pub use clock::{Clock, DynClock, ManualClock, SystemClock};
 pub use ctx::{Ctx, Emitter, ReservedStep};
+pub use erase::MayErase;
 pub use events::{
     Artifact, ArtifactFile, ArtifactFileError, BroadcastSink, CollectingSink, DynEventSink,
     EventSink, MAX_ARTIFACT_FILE_BYTES, MAX_ARTIFACT_FILENAME_BYTES, MAX_RUN_FILE_BYTES,
