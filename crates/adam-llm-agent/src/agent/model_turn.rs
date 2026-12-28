@@ -154,14 +154,18 @@ impl LlmAgent {
         // settings now, and recorded nowhere: the same settings give the same lines every turn.
         let image_limits = self.model.input_modalities(&live_alias).images;
         request.messages = for_sending(&state.messages, image_limits.as_ref());
-        // The date is a turn of its own for the same reason as the language below: in `system` it
-        // would change the stable prefix every day. The call is journaled with its answer, so a
-        // replay does not ask the clock again; what was sent is in the recorded request.
+        // The date is a turn of its own, before the history: in `system` it would change the stable
+        // prefix every day, and after the history it is the newest thing "the person" said, which a
+        // small model answers once its task is done. First, it keeps its place from call to call, so
+        // a call extends the one before it (the provider's cache, `previous_response_id`). The call
+        // is journaled with its answer, so a replay does not ask the clock again; what was sent is in
+        // the recorded request.
         let date = self
             .current_date
             .then(|| ctx.now().strftime("%Y-%m-%d").to_string());
         if let Some(date) = &date {
-            Arc::make_mut(&mut request.messages).push(Message::user_text(current_date_turn(date)));
+            Arc::make_mut(&mut request.messages)
+                .insert(0, Message::user_text(current_date_turn(date)));
         }
         // The language the person's interface names (ADR 0069) is a turn of its own, after the
         // history and never in `system`: the stable prefix of ADR 0044 is the same bytes on every

@@ -6,7 +6,7 @@ Every agent has it (`src/clock.rs`): no arguments, answers `{"epoch_ms": 1796878
 
 ## The date in every request
 
-`LlmAgentBuilder::current_date(true)` (a folder's `current_date: true`) sends `current_date_turn` with every model call: today's date in UTC, and that what the model remembers may be out of date. It is a user message after the history, before the interface language. It is never in `system` or in the history, so the cached prefix keeps its bytes. `RecordedRequest::date` says which date was sent. A small model skips `current_time`; this line it cannot skip. Off by default. Test: `tests/context_and_sources.rs`.
+`LlmAgentBuilder::current_date(true)` (a folder's `current_date: true`) sends `current_date_turn` with every model call: today's date in UTC, and that what the model remembers may be out of date. It is a user message before the history. It is never in `system` or in the history, so the cached prefix keeps its bytes, and each call of a day extends the one before it. Up to 0.52.0 it came after the history, where a small model could answer it instead of the person. `RecordedRequest::date` says which date was sent, `date_first` on which side. A small model skips `current_time`; this line it cannot skip. Off by default. Test: `tests/context_and_sources.rs`.
 
 ## Files by id
 

@@ -184,6 +184,7 @@ async fn recorded_requests(
                     system: content.system,
                     tools: content.tools,
                     date: entry.date.clone(),
+                    date_first: entry.date_first,
                 },
             }),
             Ok(None) => return Vec::new(),

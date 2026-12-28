@@ -1452,9 +1452,10 @@ async fn the_interface_language_is_sent_as_a_per_turn_turn_and_never_in_the_syst
     );
 }
 
-/// An agent told the date hears it with every call, after the history and before the language: the
-/// stable prefix keeps its bytes from one day to the next, the history does not keep the line, and
-/// the run records what was sent.
+/// An agent told the date hears it with every call, before the history: after a tool's result the
+/// newest words of a person are the task, never the line, so a small model does not answer the line.
+/// `system` keeps its bytes from one day to the next, the history does not keep the line, and the run
+/// records what was sent and where.
 #[tokio::test]
 async fn the_date_is_sent_with_every_call_and_kept_nowhere_but_in_the_record() {
     let h = Harness::new();
@@ -1491,10 +1492,11 @@ async fn the_date_is_sent_with_every_call_and_kept_nowhere_but_in_the_record() {
     let requests = h.mock.requests();
     assert_eq!(requests.len(), 2);
     for request in &requests {
-        let [.., date, language] = request.messages.as_slice() else {
+        let [date, asked, .., language] = request.messages.as_slice() else {
             panic!("messages: {:?}", request.messages);
         };
         assert_eq!(date, &line);
+        assert_eq!(asked.text(), "the newest phones?");
         assert_eq!(
             language,
             &Message::user_text(interface_language_turn("fr-FR"))
@@ -1508,6 +1510,39 @@ async fn the_date_is_sent_with_every_call_and_kept_nowhere_but_in_the_record() {
     assert!(state.messages.iter().all(|m| *m != line), "not kept");
     let recorded = state.request.expect("a recorded request");
     assert_eq!(recorded.date.as_deref(), Some(today.as_str()));
+    assert!(recorded.date_first);
+}
+
+/// Each call of an agent told the date begins with the whole call before it, so a provider's prompt
+/// cache and a chain by `previous_response_id` hold: a line after the history broke both.
+#[tokio::test]
+async fn each_call_with_a_date_extends_the_call_before_it() {
+    let h = Harness::new();
+    let agent = h.agent().current_date(true).build();
+    for id in ["c1", "c2"] {
+        h.mock
+            .push_tool_calls(vec![call(id, "current_time", json!({}))]);
+    }
+    h.mock.push_text("done");
+    let rt = h.runtime(&agent);
+    let run = rt
+        .start("llm", message_with("what time is it?", json!({})), None)
+        .await
+        .expect("start");
+    let worker = spawn_worker(&rt);
+    wait_done(&rt, run).await;
+    worker.stop().await;
+
+    let requests = h.mock.requests();
+    assert_eq!(requests.len(), 3);
+    for pair in requests.windows(2) {
+        assert!(
+            pair[1].messages.starts_with(&pair[0].messages),
+            "{:?} does not extend {:?}",
+            pair[1].messages,
+            pair[0].messages
+        );
+    }
 }
 
 /// A context value that is not a language tag is ignored, whatever it holds: nothing a tool wrote
