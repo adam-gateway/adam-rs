@@ -559,6 +559,38 @@ impl ToolSource for CommandTime {
     }
 }
 
+/// Tells the agent what it works in ([`PersonDir::briefing`]): the system, whether the folder is a git
+/// repository, and the project's own instructions (`AGENTS.md`). It offers no tool.
+///
+/// The words go after the agent's instructions, in the system prompt of the run's first model call;
+/// a file that changes during the run is told as a record of the history, so the request before stays
+/// a prefix of the one after.
+pub struct Briefing(pub Arc<PersonDir>);
+
+#[async_trait]
+impl ToolSource for Briefing {
+    async fn specs(&self, _ctx: &SourceCtx) -> Vec<ToolSpec> {
+        Vec::new()
+    }
+
+    fn declared(&self) -> Declared {
+        Declared::All(Vec::new())
+    }
+
+    async fn appended_instructions(&self, _ctx: &SourceCtx) -> Option<String> {
+        Some(self.0.briefing().await)
+    }
+
+    async fn call(
+        &self,
+        _ctx: &ToolCtx,
+        _name: &str,
+        _args: Value,
+    ) -> Option<Result<ToolOutput, ToolError>> {
+        None
+    }
+}
+
 /// A command tool that may run longer than the agent's default for a tool call (300 s): the tool
 /// declares `limit`, so the loop does not drop a command the person's own limit
 /// ([`EngineBuilder::local_agent_command_time`](crate::EngineBuilder::local_agent_command_time)) allows. The command's

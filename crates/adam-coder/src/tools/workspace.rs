@@ -27,11 +27,6 @@ use async_trait::async_trait;
 use super::inspect::{Snapshot, cannot_snapshot};
 use super::{ToolEnv, background, checks, notes_error, project, scratch};
 
-// A block of the nested instructions fits the room the port promises (`MAX_INSTRUCTIONS_BLOCK`):
-// the text, cut at `NESTED_CAP`, and its header and footer. It is exactly that room, the room
-// `read_files` has always reserved for a block.
-const _: () = assert!(project::NESTED_CAP + 4 * 1024 == adam_code_tools::MAX_INSTRUCTIONS_BLOCK);
-
 /// A slot as a [`Place`].
 pub(crate) fn place_of(slot: Slot) -> Place {
     let place = Place::new(slot.dir(), GitAt::slot(&slot));
@@ -71,11 +66,6 @@ impl CodeWorkspace for ToolEnv {
     ) -> Result<Option<String>, ToolError> {
         let Some(slot) = place.handle::<Slot>() else {
             return Ok(None);
-        };
-        let target = match target {
-            Target::File => project::Target::File,
-            Target::Dir => project::Target::Dir,
-            Target::Either => project::Target::Either,
         };
         project::nested(self, ctx, slot, path, target).await
     }

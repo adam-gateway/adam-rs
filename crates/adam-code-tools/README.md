@@ -10,6 +10,7 @@ worktrees, a host over a person's directory. The file and command tools run on W
 |---|---|
 | `list_files`, `find_files`, `search_files` (walks a person's directory when git cannot list) | `find` |
 | `read_file`, `read_files`, `write_file`, `edit_file`, `apply_patch` | `files` |
+| The project's own instructions (`AGENTS.md`), found and rendered; `PersonDir::briefing` | `instructions`, `person` |
 | `run_command`, `run`, the plumbing they share, `CommandWorkspace` | `inspect`, `make`, `commands`, `output` |
 
 Still the coder's: background commands, `run_checks`, the worktree `Snapshot` and its restores. The

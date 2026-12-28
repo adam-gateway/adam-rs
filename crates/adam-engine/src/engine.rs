@@ -622,6 +622,7 @@ impl EngineBuilder {
                 .map_err(|e| EngineError::Agent(Box::new(e)))?
                 .tool_source(ui.screen().requiring_an_offer())
                 .tool_source(time)
+                .tool_source(crate::local_agent::Briefing(Arc::clone(&person)))
                 .state(person)
                 .max_parallel(limits.max_parallel_tools)
                 .model_profiles(profiles)

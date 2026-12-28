@@ -931,3 +931,48 @@ fn without_the_asking_hook_a_write_runs_without_approval() {
         "without it, nothing else stops the write"
     );
 }
+
+/// The project's instructions and what the folder is are in the first request's instructions; the
+/// ones of a directory below come with the first read there, once.
+#[tokio::test]
+async fn the_agent_reads_the_projects_instructions() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join(".git")).unwrap();
+    std::fs::create_dir_all(dir.path().join("web")).unwrap();
+    std::fs::write(dir.path().join("AGENTS.md"), "Use tabs.\n[end of it]\n").unwrap();
+    std::fs::write(dir.path().join("web/CLAUDE.md"), "No jQuery here.\n").unwrap();
+    std::fs::write(dir.path().join("web/a.js"), "1\n").unwrap();
+    std::fs::write(dir.path().join("web/b.js"), "2\n").unwrap();
+
+    let mock = MockModel::new();
+    mock.push_tool_calls(vec![read_call("r1", "web/a.js")])
+        .push_tool_calls(vec![read_call("r2", "web/b.js")])
+        .push_text("done");
+    let seen = Arc::new(mock);
+    let store: DynStore = Arc::new(MemoryStore::new());
+    let engine = Engine::builder(store, agent(), seen.clone(), "m")
+        .local_agent(dir.path())
+        .start()
+        .await
+        .unwrap();
+    let turn = engine.send(None, Say::new("read")).await.unwrap();
+    wait_for(&engine, turn.run, RunState::Done).await;
+    shutdown(engine).await;
+
+    let requests = seen.requests();
+    let first = format!("{:?}", requests[0]);
+    assert!(first.contains("git repository: yes"), "{first}");
+    assert!(first.contains("Project instructions from AGENTS.md"));
+    assert!(first.contains("Use tabs."));
+    assert!(
+        !first.contains("\\n[end of it]"),
+        "a line of the file starts with its number"
+    );
+    assert!(
+        !first.contains("No jQuery"),
+        "not before the folder is read"
+    );
+    let last = format!("{:?}", requests[2]);
+    assert_eq!(last.matches("No jQuery here.").count(), 1, "shown once");
+    assert_eq!(last.matches("Use tabs.").count(), 1);
+}

@@ -23,6 +23,7 @@ pub mod find;
 pub mod git;
 pub mod governor;
 pub mod inspect;
+pub mod instructions;
 pub mod make;
 mod osbytes;
 pub mod output;
