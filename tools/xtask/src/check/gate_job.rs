@@ -5,6 +5,9 @@
 //! image job in two and renamed it, the name `release.yml` waited for stopped existing, so no release
 //! could pass the gate. The name is a contract: this check reads it from `release.yml`'s `JOB:` and
 //! fails when `coder.yml` has no job with exactly that `name:`.
+//!
+//! The builds of `release.yml` run beside the gate. So the check also fails when a job that can sign
+//! (`id-token: write`) or write to the GitHub release (`contents: write`) does not need `gate` directly.
 
 use anyhow::{Result, bail};
 
@@ -33,8 +36,41 @@ pub fn has_job(coder: &str, job: &str) -> bool {
     coder.lines().any(|l| l == want)
 }
 
+/// The jobs of the release workflow that can sign or write a release and do not need `gate`.
+pub fn ungated(release: &str) -> Vec<String> {
+    let mut jobs: Vec<(String, bool, bool)> = Vec::new();
+    for line in release.lines().skip_while(|l| *l != "jobs:").skip(1) {
+        let name = line
+            .strip_prefix("  ")
+            .and_then(|l| l.strip_suffix(':'))
+            .filter(|l| !l.starts_with([' ', '#']));
+        if let Some(name) = name {
+            jobs.push((name.to_string(), false, false));
+        } else if let Some((_, publishes, gated)) = jobs.last_mut() {
+            *publishes |= ["      id-token: write", "      contents: write"].contains(&line);
+            if let Some(needs) = line.strip_prefix("    needs:") {
+                *gated = needs
+                    .split([' ', ',', '[', ']'])
+                    .any(|needed| needed == "gate");
+            }
+        }
+    }
+    jobs.into_iter()
+        .filter(|(_, publishes, gated)| *publishes && !gated)
+        .map(|(name, ..)| name)
+        .collect()
+}
+
 pub fn run() -> Result<()> {
-    let job = match job_of(&read(".github/workflows/release.yml")?) {
+    let release = read(".github/workflows/release.yml")?;
+    let ungated = ungated(&release);
+    if !ungated.is_empty() {
+        bail!(
+            "release.yml: {} can sign or publish and does not need `gate`",
+            ungated.join(", ")
+        );
+    }
+    let job = match job_of(&release) {
         Ok(j) => j,
         Err(m) => bail!("{m}"),
     };
@@ -73,6 +109,21 @@ mod tests {
                 .unwrap_err()
                 .contains("more than one")
         );
+    }
+
+    #[test]
+    fn a_job_that_signs_or_publishes_needs_the_gate() {
+        let job = |needs: &str, permission: &str| {
+            format!(
+                "on: x\njobs:\n  gate:\n    needs: tag\n  publish:\n    needs: {needs}\n    permissions:\n      {permission}\n    steps: []\n"
+            )
+        };
+        for permission in ["id-token: write", "contents: write"] {
+            assert!(ungated(&job("[gate, build]", permission)).is_empty());
+            assert!(ungated(&job("gate", permission)).is_empty());
+            assert_eq!(ungated(&job("[tag, build]", permission)), ["publish"]);
+        }
+        assert!(ungated(&job("tag", "contents: read")).is_empty());
     }
 
     #[test]

@@ -14,13 +14,13 @@ Written at `ce99d98` plus this change on 2026-11-27, amended the same day for AN
 | `release-please-config.json` | vpay's settings (`release-type: simple`, `include-v-in-tag`, `bump-minor-pre-major`, its changelog sections), `bootstrap-sha` `ce99d98b355af8ac5b4f1c164386e66b18452565`, and `extra-files`: the 16 files with a marked line |
 | `.release-please-manifest.json` | `{".": "0.5.0"}`: the version the next release counts from |
 | `.github/workflows/release-please.yml` | the App token (`:55-65`), release-please (`:67-73`), then on the release branch `cargo xtask release sync` (`:94-96`) and one commit of what it moved (`:98-`) |
-| `.github/workflows/release.yml` | on `v*`: `gate` (`:53-122`), `build` (`:125-188`), `publish` (`:192-`), the only job with `id-token: write` |
-| `cargo xtask check versions` | the marks are where a release needs them; with `vX.Y.Z`, every marked line says `X.Y.Z`. `ci.yml` job `fmt` runs it (`:58-59`), `release.yml`'s gate runs it with the tag |
+| `.github/workflows/release.yml` | on `v*`: `tag` (the versions), then `gate` and `build` side by side, then `publish`, the only job with `id-token: write` |
+| `cargo xtask check versions` | the marks are where a release needs them; with `vX.Y.Z`, every marked line says `X.Y.Z`. `ci.yml` job `fmt` runs it (`:58-59`), `release.yml`'s job `tag` runs it with the tag |
 | `cargo xtask release sync` | `cargo metadata` on every tracked `Cargo.lock` outside `.agents/`, then `cargo xtask chart render-goldens` |
 | `cargo xtask release registry-digest` | the digest of a ghcr.io reference by a `HEAD` of its manifest: exit 0 and the digest, 3 for no such tag or package, 1 otherwise |
 | `cargo xtask chart render-goldens` | writes the goldens with the values `cargo xtask chart render-check` compares each against |
 | `cargo xtask chart bump-tag` | accepts `sha-<7 hex>` (coder.yml's bump, unchanged) or `X.Y.Z` (the copy `release.yml` packages) |
-| `.github/workflows/release.yml`, jobs `adam-agent-preflight` (outputs `assets`: `none` or `complete`; a partial set fails), `adam-agent-build`, `adam-agent-publish`, `adam-agent-smoke`, `adam-agent-tap` | after `gate`, in this order: the release exists, is published and is the App's bot's; four native builds; sign `SHA256SUMS` and attach to the release; Homebrew install on four runners; the tap pull request. `adam-agent-publish` is the second job with `id-token: write` |
+| `.github/workflows/release.yml`, jobs `adam-agent-preflight` (outputs `assets`: `none` or `complete`; a partial set fails), `adam-agent-build`, `adam-agent-publish`, `adam-agent-smoke`, `adam-agent-tap` | after `tag`, and from `adam-agent-publish` on after `gate` too, in this order: the release exists, is published and is the App's bot's; four native builds; sign `SHA256SUMS` and attach to the release; Homebrew install on four runners; the tap pull request. `adam-agent-publish` is the second job with `id-token: write` |
 | `tools/release/write-homebrew-formula.mjs` | writes `Formula/adam-agent.rb` (four `on_macos`/`on_linux` x `on_arm`/`on_intel` stanzas, a sha256 each from `SHA256SUMS`, `license` from `[workspace.package]`, `bin.install "adam-agent"`, `test do system bin/"adam-agent", "--version" end`) and upserts the tap README's row between `<!-- cli-packages:begin/end -->`; node standard library only |
 | `tools/release/update-homebrew-tap.mjs` | rebuilds `bot/adam-agent` from the tap's default branch, refuses a version older than the base's or the open branch's (`stale`), commits as `release-please[bot]`, pushes with `--force-with-lease`, creates or edits the one pull request |
 | `cargo xtask release homebrew-smoke` | a throwaway local tap (`brew tap-new --no-git local/adam-smoke`), the formula built from the release's `SHA256SUMS`, `brew install`, `brew test`, `adam-agent --version` says `adam-agent X.Y.Z`, and no configuration exits 78 |
@@ -57,8 +57,8 @@ Written at `ce99d98` plus this change on 2026-11-27, amended the same day for AN
    tries, a minute in all. A version published meanwhile is signed, never pushed over.
    `tools/release/test/push-chart.test.mjs` runs that step.
 6. **The release image is built from the tag's commit with coder.yml's build arguments** (`ADAM_BUILD_REVISION`, the
-   revision label). It is built only after `coder.yml`'s job `push the image once the checks pass` (`cargo xtask check gate-job` holds the name equal in both files) concluded `success`
-   on that commit, from any event (`gate`, `:87-122`). Renaming that job breaks the gate.
+   revision label). It is built beside the wait for `coder.yml`, which takes 37 to 46 minutes, and it is signed and named only after `coder.yml`'s job `push the image once the checks pass` (`cargo xtask check gate-job` holds the name equal in both files) concluded `success`
+   on that commit, from any event (`gate`). Renaming that job breaks the gate.
    **The run must survive later pushes.** `coder.yml`'s `concurrency.group` is:
    * `coder-<ref>` for a pull request;
    * `coder-<sha>` for a `workflow_dispatch` and for a commit whose message starts `chore: release` (release-please's
@@ -77,7 +77,7 @@ Written at `ce99d98` plus this change on 2026-11-27, amended the same day for AN
    `docs-site.yml` is the deliberate opposite: one group per ref with `cancel-in-progress: true`. The site publishes the
    **newest** commit, and an older commit's build is meant to be dropped.
 7. **No `latest`, no tag on main.** `release.yml` runs on `push: tags: ["v*"]` only.
-8. **One trigger, one gate, for the binary too** (ANR-1203). The Homebrew jobs are in `release.yml` and `need: gate`. A
+8. **One trigger, one gate, for the binary too** (ANR-1203). The Homebrew jobs are in `release.yml`, and the first that publishes needs `gate`. A
    `release: published` workflow would be a second trigger beside the tag push (both follow the App's release). It would
    not wait for `gate`, and it would sign under another workflow file, so the identity above would not cover the
    binaries.
