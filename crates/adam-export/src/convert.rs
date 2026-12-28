@@ -32,6 +32,9 @@ pub struct RequestShape {
     pub tools: Vec<ToolSpec>,
     /// The date the request told the model, when it did ([`adam_llm_agent::RecordedRequest::date`]).
     pub date: Option<String>,
+    /// Whether the date line came before the history
+    /// ([`adam_llm_agent::RecordedRequest::date_first`]).
+    pub date_first: bool,
 }
 
 /// How runs become records.
@@ -607,6 +610,7 @@ mod tests {
                 parameters: json!({"type": "object"}),
             }],
             date: None,
+            date_first: false,
         };
         let record = record_of(
             &meta(RunStatus::Done),

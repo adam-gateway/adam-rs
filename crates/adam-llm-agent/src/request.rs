@@ -41,6 +41,10 @@ pub struct RecordedRequest {
     /// history does not keep that message. `None` when the agent is not told the date.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub date: Option<String>,
+    /// Whether that message was the first of the request, before the history. `false` in a record of
+    /// a version that sent it after the history (up to 0.52.0), and without a date.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub date_first: bool,
 }
 
 /// What a [`RecordedRequest`] names, read back from the store.
@@ -167,6 +171,7 @@ impl Pending {
             turn: self.turn,
             system,
             tools,
+            date_first: self.date.is_some(),
             date: self.date,
         })
     }
@@ -252,6 +257,7 @@ mod tests {
             system: None,
             tools: blob_id(b"[]"),
             date: None,
+            date_first: false,
         };
         let value = serde_json::to_value(&record).expect("json");
         assert_eq!(

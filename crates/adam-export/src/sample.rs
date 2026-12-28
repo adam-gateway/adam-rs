@@ -263,14 +263,20 @@ pub fn samples_of(
                     content: options.clean(system),
                 });
             }
+            // The date is a turn of the request that the history does not keep; what was sent, and
+            // on which side of the history, is recorded.
+            let date = shape.and_then(|shape| {
+                let content = current_date_turn(shape.date.as_deref()?);
+                Some((shape.date_first, ChatMessage::User { content }))
+            });
+            let (before, after) = match date {
+                Some((true, line)) => (Some(line), None),
+                Some((false, line)) => (None, Some(line)),
+                None => (None, None),
+            };
+            messages.extend(before);
             messages.extend_from_slice(&history[..target.at]);
-            // The date is a turn of the request that the history does not keep; what was sent is
-            // recorded.
-            if let Some(date) = shape.and_then(|shape| shape.date.as_deref()) {
-                messages.push(ChatMessage::User {
-                    content: current_date_turn(date),
-                });
-            }
+            messages.extend(after);
             if closing_turn {
                 messages.push(ChatMessage::User {
                     content: CLOSING_TURN.to_owned(),
@@ -384,6 +390,7 @@ mod tests {
                 })
                 .collect(),
             date: None,
+            date_first: false,
         }
     }
 
@@ -405,6 +412,7 @@ mod tests {
                 system: None,
                 tools: adam_runtime::blob_id(b"[]"),
                 date: None,
+                date_first: false,
             }),
             ..Conversation::default()
         }
@@ -511,18 +519,23 @@ mod tests {
     fn a_recorded_date_is_the_turn_the_model_was_told_it_with() {
         let mut recorded = recorded();
         recorded[1].shape.date = Some("2026-12-26".to_owned());
-        let samples = samples_of(&meta(), &three_turns(), &recorded, &options());
-        let told = |record: &Record| {
-            record.messages[..record.messages.len() - 1].last()
-                == Some(&ChatMessage::User {
-                    content: current_date_turn("2026-12-26"),
-                })
+        let line = ChatMessage::User {
+            content: current_date_turn("2026-12-26"),
         };
-        assert_eq!(
-            samples.iter().map(told).collect::<Vec<_>>(),
-            [false, false, true]
-        );
-        assert!(samples.iter().all(|s| s.sample.expect("a sample").exact));
+        // `date_first` false: a run of a version that sent the line after the history.
+        for date_first in [true, false] {
+            recorded[1].shape.date_first = date_first;
+            let samples = samples_of(&meta(), &three_turns(), &recorded, &options());
+            let told = |record: &Record| record.messages.iter().position(|m| *m == line);
+            let last = samples[2].messages.len() - 2;
+            // The system prompt is the first message.
+            let at = if date_first { 1 } else { last };
+            assert_eq!(
+                samples.iter().map(told).collect::<Vec<_>>(),
+                [None, None, Some(at)]
+            );
+            assert!(samples.iter().all(|s| s.sample.expect("a sample").exact));
+        }
     }
 
     #[test]
