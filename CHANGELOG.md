@@ -1,5 +1,31 @@
 # Changelog
 
+## [0.55.0](https://github.com/vymalo/another-adam-rs/compare/v0.54.0...v0.55.0) (2026-12-28)
+
+
+### Features
+
+* **responses:** send and receive only what is new with adam-gateway ([#1151](https://github.com/vymalo/another-adam-rs/issues/1151)) ([ec7f742](https://github.com/vymalo/another-adam-rs/commit/ec7f7422b715db453e1b10cb49668c8fa9d7644d))
+
+
+### Bug Fixes
+
+* **agent:** ask before a switch of model with a yes and a no ([#1152](https://github.com/vymalo/another-adam-rs/issues/1152)) ([eed09c4](https://github.com/vymalo/another-adam-rs/commit/eed09c440857a8e04962a9b954c0fe923959d094))
+
+
+### Continuous Integration
+
+* a release commit leaves its machines to the release ([#1149](https://github.com/vymalo/another-adam-rs/issues/1149)) ([d1dda08](https://github.com/vymalo/another-adam-rs/commit/d1dda0807d7d643bec54237dc385ea824cf95511))
+
+
+### Chores
+
+* **deploy:** bump coder to sha-7578c18 ([95c9eb0](https://github.com/vymalo/another-adam-rs/commit/95c9eb076f687939132abdfae975c41ecde67479))
+* **deploy:** bump coder to sha-9cc0489 ([3e781bf](https://github.com/vymalo/another-adam-rs/commit/3e781bf020cc46c3aa6efeef637bf81941bd3f71))
+* **deploy:** bump coder to sha-d1dda08 ([b5fe57b](https://github.com/vymalo/another-adam-rs/commit/b5fe57bac7c2c8f0a5bd373bc5d29e00dca30a3d))
+* **deploy:** bump coder to sha-ec7f742 ([ddcb5a3](https://github.com/vymalo/another-adam-rs/commit/ddcb5a3b692f662cb974e2849a4d8f9e5bb99baa))
+* **deploy:** bump coder to sha-ef63287 ([ce4d1fe](https://github.com/vymalo/another-adam-rs/commit/ce4d1fed7420fe236d2194eb0c093ef870ae559d))
+
 ## [0.54.0](https://github.com/vymalo/another-adam-rs/compare/v0.53.0...v0.54.0) (2026-12-28)
 
 
