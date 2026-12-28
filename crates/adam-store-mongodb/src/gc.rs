@@ -310,6 +310,56 @@ impl MongoStore {
         }
     }
 
+    /// Delete tombstoned runs (`purging`) with what they own: journals, push configurations, blob
+    /// references and transcripts first, the runs last, so a crash in between leaves runs the next
+    /// call finds. Returns how many runs went and the digests they named.
+    pub(super) async fn drop_tombstoned(&self, doomed: &[Bson]) -> StoreResult<(u64, Vec<String>)> {
+        let owned = doc! { "run_id": { "$in": doomed } };
+        self.journal
+            .delete_many(owned.clone())
+            .await
+            .map_err(classify)?;
+        self.push
+            .delete_many(owned.clone())
+            .await
+            .map_err(classify)?;
+        let named = self.ref_digests(owned.clone()).await?;
+        self.drop_refs(owned.clone(), &named).await?;
+        // The transcript goes with the run, as its journal and references do.
+        self.body.delete_many(owned).await.map_err(classify)?;
+        let deleted = self
+            .runs
+            .delete_many(doc! { "_id": { "$in": doomed }, "purging": true })
+            .await
+            .map_err(classify)?;
+        Ok((deleted.deleted_count, named))
+    }
+
+    /// The sweep for chosen blobs, whatever their age: delete those of `digests` that no run names.
+    /// The same three steps and the same fence as [`sweep_blobs`](Self::sweep_blobs); a blob whose
+    /// token moved meanwhile is about to be named again and stays.
+    pub(super) async fn collect_blobs(&self, digests: &[String]) -> StoreResult<()> {
+        for chunk in digests.chunks(MARK_CHUNK) {
+            let docs: Vec<Document> = self
+                .blobs
+                .find(doc! { "_id": { "$in": chunk }, BLOB_MARK: { "$exists": true } })
+                .projection(doc! { "_id": 1, BLOB_MARK: 1 })
+                .await
+                .map_err(classify)?
+                .try_collect()
+                .await
+                .map_err(classify)?;
+            let page = SweepPage {
+                entries: page_entries(&docs),
+                next: None,
+                last: true,
+            };
+            let referenced = self.sweep_check(&page).await?;
+            self.sweep_delete(&page, &referenced).await?;
+        }
+        Ok(())
+    }
+
     /// Step 1 of the sweep: a page of the candidates eligible before `before`, in `(gc_after,
     /// _id)` order from the cursor `after`, each with the token it carries now.
     pub(super) async fn sweep_read(
@@ -363,15 +413,7 @@ impl MongoStore {
                     .to_owned(),
             ));
         }
-        page.entries = docs
-            .iter()
-            .filter_map(|doc| {
-                Some((
-                    doc.get_str("_id").ok()?.to_owned(),
-                    doc.get_str(BLOB_MARK).ok()?.to_owned(),
-                ))
-            })
-            .collect();
+        page.entries = page_entries(&docs);
         Ok(page)
     }
 
@@ -423,6 +465,18 @@ impl MongoStore {
         }
         Ok(total)
     }
+}
+
+/// The candidates in `docs`, each with its token.
+fn page_entries(docs: &[Document]) -> Vec<(String, String)> {
+    docs.iter()
+        .filter_map(|doc| {
+            Some((
+                doc.get_str("_id").ok()?.to_owned(),
+                doc.get_str(BLOB_MARK).ok()?.to_owned(),
+            ))
+        })
+        .collect()
 }
 
 /// One page of the sweep: the candidates read (`_id`, token), the cursor to read the next page

@@ -81,6 +81,10 @@ pub enum Method {
     LeaseUntil,
     /// [`Store::purge_finished`].
     PurgeFinished,
+    /// [`Store::children_of`].
+    ChildrenOf,
+    /// [`Store::erase_runs`].
+    EraseRuns,
     /// [`Store::list_runs`].
     ListRuns,
     /// [`Store::count_runs`].
@@ -737,6 +741,16 @@ impl Store for FaultyStore {
             self.inner.purge_finished(agent, before),
         )
         .await
+    }
+
+    async fn children_of(&self, parents: &[RunId]) -> StoreResult<Vec<adam_core::RunHeader>> {
+        self.run(Method::ChildrenOf, None, self.inner.children_of(parents))
+            .await
+    }
+
+    async fn erase_runs(&self, runs: &[RunId]) -> StoreResult<u64> {
+        self.run(Method::EraseRuns, None, self.inner.erase_runs(runs))
+            .await
     }
 
     fn keeps_blobs(&self) -> bool {

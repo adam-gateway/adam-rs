@@ -445,6 +445,10 @@ struct Sql {
     push_version: String,
     purge_runs: String,
     sweep_blobs: String,
+    children_of: String,
+    named_blobs: String,
+    erase_runs: String,
+    erase_blobs: String,
     body_list: String,
     gc_body: String,
     put_blob: String,
@@ -704,6 +708,23 @@ impl Sql {
             sweep_blobs: format!(
                 "DELETE FROM {blob}
                   WHERE created_at < ?1 AND digest NOT IN (SELECT digest FROM {run_blob})"
+            ),
+            children_of: format!(
+                "SELECT {METADATA}, lease_until FROM {runs}
+                  WHERE parent_id IS NOT NULL AND parent_id IN (SELECT value FROM json_each(?1))"
+            ),
+            named_blobs: format!(
+                "SELECT DISTINCT x.digest FROM {run_blob} x JOIN {runs} r ON r.id = x.run_id
+                  WHERE r.id IN (SELECT value FROM json_each(?1)) AND r.status IN ('done', 'failed')"
+            ),
+            erase_runs: format!(
+                "DELETE FROM {runs}
+                  WHERE id IN (SELECT value FROM json_each(?1)) AND status IN ('done', 'failed')"
+            ),
+            erase_blobs: format!(
+                "DELETE FROM {blob}
+                  WHERE digest IN (SELECT value FROM json_each(?1))
+                    AND NOT EXISTS (SELECT 1 FROM {run_blob} x WHERE x.digest = {blob}.digest)"
             ),
             body_list: format!(
                 "SELECT idx, message FROM {body} WHERE run_id = ?1 AND generation = ?2 ORDER BY idx"
@@ -1780,6 +1801,41 @@ impl Store for SqliteStore {
         .await
     }
 
+    async fn children_of(&self, parents: &[RunId]) -> StoreResult<Vec<RunHeader>> {
+        let parents = json_list(parents.iter().map(ToString::to_string))?;
+        self.blocking(move |conn, sql| {
+            Ok(query_all(
+                conn,
+                &sql.children_of,
+                &[Value::Text(parents)],
+                run_header_from_row,
+            )?)
+        })
+        .await
+    }
+
+    async fn erase_runs(&self, runs: &[RunId]) -> StoreResult<u64> {
+        let runs = json_list(runs.iter().map(ToString::to_string))?;
+        self.blocking(move |conn, sql| {
+            // The blobs these runs name, the runs (the rest goes with them by foreign key), then
+            // those of the blobs that nothing names any more.
+            let tx = conn
+                .transaction_with_behavior(TransactionBehavior::Immediate)
+                .map_err(classify)?;
+            let named: Vec<String> =
+                query_all(&tx, &sql.named_blobs, &[Value::Text(runs.clone())], |row| {
+                    row.get(0).map_err(classify)
+                })?;
+            let erased = execute(&tx, &sql.erase_runs, &[Value::Text(runs)])?;
+            if !named.is_empty() {
+                execute(&tx, &sql.erase_blobs, &[Value::Text(json_list(named)?)])?;
+            }
+            tx.commit().map_err(classify)?;
+            Ok(erased as u64)
+        })
+        .await
+    }
+
     fn keeps_bodies(&self) -> bool {
         true
     }
@@ -2014,6 +2070,11 @@ fn metadata_from_row(row: &Row) -> StoreResult<RunRecord> {
         created_at: time_col(row, "created_at")?,
         updated_at: time_col(row, "updated_at")?,
     })
+}
+
+/// A JSON array of strings, for `json_each`.
+fn json_list(items: impl IntoIterator<Item = String>) -> StoreResult<String> {
+    json_text_owned(items.into_iter().collect::<Vec<_>>().into())
 }
 
 fn run_header_from_row(row: &Row) -> StoreResult<RunHeader> {

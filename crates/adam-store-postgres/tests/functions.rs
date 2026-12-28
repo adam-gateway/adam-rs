@@ -27,6 +27,11 @@ const FUNCTIONS: &[(&str, &str, &str)] = &[
         "SELECT {p}sched_at('runnable', NULL, now())",
     ),
     (
+        "children_of",
+        "in_parents uuid[]",
+        "SELECT * FROM {p}children_of(ARRAY[gen_random_uuid()])",
+    ),
+    (
         "claim_due",
         "in_agents text[], in_worker text, in_pinned boolean, in_busy uuid[], in_now timestamp with time zone, in_until timestamp with time zone, in_limit bigint",
         "SELECT * FROM {p}claim_due(ARRAY['nobody'], 'w', false, ARRAY[]::uuid[], now(), now(), 1)",
@@ -82,6 +87,11 @@ const FUNCTIONS: &[(&str, &str, &str)] = &[
         "create_run",
         "in_id uuid, in_agent text, in_conversation_id text, in_parent_id uuid, in_status text, in_state jsonb, in_wake_at timestamp with time zone, in_now timestamp with time zone",
         "SELECT * FROM {p}create_run(gen_random_uuid(), 'a', NULL, NULL, 'runnable', '{}', NULL, now())",
+    ),
+    (
+        "erase_runs",
+        "in_runs uuid[]",
+        "SELECT {p}erase_runs(ARRAY[gen_random_uuid()])",
     ),
     (
         "gc_body",

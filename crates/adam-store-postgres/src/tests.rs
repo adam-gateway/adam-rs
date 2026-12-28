@@ -118,9 +118,9 @@ async fn a_pool_size_out_of_range_is_refused_before_connecting() {
 /// fixture: a start on a current schema runs no DDL, so such a change would never reach a
 /// database (ADR 0082, decision 10).
 #[test]
-fn the_statements_equal_the_version_17_fixture() {
+fn the_statements_equal_the_version_18_fixture() {
     assert_eq!(
-        SCHEMA_VERSION, 17,
+        SCHEMA_VERSION, 18,
         "a new version gets a fixture of its own"
     );
     let sql = Sql::new("adam_");
@@ -130,15 +130,15 @@ fn the_statements_equal_the_version_17_fixture() {
     );
     let mut generated = String::from(
         "-- The schema version 17 that adam-store-postgres emits.\n\
-             -- Regenerate with ADAM_WRITE_FIXTURE=1 cargo test -p adam-store-postgres --lib the_statements_equal_the_version_17_fixture\n",
+             -- Regenerate with ADAM_WRITE_FIXTURE=1 cargo test -p adam-store-postgres --lib the_statements_equal_the_version_18_fixture\n",
     );
     generated.push_str(&sql.migrate.join(";\n\n"));
     generated.push_str(";\n");
-    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/schema-v17.sql");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/schema-v18.sql");
     if std::env::var_os("ADAM_WRITE_FIXTURE").is_some() {
         std::fs::write(path, &generated).expect("write the fixture");
     }
-    let fixture = include_str!("../tests/fixtures/schema-v17.sql");
+    let fixture = include_str!("../tests/fixtures/schema-v18.sql");
     assert_eq!(
         normalise(&(sql.migrate.join("; ") + ";")),
         normalise(fixture)

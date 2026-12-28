@@ -46,8 +46,8 @@ use adam_core::time::Timestamp;
 use adam_core::turn::{TurnKeys, sign_step, verify_step};
 use adam_core::{
     BlobId, BodyRow, BodyWrite, ClaimScope, ConversationScope, DynStore, JournalEntry,
-    NewPushConfig, NewRun, PushProgress, PushState, RunId, RunQuery, RunRecord, RunStatus,
-    RunUpdate, StoreError, WriteKey, canonicalize,
+    NewPushConfig, NewRun, PushProgress, PushState, RunHeader, RunId, RunQuery, RunRecord,
+    RunStatus, RunUpdate, StoreError, WriteKey, canonicalize,
 };
 use futures::future::join_all;
 use jiff::SignedDuration;
@@ -84,7 +84,7 @@ macro_rules! store_conformance {
             any_claim_ignores_and_never_sets_the_owner,
             pinned_claims_are_exclusive_and_stable_under_concurrency,
             conversation_single_open_run,
-            conversation_race_single_winner, purge_finished_runs,
+            conversation_race_single_winner, purge_finished_runs, children_of_finds_every_child,
             push_put_creates_and_replaces, push_put_requires_the_run, push_list_is_per_run_and_ordered,
             push_config_and_cursor_roundtrip, push_delete_is_idempotent,
             push_claim_respects_due_rules, push_claim_filters_agents_and_limit,
@@ -182,6 +182,7 @@ macro_rules! blob_conformance {
             blob_a_run_reference_keeps_the_blob_alive,
             blob_a_shared_digest_survives_until_the_last_run_is_purged,
             blob_purge_respects_before, blob_purge_finished_removes_the_refs_and_the_blob,
+            blob_erase_runs_takes_the_finished_runs_and_only_their_bytes,
             blob_a_commit_to_a_missing_run_records_no_reference,
             blob_a_stale_commit_records_no_reference_and_drops_none,
             blob_a_commit_refused_as_busy_records_no_reference_and_drops_none,
@@ -1091,6 +1092,164 @@ pub mod cases {
         assert!(
             store.load_run(run.id).await.unwrap().is_none(),
             "the run itself is gone"
+        );
+    }
+
+    /// An erase takes the runs it is given and nothing else: not an open run in the list, not a run
+    /// beside them, not bytes another run names. It doesn't wait for an age, and repeating it is
+    /// harmless.
+    pub async fn blob_erase_runs_takes_the_finished_runs_and_only_their_bytes(store: DynStore) {
+        let _turn = BLOB_SUITE.lock().await;
+        let agent = agent();
+        let own = unique_bytes("named by the erased run only");
+        let shared = unique_bytes("named by a run that stays");
+        let (own_id, shared_id) = (blob_digest(&own), blob_digest(&shared));
+        let blobs = store.keeps_blobs();
+        if blobs {
+            store.put_blob(&own_id, &own).await.unwrap();
+            store.put_blob(&shared_id, &shared).await.unwrap();
+        }
+        let generation = Uuid::new_v4();
+        let finished = |status: RunStatus, ids: Vec<BlobId>| {
+            let (store, agent) = (store.clone(), agent.clone());
+            async move {
+                let run = store
+                    .create_run(NewRun::new(&agent, json!({})))
+                    .await
+                    .unwrap();
+                store
+                    .journal_put(run.id, JournalEntry::ok(0, "s", json!(1)))
+                    .await
+                    .unwrap();
+                store
+                    .push_put(new_push(run.id, &agent, "c1"))
+                    .await
+                    .unwrap();
+                let mut update = RunUpdate::new(status, json!({"end": true}));
+                if store.keeps_blobs() {
+                    update = update.blobs(ids);
+                }
+                if store.keeps_bodies() {
+                    update = update.body(rows(Some(generation), Uuid::new_v4(), &["words"]));
+                }
+                store.commit_run(run.id, run.version, update).await.unwrap();
+                run.id
+            }
+        };
+        let done = finished(RunStatus::Done, vec![own_id.clone(), shared_id.clone()]).await;
+        let failed = finished(RunStatus::Failed, vec![own_id.clone()]).await;
+        let beside = finished(RunStatus::Done, vec![shared_id.clone()]).await;
+        let open = store
+            .create_run(NewRun::new(&agent, json!({})))
+            .await
+            .unwrap();
+
+        assert_eq!(store.erase_runs(&[]).await.unwrap(), 0);
+        let list = [done, failed, open.id, RunId::new()];
+        assert_eq!(store.erase_runs(&list).await.unwrap(), 2);
+        for gone in [done, failed] {
+            assert_eq!(store.load_run(gone).await.unwrap(), None);
+            assert!(store.journal_list(gone).await.unwrap().is_empty());
+            assert!(store.push_list(gone).await.unwrap().is_empty());
+            assert!(store.body_list(gone, generation).await.unwrap().is_empty());
+        }
+        assert!(
+            store.load_run(open.id).await.unwrap().is_some(),
+            "an open run is left as it is"
+        );
+        assert!(store.load_run(beside).await.unwrap().is_some());
+        assert_eq!(store.journal_list(beside).await.unwrap().len(), 1);
+        assert_eq!(store.push_list(beside).await.unwrap().len(), 1);
+        if store.keeps_bodies() {
+            assert_eq!(store.body_list(beside, generation).await.unwrap().len(), 1);
+        }
+        if blobs {
+            assert_eq!(
+                store.get_blob(&own_id).await.unwrap(),
+                None,
+                "bytes only the erased runs named go at once"
+            );
+            assert_eq!(
+                store.get_blob(&shared_id).await.unwrap(),
+                Some(shared.clone()),
+                "bytes another run names stay"
+            );
+        }
+        assert_eq!(store.erase_runs(&list).await.unwrap(), 0, "a repeat");
+        assert_eq!(store.erase_runs(&[beside]).await.unwrap(), 1);
+        if blobs {
+            assert_eq!(store.get_blob(&shared_id).await.unwrap(), None);
+        }
+    }
+
+    /// Children are found by their parent whatever their agent or status, one level at a time, and
+    /// also after the parent is gone.
+    pub async fn children_of_finds_every_child(store: DynStore) {
+        let ids = |mut found: Vec<RunHeader>| {
+            found.sort_by_key(|h| h.id);
+            found.into_iter().map(|h| h.id).collect::<Vec<_>>()
+        };
+        let parent_agent = agent();
+        let parent = store
+            .create_run(NewRun::new(&parent_agent, json!({})).status(RunStatus::Done))
+            .await
+            .unwrap();
+        let one = store
+            .create_run(
+                NewRun::new(agent(), json!({}))
+                    .parent(parent.id)
+                    .conversation("c/s/one"),
+            )
+            .await
+            .unwrap();
+        let two = store
+            .create_run(
+                NewRun::new(agent(), json!({}))
+                    .parent(parent.id)
+                    .status(RunStatus::Failed),
+            )
+            .await
+            .unwrap();
+        let below = store
+            .create_run(NewRun::new(agent(), json!({})).parent(one.id))
+            .await
+            .unwrap();
+        let own = RunId::new();
+        store
+            .create_run(
+                NewRun::new(&parent_agent, json!({}))
+                    .with_id(own)
+                    .parent(own),
+            )
+            .await
+            .unwrap();
+
+        assert!(store.children_of(&[]).await.unwrap().is_empty());
+        assert!(store.children_of(&[RunId::new()]).await.unwrap().is_empty());
+        let found = store.children_of(&[parent.id]).await.unwrap();
+        for header in &found {
+            assert_eq!(
+                Some(header),
+                store.run_header(header.id).await.unwrap().as_ref(),
+                "a child is its header"
+            );
+        }
+        let mut both = vec![one.id, two.id];
+        both.sort();
+        assert_eq!(ids(found), both, "one level, any agent and status");
+        assert_eq!(ids(store.children_of(&[one.id]).await.unwrap()), [below.id]);
+        assert_eq!(ids(store.children_of(&[own]).await.unwrap()), [own]);
+        let mut all = vec![one.id, two.id, below.id];
+        all.sort();
+        assert_eq!(
+            ids(store.children_of(&[parent.id, one.id]).await.unwrap()),
+            all
+        );
+        assert_eq!(store.erase_runs(&[parent.id]).await.unwrap(), 1);
+        assert_eq!(
+            ids(store.children_of(&[parent.id]).await.unwrap()),
+            both,
+            "a parent that is gone still finds its children"
         );
     }
 

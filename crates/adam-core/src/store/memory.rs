@@ -12,7 +12,7 @@ use uuid::Uuid;
 
 use super::{
     BlobId, BodyRow, BodyWrite, ClaimScope, JournalEntry, Lease, NewPushConfig, NewRun,
-    PushProgress, PushRecord, PushState, RunId, RunQuery, RunRecord, RunUpdate, Store,
+    PushProgress, PushRecord, PushState, RunHeader, RunId, RunQuery, RunRecord, RunUpdate, Store,
     StoreActivity, StoreError, StoreResult, WriteKey, add_ttl, head_body, now, set_head_body,
     storable_owned, truncate_ms,
 };
@@ -715,27 +715,56 @@ impl Store for MemoryStore {
                 })
                 .map(|s| s.run.id)
                 .collect();
-            let doomed_set: HashSet<RunId> = doomed.iter().copied().collect();
-            for id in &doomed {
-                inner.runs.remove(id);
-                inner.push.retain(|(run, _), _| run != id);
-                inner.run_blobs.remove(id);
-                let keys: Vec<_> = inner
-                    .journal
-                    .range((*id, 0)..=(*id, u64::MAX))
-                    .map(|(k, _)| *k)
-                    .collect();
-                for k in keys {
-                    inner.journal.remove(&k);
-                }
-            }
-            // A run's transcript goes with it, as its journal and references do.
-            inner
-                .bodies
-                .retain(|(run, _, _), _| !doomed_set.contains(run));
+            drop_runs(inner, &doomed);
             // The refs went with their runs; a digest no surviving run references and that was written
             // before the cutoff is collected in the same sweep, as the adapters do.
             sweep_blobs(inner, before);
+            Ok(doomed.len() as u64)
+        })
+    }
+
+    async fn children_of(&self, parents: &[RunId]) -> StoreResult<Vec<RunHeader>> {
+        self.inner.with(|inner| {
+            Ok(inner
+                .runs
+                .values()
+                .filter(|s| s.run.parent_id.is_some_and(|p| parents.contains(&p)))
+                .map(|s| RunHeader {
+                    id: s.run.id,
+                    agent: s.run.agent.clone(),
+                    conversation_id: s.run.conversation_id.clone(),
+                    parent_id: s.run.parent_id,
+                    status: s.run.status,
+                    wake_at: s.run.wake_at,
+                    version: s.run.version,
+                    created_at: s.run.created_at,
+                    updated_at: s.run.updated_at,
+                    lease_until: s.lease.as_ref().map(|(_, until)| *until),
+                })
+                .collect())
+        })
+    }
+
+    async fn erase_runs(&self, runs: &[RunId]) -> StoreResult<u64> {
+        self.inner.with(|inner| {
+            let doomed: Vec<RunId> = inner
+                .runs
+                .values()
+                .filter(|s| runs.contains(&s.run.id) && s.run.status.is_terminal())
+                .map(|s| s.run.id)
+                .collect();
+            let named: HashSet<BlobId> = doomed
+                .iter()
+                .filter_map(|id| inner.run_blobs.get(id))
+                .flatten()
+                .cloned()
+                .collect();
+            drop_runs(inner, &doomed);
+            // The bytes only these runs named go now, whatever their age.
+            let kept: HashSet<&BlobId> = inner.run_blobs.values().flatten().collect();
+            inner
+                .blobs
+                .retain(|id, _| !named.contains(id) || kept.contains(id));
             Ok(doomed.len() as u64)
         })
     }
@@ -825,6 +854,16 @@ fn collect_bodies(inner: &mut Inner, run: RunId, keep_generation: Uuid, before: 
             && slot.written_at < before)
     });
     (before_len - inner.bodies.len()) as u64
+}
+
+/// Remove runs with their journals, push configurations, blob references and transcripts.
+fn drop_runs(inner: &mut Inner, doomed: &[RunId]) {
+    let doomed: HashSet<RunId> = doomed.iter().copied().collect();
+    inner.runs.retain(|id, _| !doomed.contains(id));
+    inner.push.retain(|(run, _), _| !doomed.contains(run));
+    inner.run_blobs.retain(|run, _| !doomed.contains(run));
+    inner.journal.retain(|(run, _), _| !doomed.contains(run));
+    inner.bodies.retain(|(run, _, _), _| !doomed.contains(run));
 }
 
 /// Delete the blobs written before `before` that no run references; returns how many.

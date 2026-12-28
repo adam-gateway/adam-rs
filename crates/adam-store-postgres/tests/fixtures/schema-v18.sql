@@ -1,5 +1,5 @@
 -- The schema version 17 that adam-store-postgres emits.
--- Regenerate with ADAM_WRITE_FIXTURE=1 cargo test -p adam-store-postgres --lib the_statements_equal_the_version_17_fixture
+-- Regenerate with ADAM_WRITE_FIXTURE=1 cargo test -p adam-store-postgres --lib the_statements_equal_the_version_18_fixture
 CREATE TABLE IF NOT EXISTS adam_meta (
                     key   TEXT PRIMARY KEY,
                     value TEXT NOT NULL
@@ -713,6 +713,40 @@ CREATE OR REPLACE FUNCTION adam_purge_blobs(in_before timestamptz, in_limit bigi
              SELECT count(*) FROM gone;
          END;
 
+CREATE OR REPLACE FUNCTION adam_children_of(in_parents uuid[])
+         RETURNS TABLE (id uuid, agent text, conversation_id text, parent_id uuid, status text, wake_at timestamptz, version bigint, created_at timestamptz, updated_at timestamptz, lease_until timestamptz)
+         LANGUAGE sql STABLE
+         BEGIN ATOMIC
+             SELECT r.id, r.agent, r.conversation_id, r.parent_id, r.status, r.wake_at, r.version,
+                    r.created_at, r.updated_at, r.lease_until
+               FROM adam_runs r WHERE r.parent_id = ANY (in_parents);
+         END;
+
+CREATE OR REPLACE FUNCTION adam_erase_runs(in_runs uuid[])
+         RETURNS bigint
+         LANGUAGE plpgsql VOLATILE
+         SET search_path FROM CURRENT
+         AS $fn$
+         DECLARE
+             doomed uuid[];
+             named text[];
+             erased bigint;
+         BEGIN
+             doomed := ARRAY(SELECT r.id FROM adam_runs r
+                              WHERE r.id = ANY (in_runs) AND r.status IN ('done', 'failed')
+                              ORDER BY r.id
+                              FOR UPDATE);
+             named := ARRAY(SELECT DISTINCT x.digest FROM adam_run_blob x
+                             WHERE x.run_id = ANY (doomed));
+             DELETE FROM adam_runs WHERE id = ANY (doomed);
+             GET DIAGNOSTICS erased = ROW_COUNT;
+             DELETE FROM adam_blob b
+              WHERE b.digest = ANY (named)
+                AND NOT EXISTS (SELECT 1 FROM adam_run_blob x WHERE x.digest = b.digest);
+             RETURN erased;
+         END
+         $fn$;
+
 CREATE OR REPLACE FUNCTION adam_gc_body(
              in_run uuid, in_keep uuid, in_before timestamptz)
          RETURNS bigint
@@ -835,6 +869,6 @@ CREATE OR REPLACE FUNCTION adam_memory_retire(
          END
          $fn$;
 
-INSERT INTO adam_meta (key, value) VALUES ('schema_version', '17')
+INSERT INTO adam_meta (key, value) VALUES ('schema_version', '18')
              ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value
               WHERE adam_meta.value::INT < EXCLUDED.value::INT;

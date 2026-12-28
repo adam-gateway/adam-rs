@@ -302,6 +302,14 @@ impl Store for RecordingStore {
         self.inner.purge_finished(agent, before).await
     }
 
+    async fn children_of(&self, parents: &[RunId]) -> StoreResult<Vec<RunHeader>> {
+        self.inner.children_of(parents).await
+    }
+
+    async fn erase_runs(&self, runs: &[RunId]) -> StoreResult<u64> {
+        self.inner.erase_runs(runs).await
+    }
+
     fn keeps_bodies(&self) -> bool {
         self.keeps_bodies
     }

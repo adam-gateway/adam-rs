@@ -1058,6 +1058,31 @@ pub trait Store: Send + Sync + 'static {
     /// leaves them running to their own limits.
     async fn purge_finished(&self, agent: &str, before: Timestamp) -> StoreResult<u64>;
 
+    /// The headers of the runs whose `parent_id` is one of `parents`, whatever their agent and
+    /// status, in no particular order. One level: a caller that wants every descendant asks again
+    /// with what it got. A parent that no longer exists still finds its children, so an erase that
+    /// stopped half way can go on.
+    ///
+    /// A run may be its own parent (a session a person opened): it is returned for its own id, so
+    /// a caller that walks down keeps the ids it has seen.
+    async fn children_of(&self, parents: &[RunId]) -> StoreResult<Vec<RunHeader>>;
+
+    /// Erase the **finished** (done or failed) runs among `runs`, with everything the store keeps
+    /// for them: their journals, body rows, push configurations and blob references, and the blobs
+    /// that only they referenced, **whatever their age**. Returns the number of runs erased.
+    ///
+    /// An open run is left as it is, and so is an id the store doesn't have: a caller that wants an
+    /// open run gone cancels it first, and repeating a call is harmless. A digest a surviving run
+    /// references is kept. This is how one conversation is erased;
+    /// [`purge_finished`](Self::purge_finished) is the sweep by age.
+    ///
+    /// The race with a commit that is writing a reference to the same digest is the one
+    /// [`purge_finished`](Self::purge_finished) documents. Two calls that erase the last two runs
+    /// naming a digest at the same moment may each see the other's reference: the bytes then wait
+    /// for the next sweep. In a store with no transaction across documents, a crash in the middle
+    /// leaves runs the next call still finds, never a run that serves half of its data.
+    async fn erase_runs(&self, runs: &[RunId]) -> StoreResult<u64>;
+
     /// Whether this store keeps a run's transcript beside its head ([`body_list`](Self::body_list),
     /// [`RunUpdate::body`]). `false` (the default) means `RunUpdate::state` is the whole run, as
     /// before: a store that opts out keeps exactly today's behaviour.
@@ -1463,6 +1488,14 @@ mod tests {
 
         async fn purge_finished(&self, _agent: &str, _before: Timestamp) -> StoreResult<u64> {
             unimplemented!("the defaults under test never purge")
+        }
+
+        async fn children_of(&self, _parents: &[RunId]) -> StoreResult<Vec<RunHeader>> {
+            unimplemented!("the defaults under test never look for children")
+        }
+
+        async fn erase_runs(&self, _runs: &[RunId]) -> StoreResult<u64> {
+            unimplemented!("the defaults under test never erase")
         }
     }
 
