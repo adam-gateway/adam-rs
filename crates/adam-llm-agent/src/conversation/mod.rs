@@ -172,6 +172,13 @@ pub const ACCESS_TIER_CONTEXT_KEY: &str = "vymalo.accessTier";
 /// the front refuses it before anything is written.
 pub const REASONING_EFFORT_CONTEXT_KEY: &str = "vymalo.reasoningEffort";
 
+/// The context key under which a message says when its conversation's history is summarised
+/// (`compaction/v1`, ADR 0119): `{"when": "early" | "normal" | "late"}`. It wins over the folder's
+/// `compaction:` until a message sets it to `null`, which goes back to the folder's. A child run
+/// inherits it. A value that is not that shape is ignored here: the front refuses it before
+/// anything is written.
+pub const COMPACTION_CONTEXT_KEY: &str = "vymalo.compaction";
+
 /// The context key under which a message names the model its run is asked of: `{"model":
 /// "<alias>"}`, an alias the agent was given a profile for ([`LlmAgentBuilder::model_choices`]); the
 /// engine's `Say::model` sets it. It holds for the run until a later message names another. Not a
@@ -248,7 +255,7 @@ pub const CHILD_SESSIONS_CONTEXT_KEY: &str = "vymalo.childSessions";
 
 /// The context keys that must survive a context the run drops: the **limits on the agent** (the
 /// access tier the person picked, the mode it works in, who the message was sent for, the reasoning
-/// effort it activated, and that nobody answers the run,
+/// effort it activated, when its history is summarised, and that nobody answers the run,
 /// `adam_runtime::UNATTENDED_CONTEXT_KEY`) and the **interface
 /// language** the person is speaking ([`LOCALE_CONTEXT_KEY`]) and **who the person is**
 /// ([`VERIFIED_PERSON_CONTEXT_KEY`]). A message always sets them, even
@@ -262,6 +269,7 @@ pub const PROTECTED_CONTEXT_KEYS: &[&str] = &[
     MODE_CONTEXT_KEY,
     CALLER_CONTEXT_KEY,
     REASONING_EFFORT_CONTEXT_KEY,
+    COMPACTION_CONTEXT_KEY,
     LOCALE_CONTEXT_KEY,
     adam_runtime::UNATTENDED_CONTEXT_KEY,
     CANNOT_ASK_CONTEXT_KEY,

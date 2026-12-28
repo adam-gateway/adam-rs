@@ -11,7 +11,8 @@ use adam_llm_agent::{
     ModelParking, SESSION_TOOLS, SessionAgent, SessionTools, StepIo, ToolSource, window_margin,
 };
 use adam_model::{
-    DEFAULT_MAX_OUTPUT_TOKENS, DynModel, ModelProfiles, Preset, ReasoningEffort, Urgency,
+    CompactionPoint, DEFAULT_MAX_OUTPUT_TOKENS, DynModel, ModelProfiles, Preset, ReasoningEffort,
+    Urgency,
 };
 use adam_runtime::{RuntimeBuilder, SessionBounds, SessionLimits};
 
@@ -98,6 +99,7 @@ struct Built<'a> {
     cap: u32,
     sessions: Option<&'a SessionTools>,
     urgency: Option<Urgency>,
+    compaction: CompactionPoint,
 }
 
 impl BoundDef {
@@ -441,6 +443,7 @@ impl BoundDef {
             self.check_alias(&origin, &alias)?;
             let effort = self.default_effort(node, &origin, &alias)?;
             let urgency = Self::folder_urgency(node, &origin)?;
+            let compaction = Self::folder_compaction(node, &origin)?;
             let cap = self.output_cap(node, &origin, &alias, &model, false)?;
             let fallback = self.fallback_of(node, &origin, &alias, &model)?;
             let choices = self.choices_of(node, &origin, &alias, &model);
@@ -458,6 +461,7 @@ impl BoundDef {
                     cap,
                     sessions: sessions.as_ref(),
                     urgency,
+                    compaction,
                 },
                 fallback,
                 choices,
@@ -475,6 +479,7 @@ impl BoundDef {
                 model_choices,
                 reasoning_effort: effort,
                 urgency,
+                compaction,
                 current_date: node.current_date,
                 prompt: adam_llm_agent::system_prompt(
                     Some(&node.prompt),
@@ -754,6 +759,21 @@ impl BoundDef {
                 })
             })
             .transpose()
+    }
+
+    /// When the agent's file says its history is summarised (ADR 0119), parsed: `normal` when it says
+    /// nothing. The loader refuses an unknown word already; a definition made in code is refused
+    /// here.
+    fn folder_compaction(node: &Node, origin: &Origin) -> Result<CompactionPoint, Error> {
+        node.compaction_key
+            .as_ref()
+            .and_then(|key| key.when())
+            .map_or(Ok(CompactionPoint::default()), |word| {
+                word.parse().map_err(|_| Error::InvalidCompaction {
+                    origin: origin.clone(),
+                    word: word.to_owned(),
+                })
+            })
     }
 
     /// The preset the agent's `model_preset` names, when it names one (ADR 0064). An undeclared
@@ -1069,6 +1089,7 @@ impl BoundDef {
             cap,
             sessions,
             urgency,
+            compaction,
         }: Built<'_>,
         fallback: Option<ModelBinding>,
         choices: Vec<ModelBinding>,
@@ -1087,6 +1108,7 @@ impl BoundDef {
             })
             .max_parallel(self.parallel_of(node))
             .reasoning_effort(effort)
+            .compaction(compaction)
             .model_choices(choices);
         // The skills catalog and the session tools' guide are rendered per run, after the folder's
         // text (ADR 0054 slice 7): the loop composes them, with a session's selection when it has
@@ -1099,6 +1121,9 @@ impl BoundDef {
         }
         if let Some(compaction) = &node.compaction {
             builder = builder.compaction_prompt(compaction.clone());
+        }
+        if let Some(keep) = node.compaction_key.as_ref().and_then(|key| key.keep()) {
+            builder = builder.compaction_keep(keep);
         }
         if let Some(fallback) = fallback {
             builder = builder.model_fallback(fallback);
@@ -1214,6 +1239,9 @@ pub struct AgentInfo {
     /// The urgency its folder asks for (`urgency:`, its parent's when it says none), which applies
     /// to a run nobody waits on and never to a person's turn (ADR 0098), or `None`.
     pub urgency: Option<Urgency>,
+    /// When its history is summarised unless a message says otherwise (`compaction:` of its folder,
+    /// ADR 0119).
+    pub compaction: CompactionPoint,
     /// Whether its model calls name today's date (`current_date:` of its folder, its parent's when it
     /// says none).
     pub current_date: bool,

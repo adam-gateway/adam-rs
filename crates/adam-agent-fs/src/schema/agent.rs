@@ -641,6 +641,59 @@ pub struct SiMemoryOptions {
     pub extra: BTreeMap<String, Value>,
 }
 
+/// The `compaction:` key: when the agent's history is summarised, and what the summary must keep
+/// (ADR 0119). A word (`early`, `normal`, `late`) or a map of options.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(untagged)]
+pub enum CompactionKey {
+    /// When the history is summarised, as written.
+    When(String),
+    /// The options, each optional.
+    Options(CompactionOptions),
+}
+
+impl CompactionKey {
+    /// When the history is summarised, as written; `None` for the default (`normal`).
+    pub fn when(&self) -> Option<&str> {
+        match self {
+            Self::When(word) => Some(word),
+            Self::Options(options) => options.when.as_deref(),
+        }
+    }
+
+    /// The agent's own words for what the summary must keep, trimmed; `None` when there are none.
+    pub fn keep(&self) -> Option<&str> {
+        match self {
+            Self::When(_) => None,
+            Self::Options(options) => options
+                .keep
+                .as_deref()
+                .map(str::trim)
+                .filter(|text| !text.is_empty()),
+        }
+    }
+}
+
+/// The options a folder's `compaction:` map may name. A key this schema does not know is a **load
+/// error**, not a warning: a misspelt option would run with a setting nobody wrote.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize, Serialize)]
+#[serde(default)]
+pub struct CompactionOptions {
+    /// `when`: `early`, `normal` or `late`.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub when: Option<String>,
+    /// `keep`: the agent's own words for what the summary must keep, at most
+    /// [`MAX_COMPACTION_KEEP_CHARS`] characters. Plain text: a `{{` in it is two characters.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub keep: Option<String>,
+    /// Keys this schema does not know: the loader refuses every one of them.
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, Value>,
+}
+
+/// The most characters `compaction.keep` may hold: it rides every summary request.
+pub const MAX_COMPACTION_KEEP_CHARS: usize = 2_000;
+
 /// The YAML frontmatter of an agent or subagent file.
 ///
 /// Everything is optional at this level; which keys are required depends on the role of the
@@ -710,6 +763,11 @@ pub struct AgentFrontmatter {
     /// options tunes it. Absent: the deployment's `SI_MEMORY` ceiling decides.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub si_memory: Option<SiMemoryKey>,
+    /// When the agent's history is summarised and what the summary must keep ([`CompactionKey`],
+    /// ADR 0119). Absent: `normal`, and nothing of its own. Left out of the JSON (and so of the
+    /// digest) when absent.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub compaction: Option<CompactionKey>,
     /// The limits of the loop, with Claude Code's `maxTurns` folded into `max_turns`.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub limits: Option<Limits>,

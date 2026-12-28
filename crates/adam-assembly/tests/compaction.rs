@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use adam_assembly::{AgentDef, Error};
 use adam_llm_agent::{ToolSet, user_message};
-use adam_model::{MockModel, ToolCall, ToolChoice};
+use adam_model::{CompactionPoint, MockModel, ToolCall, ToolChoice};
 use common::{instructions, manifests, runtime, spawn_worker, tools, wait_done};
 
 fn folder(root: &str, compaction: &str) -> AgentDef {
@@ -107,4 +107,56 @@ async fn a_long_run_is_summarised_with_the_folders_prompt() {
         .map(|r| r.messages.last().unwrap().text())
         .collect();
     assert_eq!(asked, ["Keep the invoices."]);
+}
+
+/// `compaction:` of the root's file (ADR 0119) is the agent's point and its copy's; its own words are
+/// plain text, so braces in them are no placeholder and fail no bind.
+#[tokio::test]
+async fn the_key_of_the_folder_reaches_the_agent() {
+    let (_dir, mut agents) = manifests(&[(
+        "agent/instructions.md",
+        &instructions(
+            "name: coder\ntools: [fetch]\nlimits: {max_history_tokens: 4000}\ncompaction: {when: late, keep: \"every {{date}}\"}",
+            "You are the root.",
+        ),
+    )]);
+    let def = AgentDef::from_manifest(agents.remove(0)).unwrap();
+    assert_eq!(def.compaction(), CompactionPoint::Late);
+    let mock = Arc::new(MockModel::new());
+    for n in 0..3 {
+        mock.push_tool_calls(vec![ToolCall {
+            id: format!("c{n}"),
+            name: "fetch".into(),
+            arguments: serde_json::json!({"text": "x".repeat(6000)}),
+            ..Default::default()
+        }]);
+    }
+    mock.push_text("SUMMARY").push_text("done");
+    let assembly = def
+        .without_general()
+        .bind(tools(&["fetch"]))
+        .unwrap()
+        .model(mock.clone(), "default")
+        .unwrap();
+    assert_eq!(assembly.info()[0].compaction, CompactionPoint::Late);
+    let rt = runtime(&assembly);
+    let worker = spawn_worker(&rt);
+    let run = rt.start("coder", user_message("go"), None).await.unwrap();
+    wait_done(&rt, run).await;
+    worker.stop().await;
+    let asked: Vec<String> = mock
+        .requests()
+        .iter()
+        .filter(|r| r.tool_choice == ToolChoice::None)
+        .map(|r| r.messages.last().unwrap().text())
+        .collect();
+    assert_eq!(asked.len(), 1);
+    assert!(
+        asked[0].starts_with("The summary must also keep: every {{date}}\n\n"),
+        "{}",
+        asked[0]
+    );
+    // A folder that says nothing summarises as before.
+    let plain = folder("name: coder", "Keep.");
+    assert_eq!(plain.compaction(), CompactionPoint::Normal);
 }

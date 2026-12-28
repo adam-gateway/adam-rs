@@ -14,6 +14,8 @@ pub struct LlmAgentBuilder {
     /// one.
     pub(super) tail: Option<String>,
     pub(super) compaction_prompt: Arc<str>,
+    pub(super) compaction: CompactionPoint,
+    pub(super) compaction_keep: Option<Arc<str>>,
     pub(super) tools: Vec<DynTool>,
     pub(super) sources: Vec<DynToolSource>,
     pub(super) limits: Limits,
@@ -140,6 +142,23 @@ impl LlmAgentBuilder {
         } else {
             Arc::from(text)
         };
+        self
+    }
+
+    /// When the history is summarised (ADR 0119): at [`CompactionPoint::Normal`]'s budget unless
+    /// this says earlier or later. A message that carries [`COMPACTION_CONTEXT_KEY`] in its
+    /// context wins for its conversation.
+    pub fn compaction(mut self, point: CompactionPoint) -> Self {
+        self.compaction = point;
+        self
+    }
+
+    /// The agent's own words for what a summary must keep (ADR 0119), put before the words that ask
+    /// for it: the built-in headings and bounds stay. An empty text is none.
+    pub fn compaction_keep(mut self, text: impl Into<String>) -> Self {
+        let text = text.into();
+        let text = text.trim();
+        self.compaction_keep = (!text.is_empty()).then(|| Arc::from(text));
         self
     }
 
@@ -623,6 +642,8 @@ impl LlmAgentBuilder {
             catalog: self.catalog,
             tail: self.tail,
             compaction_prompt: self.compaction_prompt,
+            compaction: self.compaction,
+            compaction_keep: self.compaction_keep,
             tools,
             sources: self.sources,
             index,

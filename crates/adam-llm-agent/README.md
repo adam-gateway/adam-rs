@@ -23,6 +23,10 @@ An `adam_runtime::Agent` over [`adam-model`](../adam-model/README.md) (`DynModel
 history near its budget. The rest of the request stays the run's own (`tests/compaction.rs`). A folder sets it with
 [`subagents/compaction.md`](../../docs/reference/agent-files/compaction.md).
 
+`compaction(CompactionPoint)` says when (early, normal, late) and `compaction_keep` adds words before that prompt; a
+folder's [`compaction:` key](../../docs/reference/agent-files/compaction-key.md) sets both. A message's `vymalo.compaction` context entry
+(`COMPACTION_CONTEXT_KEY`) wins over the point (ADR 0119).
+
 ## Features
 
 | Feature | Default | What |

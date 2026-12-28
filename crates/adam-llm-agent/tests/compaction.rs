@@ -11,13 +11,13 @@ use std::time::{Duration, Instant};
 
 use adam_core::{DynStore, MemoryStore, RunId, RunStatus, Store};
 use adam_llm_agent::{
-    COMPACTION_TURN, CompactionReason, Conversation, Decision, HookResult, HookedCompaction,
-    Limits, LlmAgent, LlmAgentBuilder, Plan, PlanItem, PlanStatus, Plugin, ReadOutput,
-    SessionAgent, SessionTools, Tool, ToolCtx, ToolError, ToolOutput, user_message,
+    COMPACTION_CONTEXT_KEY, COMPACTION_TURN, CompactionReason, Conversation, Decision, HookResult,
+    HookedCompaction, Limits, LlmAgent, LlmAgentBuilder, Plan, PlanItem, PlanStatus, Plugin,
+    ReadOutput, SessionAgent, SessionTools, Tool, ToolCtx, ToolError, ToolOutput, user_message,
 };
 use adam_model::{
-    DynModel, Message, MockModel, ModelClient, ModelDelta, ModelError, ModelRequest, ModelResponse,
-    ReasoningEffort, ToolCall, ToolChoice, ToolSpec, Usage,
+    CompactionPoint, DynModel, Message, MockModel, ModelClient, ModelDelta, ModelError,
+    ModelRequest, ModelResponse, ReasoningEffort, ToolCall, ToolChoice, ToolSpec, Usage,
 };
 use adam_runtime::{
     CollectingSink, ManualClock, RetryPolicy, RunEvent, RunView, Runtime, child_run_id,
@@ -2757,4 +2757,120 @@ async fn a_compacted_transcript_is_signed_again_and_verifies_at_its_new_position
         signed_rows += 1;
     }
     assert!(signed_rows >= 4, "{signed_rows} assistant and tool rows");
+}
+
+/// Limits of 40,000 history tokens under a window of 100,000, whose own budget is 75,904: `normal`
+/// is 40,000, `early` 20,000 and `late` 75,904 (ADR 0119).
+fn forty(b: LlmAgentBuilder) -> LlmAgentBuilder {
+    b.limits(Limits {
+        max_output_tokens: 4096,
+        max_history_tokens: 40_000,
+        ..Limits::default()
+    })
+}
+
+/// How many compactions a run makes whose calls report a prompt of `input` tokens, for an agent
+/// that summarises at `own` and a message that says `asked` (the context entry, when any).
+async fn compactions_of(
+    own: CompactionPoint,
+    asked: Option<Value>,
+    window: Option<u64>,
+    input: u64,
+) -> usize {
+    let mock = match window {
+        Some(window) => MockModel::new().with_context_window("test-model", window),
+        None => MockModel::new(),
+    };
+    let rig = Rig::with(mock, 0, |b| forty(b).compaction(own));
+    script_reports(&rig.mock, input, true);
+    let mut first = user_message("go");
+    if let Some(entry) = asked {
+        first.payload["context"] = json!({ COMPACTION_CONTEXT_KEY: entry });
+    }
+    let run = rig.rt.start("llm", first, None).await.expect("start");
+    rig.arm.run.set(Some(run));
+    let (_, state) = rig.finish(run).await;
+    state.compactions.len()
+}
+
+#[tokio::test]
+async fn the_agents_point_moves_where_its_history_is_summarised() {
+    use CompactionPoint::{Early, Late, Normal};
+    let window = Some(100_000);
+    for (point, input, expected) in [
+        (Early, 19_000, 0),
+        (Early, 21_000, 1),
+        (Normal, 39_000, 0),
+        (Normal, 41_000, 1),
+        (Late, 75_000, 0),
+        (Late, 76_000, 1),
+    ] {
+        assert_eq!(
+            compactions_of(point, None, window, input).await,
+            expected,
+            "{point} at {input}"
+        );
+    }
+}
+
+/// With no window known the history limit is all that bounds the history, so `late` does not lift it;
+/// and a window that leaves less than the limit is not passed either.
+#[tokio::test]
+async fn late_never_passes_what_bounds_the_history() {
+    let late = CompactionPoint::Late;
+    assert_eq!(compactions_of(late, None, None, 41_000).await, 1);
+    // 26,096 leaves 15,476, as in `with_a_window_the_reported_tokens_trigger_it`.
+    assert_eq!(compactions_of(late, None, Some(26_096), 16_000).await, 1);
+}
+
+#[tokio::test]
+async fn what_the_message_says_wins_over_the_agents_point() {
+    use CompactionPoint::{Early, Late};
+    let window = Some(100_000);
+    let when = |word: &str| Some(json!({ "when": word }));
+    assert_eq!(compactions_of(Late, when("early"), window, 21_000).await, 1);
+    assert_eq!(compactions_of(Early, when("late"), window, 41_000).await, 0);
+    assert_eq!(
+        compactions_of(Early, when("normal"), window, 21_000).await,
+        0
+    );
+    // `null` is the agent's own again, and so is a value the front would have refused.
+    assert_eq!(
+        compactions_of(Early, Some(Value::Null), window, 21_000).await,
+        1
+    );
+    assert_eq!(
+        compactions_of(Early, when("never"), window, 21_000).await,
+        1
+    );
+}
+
+/// The agent's own words are asked before the built-in ones, which stay last: the headings and the
+/// bounds hold, and a summary request is still told by what it ends with.
+#[tokio::test]
+async fn the_agents_own_words_for_the_summary_come_before_the_built_in_ones() {
+    let rig = Rig::with(MockModel::new(), BUDGET, |b| {
+        b.compaction_keep("  every invoice number {{as is}} ")
+    });
+    script_one_compaction(&rig.mock, "SUMMARY");
+    let run = rig.start().await;
+    let (requests, _) = rig.finish(run).await;
+    let (_, summaries) = split(&requests);
+    assert_eq!(summaries.len(), 1);
+    assert_eq!(
+        summaries[0].messages.last().unwrap().text(),
+        format!(
+            "The summary must also keep: every invoice number {{{{as is}}}}\n\n{COMPACTION_TURN}"
+        )
+    );
+
+    // Words of nothing are none.
+    let rig = Rig::with(MockModel::new(), BUDGET, |b| b.compaction_keep(" \n"));
+    script_one_compaction(&rig.mock, "SUMMARY");
+    let run = rig.start().await;
+    let (requests, _) = rig.finish(run).await;
+    assert_eq!(
+        split(&requests).1[0].messages.last().unwrap().text(),
+        COMPACTION_TURN
+    );
 }

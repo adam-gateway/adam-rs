@@ -87,6 +87,7 @@
 #![warn(missing_docs)]
 
 mod client;
+mod compaction;
 mod credentials;
 mod error;
 mod jobs;
@@ -103,6 +104,7 @@ mod urgency;
 
 pub use adam_error::{Classify, ErrorClass};
 pub use client::{DynModel, ModelClient};
+pub use compaction::{CompactionAsk, CompactionPoint, NotACompactionPoint};
 pub use credentials::{
     ACCOUNT_STOP_SLUGS, AfterRejection, CredentialHeaders, CredentialRequest, DynCredentials,
     FIRST_PARK, InjectedRun, MAX_PARK, MODEL_LOCKED_SLUG, MODEL_OUTPUT_INVALID_SLUG,

@@ -518,6 +518,38 @@ async fn usage_params(addr: SocketAddr) -> Value {
         .expect("the card lists usage/v1")
 }
 
+/// The card a process serves lists `compaction/v1` with the folder's own point as the default (ADR
+/// 0119): a message may say otherwise only because the live card offers it.
+#[tokio::test]
+async fn the_card_says_when_the_agent_summarises_a_conversation() {
+    for (front, default) in [("", "normal"), ("compaction: early\n", "early")] {
+        let dir = tempfile::tempdir().expect("a directory");
+        std::fs::create_dir_all(dir.path().join("agent")).expect("the agent directory");
+        std::fs::write(
+            dir.path().join("agent/instructions.md"),
+            format!("---\nname: chat\ndescription: Chats.\n{front}---\nHello.\n"),
+        )
+        .expect("the instructions");
+        let url = format!("sqlite://{}", dir.path().join("adam.db").display());
+        let mut p = Proc::spawn(&valid_env(&url, dir.path()));
+        let addr = p.ready().await;
+        let (_, card) = common::raw(addr, "GET", "/.well-known/agent-card.json", None).await;
+        let card = common::json_of(&card);
+        let entry = card["capabilities"]["extensions"]
+            .as_array()
+            .and_then(|all| {
+                all.iter()
+                    .find(|e| e["uri"] == adam_a2a::COMPACTION_EXTENSION)
+            })
+            .expect("the card lists compaction/v1");
+        assert_eq!(
+            entry["params"],
+            json!({"when": ["early", "normal", "late"], "default": default})
+        );
+        p.stop_cleanly().await;
+    }
+}
+
 /// The card says where the agent's commands run (`usage/v1`, `params.sandbox`): nowhere for an
 /// agent that may start no program, its own container for one that may. A SQLite file, so it needs
 /// no server. A control plane, which reads neither setting, is asserted where one runs.

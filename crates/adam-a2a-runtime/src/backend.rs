@@ -5,9 +5,9 @@ use std::time::Duration;
 
 use a2a::{Message, Task, TaskState};
 use adam_a2a::{
-    ACCESS_TIER_EXTENSION, AccessTiers, AgentModes, BackendError, COMMANDS_EXTENSION, Caller,
-    MODEL_PICK_EXTENSION, ModelChoices, REASONING_EXTENSION, ReasoningEfforts, STEER_EXTENSION,
-    TaskBackend, TaskEvent, TaskPage, TaskQuery,
+    ACCESS_TIER_EXTENSION, AccessTiers, AgentModes, BackendError, COMMANDS_EXTENSION,
+    COMPACTION_EXTENSION, Caller, MODEL_PICK_EXTENSION, ModelChoices, REASONING_EXTENSION,
+    ReasoningEfforts, STEER_EXTENSION, TaskBackend, TaskEvent, TaskPage, TaskQuery,
 };
 use adam_core::{RunId, StoreError};
 use adam_error::ErrorClass;
@@ -1098,6 +1098,14 @@ impl RuntimeTaskBackend {
             }
             .map_err(BackendError::InvalidParams)?;
             reasoning::put(&mut inbound, level).map_err(BackendError::InvalidParams)?;
+        }
+        // A message that activated `compaction/v1` says when its conversation is summarised; one that
+        // did not leaves the conversation as it is. Only the live card can offer the extension, so an
+        // agent that does not list it never reads it.
+        if caller.has_extension(COMPACTION_EXTENSION) {
+            let ask =
+                adam_a2a::requested_compaction(&message).map_err(BackendError::InvalidParams)?;
+            crate::compaction::put(&mut inbound, ask).map_err(BackendError::InvalidParams)?;
         }
         crate::approval::put(caller, answer.as_ref(), &mut inbound);
 

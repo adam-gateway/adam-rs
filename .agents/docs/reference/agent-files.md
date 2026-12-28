@@ -42,7 +42,7 @@ folder it serves exits 78 on any entry. When a binary registers another name, th
 
 ## `compaction`: what to check
 
-For people: [the `compaction` subagent](../../../docs/reference/agent-files/compaction.md). ADR 0039 decision 5.
+For people: [the `compaction` subagent](../../../docs/reference/agent-files/compaction.md). ADR 0039 decision 5. The `compaction:` key: [its page](../../../docs/reference/agent-files/compaction-key.md), ADR 0119.
 
 * **One place takes it out of the subagents.** `Loader::take_compaction` (`crates/adam-agent-fs/src/source.rs`) moves it to
   `AgentManifest::compaction`, so the roster, the session tools, `mcp.json` binding and `general` never see it. Its

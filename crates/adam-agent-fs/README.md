@@ -15,7 +15,8 @@ secret. [`adam-assembly`](../adam-assembly/README.md) binds the result.
 equal digests for the same files (the tests assert it). Reading at run time is `Dir::new(root).load()`.
 
 **`subagents/compaction.md`** is no subagent: it is `AgentManifest::compaction`, the prompt an agent's history is
-summarised with ([its page](../../docs/reference/agent-files/compaction.md), `tests/compaction.rs`).
+summarised with ([its page](../../docs/reference/agent-files/compaction.md), `tests/compaction.rs`). The front matter key `compaction:` (`CompactionKey`) says when the history is summarised
+and what the summary must keep ([its page](../../docs/reference/agent-files/compaction-key.md)).
 
 **`urgency:`** (ADR 0098) is `interactive`, `deferred` or `bulk`, any case. The loader refuses another word on
 the key's line and warns that a remote subagent ignores it. The assembly never defers a person's turn. A literal

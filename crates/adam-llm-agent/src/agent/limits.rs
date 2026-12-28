@@ -203,6 +203,17 @@ pub(super) fn context_effort(context: Option<&Arc<Map<String, Value>>>) -> Optio
         .ok()
 }
 
+/// When the run's context says its history is summarised ([`COMPACTION_CONTEXT_KEY`]): the `when`
+/// member of `{"when": "<point>"}`. Any other value is ignored, as for the effort.
+pub(super) fn context_compaction(context: &Map<String, Value>) -> Option<CompactionPoint> {
+    context
+        .get(COMPACTION_CONTEXT_KEY)?
+        .get("when")?
+        .as_str()?
+        .parse()
+        .ok()
+}
+
 /// The reasoning levels an alias declares, as a sentence: `low, medium or high`, or a phrase for
 /// an alias that declares none. Used in the refusal of a session's undeclared level.
 pub(super) fn levels_sentence(levels: &[ReasoningEffort]) -> String {

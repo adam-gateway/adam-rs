@@ -226,6 +226,11 @@ pub struct Agents {
     /// agent's model does not take. `None`: the extension is never read. Only the roles that serve
     /// A2A use it.
     pub reasoning_efforts: Option<adam_a2a::ReasoningEfforts>,
+    /// When the root agent's history is summarised (`compaction:` of its folder), for an agent that
+    /// lets a message say otherwise (`compaction/v1`, ADR 0119): the card lists the extension with
+    /// this default. `None`: it is not listed, and so never read. Only the roles that serve A2A use
+    /// it.
+    pub compaction: Option<adam_model::CompactionPoint>,
     /// The commands the agent's card lists (`commands/v1`), when it lists any: the backend then
     /// expands a message that names one. `None`: the extension is never read. Only the roles that
     /// serve A2A use it.
@@ -284,6 +289,7 @@ impl Agents {
             access_tiers: None,
             model_choices: None,
             reasoning_efforts: None,
+            compaction: None,
             commands: None,
             agent_modes: None,
             child_sessions: None,
@@ -438,6 +444,15 @@ impl Agents {
         self.reasoning_efforts = Some(efforts);
         self
     }
+
+    /// The agent summarises its history at `default`, and a message may say otherwise: list
+    /// `compaction/v1` on the card. See
+    /// [`Agents::compaction`](struct@Agents#structfield.compaction).
+    #[must_use]
+    pub fn compaction(mut self, default: adam_model::CompactionPoint) -> Self {
+        self.compaction = Some(default);
+        self
+    }
 }
 
 impl Agents {
@@ -482,6 +497,7 @@ impl std::fmt::Debug for Agents {
             .field("access_tiers", &self.access_tiers)
             .field("model_choices", &self.model_choices)
             .field("reasoning_efforts", &self.reasoning_efforts)
+            .field("compaction", &self.compaction)
             .field("commands", &self.commands.as_ref().map(|c| !c.is_empty()))
             .field("child_sessions", &self.child_sessions.is_some())
             .field("uploads_inline_max_bytes", &self.uploads_inline_max_bytes)
@@ -1066,6 +1082,7 @@ async fn run(
         access_tiers,
         model_choices,
         reasoning_efforts,
+        compaction,
         commands,
         agent_modes,
         child_sessions,
@@ -1150,6 +1167,15 @@ async fn run(
     if let (Some(card), Some(locale)) = (card.as_mut(), &config.default_locale) {
         card.extensions
             .push(adam_a2a::ExtensionConfig::locale(locale));
+    }
+    if let (Some(card), Some(default)) = (card.as_mut(), compaction)
+        && !card
+            .extensions
+            .iter()
+            .any(|listed| listed.uri == adam_a2a::COMPACTION_EXTENSION)
+    {
+        card.extensions
+            .push(adam_a2a::ExtensionConfig::compaction(default));
     }
     // Only a process whose model calls carry the statement lists the extension (ADR 0104): with a
     // key or a device grant the headers are never sent, so no message is read for them.

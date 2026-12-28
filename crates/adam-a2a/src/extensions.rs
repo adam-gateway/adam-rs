@@ -20,6 +20,7 @@
 //! | `commands/v1` | [`COMMANDS_EXTENSION`] | the card lists the prompt templates the agent serves; a message names one and the agent expands it before it is stored |
 //! | `child-sessions/v1` | [`CHILD_SESSIONS_EXTENSION`] | the card lists the helpers a person may start a session with; a client that activates it sees the agent's sessions, follows their rounds as tasks, and starts, talks to and closes one |
 //! | `locale/v1` | [`LOCALE_EXTENSION`] | a message names the person's interface language (a BCP 47 tag) and the agent answers in it, unless the person writes in another; a hint for the agent's own words, never a translation layer (ADR 0069) |
+//! | `compaction/v1` | [`COMPACTION_EXTENSION`] | the card says when the agent summarises a conversation (`default`) and the points a message may name (`early`, `normal`, `late`); an activated message names one (`when`), or `default`, and it holds for the conversation (ADR 0119) |
 //! | `reasoning/v1` | [`REASONING_EXTENSION`] | the card lists the root model's reasoning levels and the resolved default, and an activated message names one (`effort`); a level the model does not take is refused (ADR 0063, decision 5) |
 //! | `file-refs/v1` | [`FILE_REFS_EXTENSION`] | the card lists it with no `params` and lists the types of [`FILE_INPUT_TYPES`] in `defaultInputModes`; a message carries one data part of [`FILE_REF_MEDIA_TYPE`] per file |
 //! | `uploads/v1` | [`UPLOADS_EXTENSION`] | the card lists it with no `params`; a message that activates it carries the orchestrator's limits |
@@ -204,6 +205,12 @@ pub struct SchedulesInfo {
 /// passed on ([`crate::Locale`]). ADR 0069 is this repository's side; the tag is the deployment's
 /// configuration.
 pub const LOCALE_EXTENSION: &str = "https://agents.vymalo.com/a2a/extensions/locale/v1";
+
+/// The URI of the `compaction/v1` extension: a message that activates it says when the history of its
+/// conversation is summarised, in its metadata under this URI, as `{"when": "early" | "normal" |
+/// "late" | "default"}`. The card's `params` are `{"when": ["early", "normal", "late"], "default":
+/// "<the agent's own>"}`. The reading is [`crate::requested_compaction`] (ADR 0119).
+pub const COMPACTION_EXTENSION: &str = "https://agents.vymalo.com/a2a/extensions/compaction/v1";
 
 /// The URI of the `reasoning/v1` extension: a message that activates it names the reasoning effort
 /// of the model, in its metadata under this URI, as `{"effort": "<one of the model's levels>"}`.
@@ -868,6 +875,23 @@ impl ExtensionConfig {
         extension
             .params
             .insert("locale".into(), json!(default.as_str()));
+        extension
+    }
+
+    /// The `compaction/v1` extension: `params` are the three points, soonest first, as `when`, and
+    /// the agent's own as `default`. Optional; the description is this repository's until the
+    /// orchestration layer publishes the contract.
+    pub fn compaction(default: adam_model::CompactionPoint) -> Self {
+        let mut extension = Self::new(COMPACTION_EXTENSION);
+        extension.description =
+            Some("Summarises the conversation as early or late as the message says.".into());
+        extension.params.insert(
+            "when".into(),
+            json!(adam_model::CompactionPoint::ALL.map(|point| point.as_str())),
+        );
+        extension
+            .params
+            .insert("default".into(), json!(default.as_str()));
         extension
     }
 
@@ -1867,6 +1891,20 @@ mod tests {
         assert!(
             crate::activation::activated(&without.extension_uris(), [AGENT_MODE_EXTENSION], [])
                 .is_empty()
+        );
+    }
+
+    #[test]
+    fn the_compaction_entry_is_the_points_and_the_agents_own() {
+        let e = ExtensionConfig::compaction(adam_model::CompactionPoint::Early);
+        assert_eq!(
+            e.uri,
+            "https://agents.vymalo.com/a2a/extensions/compaction/v1"
+        );
+        assert!(!e.required);
+        assert_eq!(
+            serde_json::Value::Object(e.params),
+            json!({"when": ["early", "normal", "late"], "default": "early"})
         );
     }
 

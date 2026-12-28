@@ -438,6 +438,33 @@ fn cases() -> Vec<Case> {
             "unknown key `si_memory.preload`; expected one of: recall, record, preload_kib, scopes",
         ),
         (
+            "compaction with an unknown word",
+            vec![(
+                "agent/instructions.md",
+                "---\nname: root\ncompaction: soon\n---\nHi.\n",
+            )],
+            Error,
+            "`compaction` is `early`, `normal` or `late` (when the history is summarised); it is `soon`",
+        ),
+        (
+            "compaction with an unknown word in the map",
+            vec![(
+                "agent/instructions.md",
+                "---\nname: root\ncompaction: { when: Early }\n---\nHi.\n",
+            )],
+            Error,
+            "it is `Early`",
+        ),
+        (
+            "compaction with an unknown option",
+            vec![(
+                "agent/instructions.md",
+                "---\nname: root\ncompaction: { keeps: dates }\n---\nHi.\n",
+            )],
+            Error,
+            "unknown key `compaction.keeps`; expected one of: when, keep",
+        ),
+        (
             "si_memory with a secret-looking option",
             vec![(
                 "agent/instructions.md",
