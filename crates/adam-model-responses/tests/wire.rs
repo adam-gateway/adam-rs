@@ -1016,6 +1016,31 @@ async fn an_addition_is_an_input_item_and_a_restriction_is_an_allowed_set() {
     assert_eq!(sent[1]["tool_choice"], "auto");
 }
 
+/// An endpoint that no profile vouches for (llama.cpp) refuses `allowed_tools` with 400, and a conversation whose agent lost a
+/// tool then fails at every message. It gets the allowed tools alone and `auto`.
+#[tokio::test]
+async fn a_restriction_lists_the_allowed_tools_alone_for_an_endpoint_with_no_allowed_set() {
+    let server = serve(vec![json_reply(vec![message_item("x")], &Usage::new(1, 1))]).await;
+    let mut req = request(vec![Message::user_text("and now?")]);
+    req.tools.push(ToolSpec {
+        name: "gone".into(),
+        description: "no longer offered".into(),
+        parameters: json!({"type": "object"}),
+    });
+    req.tool_choice = adam_model::ToolChoice::Allowed(vec!["weather".into()]);
+    client(&server).complete(req).await.unwrap();
+
+    let sent = bodies(&server).await;
+    let names: Vec<_> = sent[0]["tools"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|tool| tool["name"].as_str().unwrap())
+        .collect();
+    assert_eq!(names, ["weather"]);
+    assert_eq!(sent[0]["tool_choice"], "auto");
+}
+
 /// ADR 0097, slice W3b: words the run was given after its first call are a `developer` message at
 /// their place in the input; `instructions` and `tools` are the same bytes with and without it.
 #[tokio::test]

@@ -220,8 +220,9 @@ pub(crate) fn build(
     };
     body.insert("input".into(), Value::Array(input));
     if !req.tools.is_empty() {
-        body.insert("tools".into(), Value::Array(tools(req)));
-        body.insert("tool_choice".into(), tool_choice(&req.tool_choice));
+        let (tools, choice) = tools_and_choice(req, takes_additional_tools);
+        body.insert("tools".into(), Value::Array(tools));
+        body.insert("tool_choice".into(), choice);
         // The agent runs the calls of one reply together (up to its parallel limit) and says so in its
         // instructions, so the request says the model may make several. OpenAI's default is true, but a
         // self-hosted server decides from its chat template (llama.cpp: a template it does not read as
@@ -340,14 +341,23 @@ fn reasoning_member(
     members.insert("reasoning".into(), Value::Object(reasoning));
 }
 
-fn tools(req: &ModelRequest) -> Vec<Value> {
-    tool_defs(&req.tools)
+/// The members `tools` and `tool_choice`. A narrowed choice keeps the array whole, for the cache, only at an endpoint whose
+/// profile declares OpenAI's tool members (`additionalTools`). Any other may refuse the whole request (llama.cpp, *verified
+/// 2026-12-28*: "key 'allowed_tools' not found"), so it gets the allowed tools alone, in their order, and `auto`.
+fn tools_and_choice(req: &ModelRequest, takes_openai_tool_members: bool) -> (Vec<Value>, Value) {
+    match &req.tool_choice {
+        ToolChoice::Allowed(names) if !takes_openai_tool_members => (
+            tool_defs(req.tools.iter().filter(|tool| names.contains(&tool.name))),
+            tool_choice(&ToolChoice::Auto),
+        ),
+        choice => (tool_defs(&req.tools), tool_choice(choice)),
+    }
 }
 
 /// The function declarations of `specs`: the members of `tools` and of an `additional_tools` item.
-fn tool_defs(specs: &[adam_model::ToolSpec]) -> Vec<Value> {
+fn tool_defs<'a>(specs: impl IntoIterator<Item = &'a adam_model::ToolSpec>) -> Vec<Value> {
     specs
-        .iter()
+        .into_iter()
         .map(|t| {
             let parameters = if t.parameters.is_null() {
                 json!({"type": "object", "properties": {}})
