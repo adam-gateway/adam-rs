@@ -15,6 +15,7 @@ Homebrew: `brew install vymalo/tap/adam-agent`. `--version` and `--help` answer 
 It sits on [`adam-service`](../../crates/adam-service/README.md). Two [profiles](docs/profiles.md) share one process.
 
 - [Profiles](docs/profiles.md) and [access tiers](docs/access-tiers.md)
+- [Talk to a running agent](docs/chat.md): `adam-agent chat`
 - [Tools that wait for a yes](docs/approval-tools.md) (`APPROVAL_TOOLS`)
 - [GitHub](docs/github.md) for the messages of one person
 - [MCP servers from the folder](docs/mcp-servers.md) and [their startup](docs/mcp-startup.md)

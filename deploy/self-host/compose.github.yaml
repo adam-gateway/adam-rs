@@ -1,0 +1,21 @@
+# Gives Adam a GitHub account, so that it pushes branches and opens pull requests:
+#
+#   docker compose -f compose.yaml -f compose.github.yaml up -d --wait
+#
+# GITHUB_TOKEN in .env is a personal access token. Give it only the repositories Adam may change.
+services:
+  adam:
+    environment:
+      GITHUB_AUTH: !reset null
+      GITHUB_TOKEN: ${GITHUB_TOKEN:?set it in .env}
+
+  # Reads GitHub for Adam. It holds no credential: Adam sends one with each call.
+  github-mcp:
+    image: ghcr.io/vymalo/another-adam-rs/coder:0.54.0-slim # x-release-please-version
+    entrypoint: ["tini", "--", "github-mcp-server"]
+    command: [http, --read-only, --toolsets, "context,repos,issues,pull_requests", --listen-host, 127.0.0.1, --port, "8082"]
+    network_mode: "service:adam"
+    restart: unless-stopped
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m

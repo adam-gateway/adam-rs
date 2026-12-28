@@ -1,6 +1,6 @@
 # Install adam-agent
 
-`adam-agent` is one binary that serves an agent folder over A2A. On macOS or Linux (arm64 or x86_64):
+`adam-agent` is one binary that serves an agent folder over A2A. For a server, [run your own agent](../how-to/run-your-own-agent.md) with Docker is quicker. On macOS or Linux (arm64 or x86_64):
 
 ```sh
 brew install vymalo/tap/adam-agent
@@ -17,7 +17,9 @@ No database server: `DATABASE_URL=sqlite://<file>` keeps the runs in one file.
 ```sh
 mkdir -p my-agent/agent && printf -- '---\nname: chat\ndescription: A chat assistant.\n---\nYou are a helpful assistant.\n' > my-agent/agent/instructions.md
 ADAM_AGENT_DIR=my-agent DATABASE_URL="sqlite://$PWD/adam.db" MODEL_BASE_URL=https://your-gateway.example/v1 MODEL=your-model MODEL_API_KEY=... \
-  A2A_BEARER_TOKENS=dev-token PUBLIC_URL=http://127.0.0.1:8080/ adam-agent
+  A2A_BEARER_TOKENS=dev-token A2A_BINDINGS=standard PUBLIC_URL=http://127.0.0.1:8080/ adam-agent
 ```
+
+Talk to it from a second terminal: `ADAM_AGENT_TOKEN=dev-token adam-agent chat`.
 
 The card is at `http://127.0.0.1:8080/.well-known/agent-card.json`. Every variable: [the environment reference](../reference/environment.md). Archives and signed checksums are on each [GitHub release](https://github.com/vymalo/another-adam-rs/releases); to verify one, see [Deploy and check a release](../how-to/releases/check-a-release.md#check-an-adam-agent-archive). The macOS binaries are not notarized.
