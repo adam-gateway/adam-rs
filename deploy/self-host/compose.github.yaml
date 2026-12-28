@@ -11,7 +11,9 @@ services:
 
   # Reads GitHub for Adam. It holds no credential: Adam sends one with each call.
   github-mcp:
-    image: ghcr.io/vymalo/another-adam-rs/coder:0.54.0-slim # x-release-please-version
+    # The image that compose.yaml builds for Adam. It is on no registry.
+    image: adam-self-host
+    pull_policy: never
     entrypoint: ["tini", "--", "github-mcp-server"]
     command: [http, --read-only, --toolsets, "context,repos,issues,pull_requests", --listen-host, 127.0.0.1, --port, "8082"]
     network_mode: "service:adam"
