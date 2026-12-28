@@ -1044,13 +1044,24 @@ fn edit_file_in(
         return Err(binary_notice(shown, meta.size()));
     }
 
+    let new = &*with_endings_of(&content, new);
     let exact: Vec<usize> = content.match_indices(old).map(|(at, _)| at).collect();
     let (edited, lines) = if exact.is_empty() {
         // The exact match is the rule; the tolerance is the one fallback that keeps a model from
         // spending a turn on a line ending or a blank it copied wrong. Leading whitespace is never
         // ignored: an indentation is semantic.
         let Some(places) = normalized_places(&content, old) else {
-            return Err(not_found(shown, &content, old));
+            let mut message = not_found(shown, &content, old);
+            // An edit sent twice: the second finds its work done.
+            if !new.trim().is_empty()
+                && let Some(at) = content.find(new)
+            {
+                message.push_str(&format!(
+                    " `new` is already in the file, at line {}: the change may have been made before.",
+                    line_of(&content, at)
+                ));
+            }
+            return Err(message);
         };
         if places.len() > 1 && !replace_all {
             return Err(not_found(shown, &content, old));
@@ -1105,7 +1116,29 @@ fn line_of(text: &str, at: usize) -> usize {
     text[..at].bytes().filter(|b| *b == b'\n').count() + 1
 }
 
-/// `text` with `\r\n` and `\r` read as `\n`, and the spaces and tabs at the end of every line
+/// The key a person types for a character that looks like it (a curly quote, a long dash, a space
+/// that does not break): a model writes the one when the file has the other. One byte each.
+fn typed(c: char) -> Option<char> {
+    match c {
+        '\u{2018}'..='\u{201B}' => Some('\''),
+        '\u{201C}'..='\u{201F}' => Some('"'),
+        '\u{2010}'..='\u{2015}' | '\u{2212}' => Some('-'),
+        '\u{00A0}' | '\u{2002}'..='\u{200A}' | '\u{202F}' | '\u{205F}' | '\u{3000}' => Some(' '),
+        _ => None,
+    }
+}
+
+/// `new` with the line endings of a file whose every line ends in `\r\n`, when it has only `\n`.
+fn with_endings_of<'a>(content: &str, new: &'a str) -> std::borrow::Cow<'a, str> {
+    let lines = content.matches('\n').count();
+    if lines > 0 && content.matches("\r\n").count() == lines && !new.contains('\r') {
+        new.replace('\n', "\r\n").into()
+    } else {
+        new.into()
+    }
+}
+
+/// `text` with `\r\n` and `\r` read as `\n`, the characters of [`typed`] as their key, and the spaces and tabs at the end of every line
 /// dropped, and where each byte of the result came from: `spans[i]` is the byte range of `text`
 /// the result's byte `i` covers, one byte or one line ending. The blanks dropped at the end of a
 /// line are in no range, so a match that stops at the last character of a line leaves them.
@@ -1123,8 +1156,19 @@ fn normalized(text: &str) -> (String, Vec<(usize, usize)>) {
         while kept > at && (bytes[kept - 1] == b' ' || bytes[kept - 1] == b'\t') {
             kept -= 1;
         }
-        spans.extend((at..kept).map(|byte| (byte, byte + 1)));
-        out.push_str(&text[at..kept]);
+        for (from, c) in text[at..kept].char_indices() {
+            let from = at + from;
+            match typed(c) {
+                Some(plain) => {
+                    spans.push((from, from + c.len_utf8()));
+                    out.push(plain);
+                }
+                None => {
+                    spans.extend((from..from + c.len_utf8()).map(|byte| (byte, byte + 1)));
+                    out.push(c);
+                }
+            }
+        }
         if end < bytes.len() {
             let line_end = if bytes[end] == b'\r' && bytes.get(end + 1) == Some(&b'\n') {
                 end + 2
@@ -1589,6 +1633,15 @@ async fn apply_in(at: &GitAt, patch: &str) -> Result<Vec<String>, PatchError> {
             "the patch contains a NUL byte: binary patches are not accepted".to_owned(),
         ));
     }
+    // A hunk with no line numbers is placed by its own lines first: git wants the numbers.
+    let placed = {
+        let (root, patch) = (std::sync::Arc::clone(at.root()), patch.to_owned());
+        tokio::task::spawn_blocking(move || crate::hunks::placed(&root, &patch))
+            .await
+            .map_err(|e| PatchError::Git(io::Error::other(e)))?
+            .map_err(PatchError::Refused)?
+    };
+    let patch = placed.as_deref().unwrap_or(patch);
     let Plan { paths, recount } = match plan(at, patch, false).await {
         Ok(plan) => plan,
         Err(PatchError::Unreadable(first)) => match plan(at, patch, true).await {
@@ -1731,6 +1784,20 @@ mod tests {
         // What a worktree has: a `.git` file.
         fs::write(dir.path().join(".git"), "gitdir: /elsewhere\n").unwrap();
         dir
+    }
+
+    #[test]
+    fn an_edit_forgives_a_typed_quote_and_keeps_the_files_line_endings() {
+        let dir = root();
+        let path = dir.path().join("a.txt");
+        fs::write(&path, "say \u{201C}hi\u{201D} \u{2014} now\nend \u{e9}\n").unwrap();
+        edit_in(dir.path(), "a.txt", "say \"hi\" - now", "say it", false).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "say it\nend \u{e9}\n");
+        fs::write(&path, "a\r\nb\r\n").unwrap();
+        edit_in(dir.path(), "a.txt", "b", "b\nc", false).unwrap();
+        assert_eq!(fs::read_to_string(&path).unwrap(), "a\r\nb\r\nc\r\n");
+        let twice = edit_in(dir.path(), "a.txt", "gone", "b\nc", false).unwrap_err();
+        assert!(twice.contains("already in the file, at line 2"), "{twice}");
     }
 
     #[test]
@@ -2453,8 +2520,8 @@ mod tests {
         assert_eq!((done.replaced, done.lines.clone()), (1, vec![2]));
         assert_eq!(
             fs::read_to_string(dir.path().join("mixed.txt")).unwrap(),
-            "alpha\r\nBETA\nGAMMA\r\n",
-            "the replaced span has new's bytes, the rest keeps CRLF"
+            "alpha\r\nBETA\r\nGAMMA\r\n",
+            "new takes the endings of a file that has only CRLF"
         );
     }
 
@@ -2670,7 +2737,7 @@ mod tests {
         assert_eq!((done.replaced, done.lines), (1, vec![2]));
         assert_eq!(
             fs::read_to_string(dir.path().join("crlf.txt")).unwrap(),
-            "alpha\r\nBETA\ngamma\r\n"
+            "alpha\r\nBETA\r\ngamma\r\n"
         );
     }
 

@@ -39,16 +39,20 @@ use crate::commands::{CommandGuard, CommandLimits, CommandWorkspace, Guarding, S
 use crate::git::GitAt;
 use crate::governor::Governor;
 use crate::instructions::{self, Shown};
-use crate::output::OutputDefaults;
+use crate::output::{OutputDefaults, OutputMode};
 use crate::sandbox::Meter;
 use crate::{CodeWorkspace, Intent, Outcome, Place, Redactor, Target};
 
 /// The limits of a [`PersonDir`]'s commands unless it is given others: 30 seconds, 16 KiB of
-/// output shown, and each tool's own default `output` ([`OutputDefaults::TOOLS`]).
+/// output shown, and the output of both tools shown whole: a `run` that hid the output of a test that
+/// passed sent the agent back to read it, a model call each time.
 pub const DEFAULT_LIMITS: CommandLimits = CommandLimits {
     timeout: Duration::from_secs(30),
     output_tail: 16 * 1024,
-    output: OutputDefaults::TOOLS,
+    output: OutputDefaults {
+        run_command: OutputMode::Full,
+        run: OutputMode::Full,
+    },
 };
 
 /// The place a [`PersonDir`] gives when a tool names none, unless it is given another name.

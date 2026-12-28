@@ -213,6 +213,20 @@ fn repository() -> tempfile::TempDir {
 const PATCH: &str = "--- a/a.txt\n+++ b/a.txt\n@@ -1,2 +1,2 @@\n one\n-two\n+three\n";
 
 #[tokio::test]
+async fn a_patch_whose_hunk_has_no_numbers_is_placed_by_its_lines() {
+    let dir = repository();
+    let ws = Recording::over(dir.path());
+    let ctx = detached_ctx();
+    let patch = "--- a/a.txt\n+++ b/a.txt\n@@\n one\n-two\n+three\n";
+    let out = apply_patch(&ws, &ctx, patch.into(), None).await.unwrap();
+    assert!(!out.is_error, "{}", out.content);
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("a.txt")).unwrap(),
+        "one\nthree\n"
+    );
+}
+
+#[tokio::test]
 async fn a_patch_is_applied_and_calls_the_hook_once_with_the_paths_it_changed() {
     let dir = repository();
     let ws = Recording::over(dir.path());
