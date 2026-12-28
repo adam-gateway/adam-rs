@@ -1,0 +1,58 @@
+# Adam on your own server: one container, one volume, no database server.
+# The guide: https://github.com/vymalo/another-adam-rs/blob/main/docs/how-to/run-your-own-agent.md
+#
+#   docker compose up -d --wait
+#   docker compose exec adam adam-agent chat
+name: adam
+
+services:
+  adam:
+    # Adam's image, and the programs its commands may use. Name your own in ADAM_PACKAGES (Debian packages).
+    build:
+      args:
+        ADAM_IMAGE: ghcr.io/vymalo/another-adam-rs/coder:0.54.0-slim # x-release-please-version
+        ADAM_PACKAGES: ${ADAM_PACKAGES:-ca-certificates curl jq python3 ripgrep unzip}
+      dockerfile_inline: |
+        ARG ADAM_IMAGE
+        FROM $${ADAM_IMAGE}
+        ARG ADAM_PACKAGES
+        USER root
+        RUN --mount=type=tmpfs,target=/var/lib/apt/lists apt-get update && apt-get install -y --no-install-recommends $${ADAM_PACKAGES}
+        USER 10001
+    restart: unless-stopped
+    environment:
+      # Adam itself: it answers, runs commands, writes files, and works on code.
+      ADAM_PROFILE: coder
+      MODEL_BASE_URL: ${MODEL_BASE_URL:?set it in .env}
+      MODEL_API_KEY: ${MODEL_API_KEY:?set it in .env}
+      MODEL: ${MODEL:?set it in .env}
+      # `chat` for an endpoint that speaks only Chat Completions.
+      MODEL_WIRE: ${MODEL_WIRE:-}
+      # What a client shows to be let in. Without one there is no server.
+      A2A_BEARER_TOKENS: ${ADAM_TOKEN:?set it in .env}
+      A2A_BINDINGS: standard
+      PUBLIC_URL: ${PUBLIC_URL:-http://127.0.0.1:8080/}
+      # No GitHub account. compose.github.yaml gives Adam one.
+      GITHUB_AUTH: none
+      # Runs, conversations and files are all on the volume.
+      DATABASE_URL: sqlite:///work/adam.db
+      WORKSPACE_IDLE_DAYS: "30"
+    volumes:
+      - work:/work
+    # This machine only. Put a reverse proxy with TLS in front to reach it from elsewhere.
+    ports: ["127.0.0.1:${ADAM_PORT:-8080}:8080"]
+    # Commands run in this container, so it is the fence: no root, no added rights, limits on memory and processes.
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: ${ADAM_MEMORY:-2g}
+    pids_limit: 512
+    # A run finishes the step it is in.
+    stop_grace_period: 60s
+    healthcheck:
+      test: ["CMD", "adam-agent", "probe", "127.0.0.1:8080"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+
+volumes:
+  work:

@@ -69,6 +69,14 @@
         {
           "type": "generic",
           "path": "deploy/coder/Chart.yaml"
+        },
+        {
+          "type": "generic",
+          "path": "deploy/self-host/compose.yaml"
+        },
+        {
+          "type": "generic",
+          "path": "deploy/self-host/compose.github.yaml"
         }
       ]
     }

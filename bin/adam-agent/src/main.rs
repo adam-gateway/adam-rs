@@ -55,6 +55,10 @@ async fn main() -> ExitCode {
     if let Some(code) = adam_agent::probe::answer(&args).await {
         return code;
     }
+    // `chat` is a client of a running agent: it reads no configuration of the server's.
+    if let Some(code) = adam_agent::chat::answer(&args).await {
+        return code;
+    }
     let subcommand = adam_service::config_cmd::parse(&args).is_some()
         || adam_agent::export::subcommand(args.iter().cloned()).is_some();
     if !subcommand
@@ -243,6 +247,7 @@ const USAGE: &str = concat!(
     "and its key is documented at https://github.com/vymalo/another-adam-rs/blob/main/docs/reference/environment.md\n",
     "\n",
     "Commands:\n",
+    "  chat           Talk to a running agent (`adam-agent chat --help`).\n",
     "  config         Print or check the configuration in force (`adam-agent config --help`).\n",
     "  export         Write the folder's runs as training records (`adam-agent export --help`).\n",
     "  probe HOST:PORT  Exit 0 when something listens there, 1 when nothing does.\n",

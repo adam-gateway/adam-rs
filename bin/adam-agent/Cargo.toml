@@ -18,6 +18,11 @@ name = "adam-agent"
 path = "src/main.rs"
 
 [dependencies]
+# `adam-agent chat`, a client of a running agent.
+a2a-client-lf.workspace = true
+a2a-lf.workspace = true
+futures.workspace = true
+reqwest.workspace = true
 adam-cell.workspace = true
 # The `coder` profile (ADR 0109, decision 7).
 adam-coder.workspace = true
@@ -64,13 +69,10 @@ adam-person = { workspace = true, features = ["testkit"] }
 adam-workspace = { workspace = true, features = ["test-util"] }
 base64.workspace = true
 adam-config = { workspace = true, features = ["testkit"] }
-a2a-client-lf.workspace = true
-a2a-lf.workspace = true
 adam-core.workspace = true
 adam-host.workspace = true
 adam-mcp-testkit.workspace = true
 axum.workspace = true
-futures.workspace = true
 adam-postgres.workspace = true
 tokio-postgres = { workspace = true, features = ["with-jiff-0_2", "with-serde_json-1", "with-uuid-1"] }
 tempfile.workspace = true

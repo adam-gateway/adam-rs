@@ -1,0 +1,15 @@
+# Serves an agent of your own words instead of Adam: the folder ./agent, which holds instructions.md.
+#
+#   docker compose -f compose.yaml -f compose.folder.yaml up -d --wait
+#
+# It has the tools its folder names (mcp.json), and none that run commands.
+services:
+  adam:
+    environment:
+      ADAM_PROFILE: chat
+      ADAM_AGENT_DIR: /etc/adam/agent
+      # Settings of Adam's profile, which this one refuses.
+      GITHUB_AUTH: !reset null
+      WORKSPACE_IDLE_DAYS: !reset null
+    volumes:
+      - ./agent:/etc/adam/agent:ro

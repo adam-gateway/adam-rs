@@ -280,6 +280,7 @@ dependencies = [
  "base64 0.22.1",
  "futures",
  "mimalloc",
+ "reqwest",
  "secrecy",
  "serde_json",
  "tempfile",

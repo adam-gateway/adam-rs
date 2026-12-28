@@ -4,6 +4,7 @@
 
 pub mod agent;
 pub mod approvals;
+pub mod chat;
 pub mod config;
 mod error;
 pub mod exit;

@@ -5,6 +5,7 @@ Deploy and use. More: [operate and extend](guides-more.md).
 | Page | When |
 |---|---|
 | [Run it locally](../how-to/run-locally.md) | the coder and the general agent on your machine |
+| [Run your own agent](../how-to/run-your-own-agent.md) | Adam alone on your server, with Docker Compose |
 | [Write an agent](../how-to/write-an-agent.md) | a Markdown folder, or `#[tool]` functions |
 | [Deploy the coder](../how-to/deploy-the-coder.md) | the image and Helm chart on Kubernetes |
 | [Deploy and check a release](../how-to/releases.md) | a fixed version: which tag, which signature |
