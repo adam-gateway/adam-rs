@@ -384,6 +384,49 @@ async fn a_no_keeps_the_old_model() {
     rig.stop().await;
 }
 
+/// The question is a set with a yes and a no (`questions/v1`), and the option chosen decides: an answer that comes as data
+/// has no words of the person's, and one to another set decides nothing.
+#[tokio::test]
+async fn the_question_is_a_yes_or_a_no_and_the_option_decides() {
+    for (option, decision, model) in [
+        ("yes", SwitchDecision::Confirmed, LITE),
+        ("no", SwitchDecision::Declined, BASE),
+    ] {
+        let rig = Rig::new(|b| b.model_choices(vec![lite()]));
+        let run = asking(&rig).await;
+        rig.mock.push_text("answered");
+        rig.answer_with_pick(run, LITE).await;
+        let state = rig.parked_on(run, "adam.model-switch").await;
+        let Some(PendingWait::Question(q)) = state.pending_wait else {
+            panic!("no question");
+        };
+        let set = q.ui.expect("a set");
+        assert_eq!(set["questions"][0]["options"][0]["id"], "yes");
+        assert_eq!(set["questions"][0]["options"][1]["id"], "no");
+        let say = async |id: &str, ask: &Value, option: &str| {
+            let payload = json!({
+                "text": "The person answered the questions.",
+                "questionsAnswer": {"askId": ask, "answers": [{"id": "switch", "choices": [option]}]},
+            });
+            rig.rt
+                .deliver(run, Inbound::new("message", payload).with_id(id))
+                .await
+                .unwrap();
+        };
+        say("stranger", &json!("ask-c1"), "yes").await;
+        rig.until(run, "the stranger is read", |v| {
+            v.waiting && v.state["read_ids"].to_string().contains("stranger")
+        })
+        .await;
+        rig.parked_on(run, "adam.model-switch").await;
+        say("answer", &set["askId"], option).await;
+        rig.status(run, RunStatus::Done).await;
+        assert_eq!(models(&rig.mock.requests()), [BASE, model]);
+        assert_eq!(rig.state(run).await.switches[0].decision, decision);
+        rig.stop().await;
+    }
+}
+
 /// `off` tells and goes on: the notice is out before the call, and nothing waits.
 #[tokio::test]
 async fn off_warns_and_goes_on() {

@@ -25,6 +25,8 @@ adam-model.workspace = true
 # The compiled hook set around a tool call (ADR 0050, slice H1): the loop runs it inside the
 # call's journaled step.
 adam-plugin.workspace = true
+# The question set a switch of model asks with (`questions/v1`): the types and the answer's checks.
+adam-questions.workspace = true
 adam-runtime.workspace = true
 # The `session_send` tool's port (session messaging, card C11): the message type and the link.
 adam-session-link.workspace = true

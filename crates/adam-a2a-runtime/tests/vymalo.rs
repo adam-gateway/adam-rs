@@ -450,6 +450,10 @@ fn the_offer_key_is_one_the_run_deletes_when_a_context_is_dropped() {
         adam_llm_agent::QUESTIONS_OFFER_CONTEXT_KEY
     );
     assert!(adam_llm_agent::PER_MESSAGE_CONTEXT_KEYS.contains(&CONTEXT_QUESTIONS));
+    assert_eq!(
+        adam_a2a_runtime::PAYLOAD_QUESTIONS_ANSWER,
+        adam_llm_agent::QUESTIONS_ANSWER_KEY
+    );
 }
 
 #[test]

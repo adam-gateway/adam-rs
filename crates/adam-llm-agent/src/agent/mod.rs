@@ -76,7 +76,7 @@ use crate::sessions::{
     report_correction,
 };
 use crate::switch::{
-    CallBinding, LastCall, MODEL_SWITCH_TOOL, PendingSwitch, SwitchDecision, SwitchKind,
+    CallBinding, LastCall, MODEL_SWITCH_TOOL, PendingSwitch, SetAnswer, SwitchDecision, SwitchKind,
     SwitchOrigin, SwitchRecord, classify,
 };
 

@@ -844,6 +844,7 @@ dependencies = [
  "adam-otel",
  "adam-plugin",
  "adam-postgres",
+ "adam-questions",
  "adam-runtime",
  "adam-session-link",
  "adam-store-mongodb",
