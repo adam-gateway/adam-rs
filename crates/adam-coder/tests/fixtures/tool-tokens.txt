@@ -17,7 +17,7 @@ open_pull_request	1360	340
 plan_add	701	175
 plan_check	966	241
 plan_work	1213	303
-prepare_workspace	1463	365
+prepare_workspace	1546	386
 publish_scratch	2110	527
 questions	4735	1183
 read_file	1333	333

@@ -26,6 +26,9 @@ No default feature; `test-util` adds `MemoryCodeHost`. It shells out to the `git
 - [A mirror for each person](docs/mirrors.md)
 - [A slot's directory per platform](docs/slot-dir.md) · [disk and cache](docs/slot-disk.md) ·
   [the rest of the platform differences](docs/platform.md)
+- A conversation's next run takes over what the last one left: `RunWorkspace::adopt_scratch`, `adopt_repositories`, and
+  `refresh_kept`, which brings a clean checkout up to date and leaves one with work alone (`KeptSlot`).
+  `Workspaces::erase` removes runs whole, unpushed work and local branches too
 - [What a run changed](docs/changes.md)
 - [Errors](docs/errors.md)
 

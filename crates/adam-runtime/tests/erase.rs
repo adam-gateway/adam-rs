@@ -10,7 +10,8 @@ use std::time::Duration;
 use adam_core::store::now;
 use adam_core::{ClaimScope, DynStore, MemoryStore, NewRun, RunId, RunStatus};
 use adam_runtime::{
-    Agent, AgentError, Ctx, Inbound, Runtime, RuntimeError, Transition, session_conversation_id,
+    Agent, AgentError, ConversationFiles, Ctx, Inbound, Runtime, RuntimeError, Transition,
+    session_conversation_id,
 };
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -361,4 +362,55 @@ async fn a_run_a_worker_still_holds_is_a_conflict_to_try_again() {
     assert_eq!(rig.left(&[run]).await, 1);
     rig.store.release_lease(run, "dead").await.unwrap();
     assert_eq!(rig.erase(&chat).await.unwrap(), Some(1));
+}
+
+/// What a run keeps outside the store: it notes what it was asked, and fails while told to.
+#[derive(Default)]
+struct Files {
+    down: AtomicBool,
+    asked: tokio::sync::Mutex<Vec<(String, Vec<RunId>)>>,
+}
+
+#[async_trait]
+impl ConversationFiles for Files {
+    async fn erase(&self, conversation: &str, runs: &[RunId]) -> Result<(), adam_error::BoxError> {
+        if self.down.load(Ordering::SeqCst) {
+            return Err("the volume is away".into());
+        }
+        let mut runs = runs.to_vec();
+        runs.sort();
+        self.asked
+            .lock()
+            .await
+            .push((conversation.to_owned(), runs));
+        Ok(())
+    }
+}
+
+/// The files go before the rows that say whose they are: an eraser that fails keeps every run, and
+/// the next call hands it the same ones.
+#[tokio::test]
+async fn the_files_of_a_conversation_go_before_its_runs() {
+    let mut rig = Rig::new(memory_store().await.unwrap());
+    let files = Arc::new(Files::default());
+    rig.runtime = Runtime::builder(rig.store.clone())
+        .agent(rig.main.clone())
+        .conversation_files(files.clone())
+        .build();
+    let chat = rig.chat("ctx1");
+    let root = rig.finished(&rig.main.name, Some(&chat), None).await;
+    let helper = rig.finished(&rig.main.helper, None, Some(root)).await;
+    files.down.store(true, Ordering::SeqCst);
+    assert!(matches!(
+        rig.erase(&chat).await,
+        Err(RuntimeError::Contended(_))
+    ));
+    assert_eq!(rig.left(&[root, helper]).await, 2, "nothing went");
+    files.down.store(false, Ordering::SeqCst);
+    assert_eq!(rig.erase(&chat).await.unwrap(), Some(2));
+    let mut runs = vec![root, helper];
+    runs.sort();
+    assert_eq!(*files.asked.lock().await, [(chat.clone(), runs)]);
+    assert_eq!(rig.erase(&chat).await.unwrap(), Some(0));
+    assert_eq!(files.asked.lock().await.len(), 1, "nothing left to erase");
 }

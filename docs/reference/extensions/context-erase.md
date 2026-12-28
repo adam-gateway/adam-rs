@@ -11,6 +11,7 @@ sequenceDiagram
   participant E as call (src/context_erase.rs)
   participant R as Runtime::erase_conversation (adam-runtime/src/erase.rs)
   participant S as Store
+  participant F as ConversationFiles
   C->>B: message, contextId, metadata[context-erase/v1]
   alt A2A_CONTEXT_ERASE is off
     B-->>C: invalid params
@@ -27,6 +28,14 @@ sequenceDiagram
     R-->>E: contended
     E-->>C: unavailable, send again
   end
+  opt the process holds the agent's files
+    R->>F: erase, every run
+    alt the files cannot be erased
+      F-->>R: error
+      R-->>E: contended, no run went
+      E-->>C: unavailable, send again
+    end
+  end
   R->>S: erase_runs, the deepest helpers first
   E-->>C: completed task, {"erased": n}
 ```
@@ -42,12 +51,13 @@ stateDiagram-v2
 ```
 
 - **What goes:** the tasks of the context, waiting ones too, the runs of its helpers, their journals, transcripts and push
-  configurations, and the files no other task names.
+  configurations, and the files no other task names. In a coder also its [workspaces](../coder-agent/kept-files.md), with work
+  that was never pushed, when the process that answers holds them (the `all` role; a control plane of its own does not).
 - **Only the caller's own.** The caller is a part of the stored conversation's name. The context of another caller is never
   found, so the answer is 0, as for one that does not exist. The anonymous caller is refused.
 - **Only the person's own**, where `PERSON_MODE` is on. A task that names a verified person goes for that person, or for a member
   of the project it was asked in. Another person is refused, and so is a call that names nobody.
 - **Safe to send again**, and meant to be: after `unavailable`, or when the answer was lost.
-- **What stays:** what the agent [remembers](memory.md), [schedules](schedules.md) and the contexts they fire in, files in a
-  coder's workspace, work a helper did in another context, exports, logs, the model gateway's own records, and backups.
+- **What stays:** what the agent [remembers](memory.md), [schedules](schedules.md) and the contexts they fire in, what was pushed
+  to a remote, work a helper did in another context, exports, logs, the model gateway's own records, and backups.
 - Refused with `invalid params`: a task id, no `contextId`, another `op`, and any other member.

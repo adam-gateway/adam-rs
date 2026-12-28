@@ -382,6 +382,8 @@ pub(crate) struct Inner {
     /// Signs every state this runtime writes and checks every one it reads (ADR 0068 decision 4,
     /// `crate::seal`); `None`: no signature is written and none is required.
     pub sealer: Option<Sealer>,
+    /// Erases what is kept of a conversation outside the store; `None`: nothing is.
+    pub files: Option<Arc<dyn crate::ConversationFiles>>,
 }
 
 impl Inner {
@@ -1124,6 +1126,7 @@ pub struct RuntimeBuilder {
     clock: DynClock,
     notifier: Option<DynNotifier>,
     observers: Option<Arc<adam_plugin::HookSet>>,
+    files: Option<Arc<dyn crate::ConversationFiles>>,
     turn_keys: Option<DynTurnKeys>,
     cfg: Config,
 }
@@ -1151,6 +1154,15 @@ impl RuntimeBuilder {
     #[must_use]
     pub fn turn_keys(mut self, keys: DynTurnKeys) -> Self {
         self.turn_keys = Some(keys);
+        self
+    }
+
+    /// What erases the files of a conversation when [`Runtime::erase_conversation`] erases it, before
+    /// its runs leave the store. Without one an erase reaches the store alone. It belongs in the
+    /// process that answers the erase, so a control plane apart from the files cannot have one.
+    #[must_use]
+    pub fn conversation_files(mut self, files: Arc<dyn crate::ConversationFiles>) -> Self {
+        self.files = Some(files);
         self
     }
 
@@ -1341,6 +1353,7 @@ impl RuntimeBuilder {
                 clock: self.clock,
                 notifier: self.notifier,
                 observers: self.observers,
+                files: self.files,
                 sealer: self.turn_keys.map(Sealer::new),
                 cfg: self.cfg,
                 wake: watch::channel(0).0,
@@ -1373,6 +1386,7 @@ impl Runtime {
             clock: Arc::new(SystemClock),
             notifier: None,
             observers: None,
+            files: None,
             turn_keys: None,
             cfg: Config {
                 worker_id: format!("worker-{}", uuid::Uuid::new_v4()),

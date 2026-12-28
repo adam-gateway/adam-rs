@@ -402,6 +402,11 @@ pub(crate) struct Meta {
     /// handle of another person does not open the slot, whatever the repository's address says.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) person: Option<String>,
+    /// The commit the slot stood at when this run took it over from an earlier task of the
+    /// conversation, until [`RunWorkspace::refresh_kept`] has looked at it. Absent for a slot the
+    /// run made itself, and after that look.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) kept_at: Option<String>,
 }
 
 impl Meta {
@@ -501,6 +506,8 @@ struct SlotFile {
     conversation: Option<String>,
     #[serde(default)]
     dir_gen: Option<String>,
+    #[serde(default)]
+    kept_at: Option<String>,
 }
 
 impl SlotFile {
@@ -538,6 +545,7 @@ impl SlotFile {
             admin: self.admin,
             admin_gen: self.admin_gen,
             person: self.person,
+            kept_at: self.kept_at,
         };
         Ok(if meta.kind.as_deref() == Some(REFERENCE_KIND) {
             SlotMeta::Reference(meta)
@@ -794,6 +802,65 @@ impl Workspaces {
         sweep
     }
 
+    /// Erase what `runs` left: their workspaces whole, whatever they hold, and their `agent/*`
+    /// branches in every mirror, which [`RunWorkspace::remove`] keeps. For work a person asked to
+    /// be erased; what was pushed is the remote's and stays there. **Idempotent.**
+    ///
+    /// # Errors
+    ///
+    /// I/O or git failures: what was erased before stays erased, and the call can be repeated.
+    pub async fn erase(&self, runs: &[String]) -> WorkspaceResult<()> {
+        for run in runs {
+            self.run(run)?.remove().await?;
+        }
+        for mirror in self.inner.mirrors().await {
+            if !exists(&mirror.join("HEAD")).await? {
+                continue;
+            }
+            let _guard = self.inner.lock_mirror(&mirror).await?;
+            // `--null`: `<key>\n<value>\0`. Exit code 1 is "no such key".
+            let owned = self
+                .inner
+                .mirror_git(&mirror)
+                .args([
+                    "config",
+                    "--null",
+                    "--get-regexp",
+                    r"^branch\..*\.adam-run$",
+                ])
+                .run_status()
+                .await?;
+            for entry in owned.stdout_text().split('\0') {
+                let Some((key, run)) = entry.split_once('\n') else {
+                    continue;
+                };
+                let Some(branch) = key
+                    .strip_prefix("branch.")
+                    .and_then(|key| key.strip_suffix(".adam-run"))
+                else {
+                    continue;
+                };
+                if !runs.iter().any(|erased| erased == run) {
+                    continue;
+                }
+                // The configuration goes last: a call that dies in between finds the branch again.
+                self.inner
+                    .mirror_git(&mirror)
+                    .args(["update-ref", "-d"])
+                    .arg(format!("refs/heads/{branch}"))
+                    .run()
+                    .await?;
+                self.inner
+                    .mirror_git(&mirror)
+                    .args(["config", "--remove-section"])
+                    .arg(format!("branch.{branch}"))
+                    .run()
+                    .await?;
+            }
+        }
+        Ok(())
+    }
+
     /// The git sandbox the commands that carry no credential run in, if the deployment has one
     /// ([`with_git_sandbox`](Self::with_git_sandbox)).
     pub fn git_sandbox(&self) -> Option<&GitSandbox> {
@@ -1013,19 +1080,7 @@ impl Workspaces {
 
         // The budget was spent above: nothing has been made yet, and the run's own worktree was
         // never measured.
-        self.inner.ensure_mirror(repo, &loc, &mirror).await?;
-        let auth = self.inner.authorize(repo, &loc).await?;
-        // The URL and the refspec are named, not read from the remote called `origin`: what
-        // carries the credentials does not depend on the mirror's config, and the mirror's config
-        // has been checked right before.
-        let url = loc.remote_url(&repo.url);
-        self.inner
-            .run_network(&mirror, url, auth, |git| {
-                git.args(["fetch", "--prune", "--quiet"])
-                    .arg(url)
-                    .arg(format!("+refs/heads/*:{REMOTE_TRACKING_PREFIX}*"))
-            })
-            .await?;
+        self.inner.fetch_branches(repo, &loc, &mirror).await?;
 
         let base_ref = format!("{REMOTE_TRACKING_PREFIX}{}", repo.base_branch);
         // A reference made again starts from the commit it was first read at, whatever the branch
@@ -1093,6 +1148,7 @@ impl Workspaces {
                         admin: None,
                         admin_gen: None,
                         person: self.scope.to_meta()?,
+                        kept_at: None,
                     },
                     true,
                 )
@@ -1802,6 +1858,29 @@ impl Inner {
 
     /// A command on the bare mirror, addressed explicitly so that a damaged
     /// mirror can never make git operate on an enclosing repository.
+    /// Bring the mirror's remote-tracking branches up to date, making the mirror when it is not
+    /// there. The caller holds the mirror's lock.
+    pub(crate) async fn fetch_branches(
+        &self,
+        repo: &RepoRef,
+        loc: &RepoLocation,
+        mirror: &Path,
+    ) -> WorkspaceResult<()> {
+        self.ensure_mirror(repo, loc, mirror).await?;
+        let auth = self.authorize(repo, loc).await?;
+        // The URL and the refspec are named, not read from the remote called `origin`: what
+        // carries the credentials does not depend on the mirror's config, and the mirror's config
+        // has been checked right before.
+        let url = loc.remote_url(&repo.url);
+        self.run_network(mirror, url, auth, |git| {
+            git.args(["fetch", "--prune", "--quiet"])
+                .arg(url)
+                .arg(format!("+refs/heads/*:{REMOTE_TRACKING_PREFIX}*"))
+        })
+        .await?;
+        Ok(())
+    }
+
     pub(crate) fn mirror_git(&self, mirror: &Path) -> GitCmd {
         self.git().git_dir(mirror)
     }
@@ -1856,7 +1935,7 @@ impl Inner {
 
     /// A sentence that lists the remote's branches (the first [`MAX_BRANCHES_LISTED`]), for the
     /// error about a branch that is not there, so that a caller can pick one or ask.
-    async fn branches_said(&self, mirror: &Path) -> String {
+    pub(crate) async fn branches_said(&self, mirror: &Path) -> String {
         match self.remote_branches(mirror).await {
             Ok(branches) if branches.is_empty() => {
                 "The repository has no branches (is it empty?).".to_owned()
@@ -1883,7 +1962,7 @@ impl Inner {
     }
 
     /// `rev` names a commit in `mirror`.
-    async fn has_commit(&self, mirror: &Path, rev: &str) -> WorkspaceResult<bool> {
+    pub(crate) async fn has_commit(&self, mirror: &Path, rev: &str) -> WorkspaceResult<bool> {
         Ok(self
             .mirror_git(mirror)
             .args(["rev-parse", "--verify", "--quiet"])
@@ -1895,7 +1974,11 @@ impl Inner {
 
     /// `existing` may be continued: one of this crate's own `agent/*` branches, well formed, and
     /// not the base.
-    async fn validate_continued(&self, existing: &str, base: &str) -> WorkspaceResult<()> {
+    pub(crate) async fn validate_continued(
+        &self,
+        existing: &str,
+        base: &str,
+    ) -> WorkspaceResult<()> {
         let own = existing
             .strip_prefix(AGENT_BRANCH_PREFIX)
             .is_some_and(|rest| !rest.is_empty());
@@ -1918,7 +2001,7 @@ impl Inner {
         }
     }
 
-    async fn validate_base(&self, base: &str) -> WorkspaceResult<()> {
+    pub(crate) async fn validate_base(&self, base: &str) -> WorkspaceResult<()> {
         let ok = !base.is_empty()
             && !base.starts_with('-')
             && self

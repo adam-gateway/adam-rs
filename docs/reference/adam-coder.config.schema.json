@@ -550,6 +550,31 @@
         "workspace": {
           "additionalProperties": false,
           "properties": {
+            "idle_days": {
+              "default": "0",
+              "description": "days after a conversation's last task that its files stay for the next one (kept files); `0`: a checkout goes once its work is pushed; `never`: only erasing the conversation removes them. A string: write it quoted (\"0\").",
+              "type": "string",
+              "x-adam-env": "WORKSPACE_IDLE_DAYS"
+            },
+            "idle_removes": {
+              "default": "pushed",
+              "description": "what goes after those days: `pushed`, only a workspace whose work is all on a remote; `all`, also work that was never pushed.",
+              "type": "string",
+              "x-adam-env": "WORKSPACE_IDLE_REMOVES"
+            },
+            "min_free_percent": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "$ref": "#/$defs/reference"
+                }
+              ],
+              "default": 10,
+              "description": "while less of the disk is free, kept files go early, the longest quiet conversation first, never unpushed work, and not with `never`; 0 to 90, `0` is off.",
+              "x-adam-env": "WORKSPACE_MIN_FREE_PERCENT"
+            },
             "mirror_idle_ttl": {
               "anyOf": [
                 {

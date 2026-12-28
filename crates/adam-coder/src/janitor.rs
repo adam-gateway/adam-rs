@@ -33,6 +33,14 @@
 //!   `agent/*` branches in the mirrors, the only copy of any unpushed commit;
 //! * a directory whose name is not a run id is not the janitor's and is left alone.
 //!
+//! With [`Janitor::with_workspace_keep`] (`WORKSPACE_IDLE_DAYS`) the workspace of a finished run
+//! **waits for the next task of its conversation** instead, which takes it over in its first step: for
+//! that many days after the conversation's last task, or for as long as the conversation is there.
+//! `WORKSPACE_IDLE_REMOVES=all` then removes it whatever it holds. While the disk is nearly full
+//! ([`Janitor::with_min_free`], `WORKSPACE_MIN_FREE_PERCENT`) the longest waiting ones go early, but
+//! never with work no remote has. Erasing a conversation removes everything of it at once: the janitor
+//! is the coder's [`ConversationFiles`](adam_runtime::ConversationFiles).
+//!
 //! The kept output of a finished run (`<root>/outputs/<run>`, [`crate::kept`]) is removed with its
 //! workspace, and a sweep removes the outputs of finished runs that have no workspace any more.
 //!
@@ -65,13 +73,13 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use adam_core::{ConversationScope, RunId, RunQuery, RunRecord, Store, StoreError};
 use adam_error::BoxError;
-use adam_workspace::{DynEnvironment, Local, Workspaces};
+use adam_workspace::{DynEnvironment, FreeSpace, HostDisk, Local, Workspaces};
 use tokio_util::sync::CancellationToken;
 
 use crate::images::FileImages;
 use crate::kept::FileKept;
 use crate::redact::Redactor;
-use crate::tools::Commands;
+use crate::tools::{Commands, NotesStore};
 
 /// How long a scope of images that the sweep cannot place stays after anything in it was last
 /// written.
@@ -82,6 +90,48 @@ pub const IMAGE_SCOPE_BACKSTOP: Duration = Duration::from_secs(30 * 24 * 60 * 60
 /// open, `None` not a run id. A later pass of the same sweep reuses it instead of asking the store
 /// again; the state is never decoded (the record's `status` is enough).
 type Verdicts = HashMap<String, Option<bool>>;
+
+/// How long the workspace of a finished run stays for the next task of its conversation
+/// (`WORKSPACE_IDLE_DAYS`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum KeepWorkspace {
+    /// It goes with its run, once its work is pushed.
+    #[default]
+    NoLonger,
+    /// Until the conversation has had no task for this long.
+    Idle(Duration),
+    /// As long as the conversation is there: only erasing it removes the files.
+    Always,
+}
+
+/// What of a conversation's workspaces goes when it was idle for long enough
+/// (`WORKSPACE_IDLE_REMOVES`).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum IdleRemoves {
+    /// Only a workspace whose work is all on a remote.
+    #[default]
+    Pushed,
+    /// Every workspace, with the scratch projects and the commits no remote has.
+    All,
+}
+
+/// How long ago a conversation had its last task.
+enum Activity {
+    /// It has one now, or the store cannot say.
+    Open,
+    /// The newest was touched this long ago.
+    Quiet(Duration),
+}
+
+/// What became of the workspace of a finished run.
+enum Fate {
+    Removed,
+    /// It holds work no remote has.
+    Unpushed,
+    /// It waits for the next task of its conversation. With how long that has been quiet, when disk
+    /// pressure may take it.
+    Waits(Option<Duration>),
+}
 
 /// What one sweep did.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -97,6 +147,9 @@ pub struct Sweep {
     /// which has no remote. (Not in `kept`, which counts runs the sweep left whole because they are
     /// open or are not runs.)
     pub kept_unpushed: Vec<String>,
+    /// The finished runs whose workspace waits for the next task of their conversation
+    /// ([`Janitor::with_workspace_keep`]).
+    pub waiting: Vec<String>,
     /// The runs whose environment was released although the run has no workspace on this volume
     /// (what a crash left behind).
     pub orphans: Vec<String>,
@@ -115,6 +168,11 @@ pub struct Janitor {
     every: Option<Duration>,
     environment: DynEnvironment,
     scratch_idle: Option<Duration>,
+    keep: KeepWorkspace,
+    idle_removes: IdleRemoves,
+    /// `WORKSPACE_MIN_FREE_PERCENT`; `0` never removes a waiting workspace early.
+    min_free_percent: u8,
+    space: Arc<dyn FreeSpace>,
     /// `MIRROR_IDLE_TTL`: how long a mirror may go unused before it is removed; `None` never.
     mirror_idle: Option<Duration>,
     /// The commands that keep running, stopped before what holds them is released.
@@ -131,6 +189,9 @@ impl std::fmt::Debug for Janitor {
             .field("workspaces", &self.workspaces)
             .field("every", &self.every)
             .field("scratch_idle", &self.scratch_idle)
+            .field("keep", &self.keep)
+            .field("idle_removes", &self.idle_removes)
+            .field("min_free_percent", &self.min_free_percent)
             .field("mirror_idle", &self.mirror_idle)
             .finish_non_exhaustive()
     }
@@ -147,6 +208,10 @@ impl Janitor {
             every,
             environment: Arc::new(Local),
             scratch_idle: None,
+            keep: KeepWorkspace::default(),
+            idle_removes: IdleRemoves::default(),
+            min_free_percent: 0,
+            space: Arc::new(HostDisk),
             mirror_idle: None,
             commands: Commands::new(),
             released: Arc::default(),
@@ -163,6 +228,27 @@ impl Janitor {
     #[must_use]
     pub fn with_scratch_idle(mut self, idle: Option<Duration>) -> Self {
         self.scratch_idle = idle;
+        self
+    }
+
+    /// Keep the workspace of a finished run for the next task of its conversation, which takes it
+    /// over ([`RunWorkspace::adopt_repositories`](adam_workspace::RunWorkspace::adopt_repositories)),
+    /// and what goes when the time is over. A run with no conversation, and a helper's session,
+    /// follow the old rule: nothing comes after them.
+    #[must_use]
+    pub fn with_workspace_keep(mut self, keep: KeepWorkspace, removes: IdleRemoves) -> Self {
+        self.keep = keep;
+        self.idle_removes = removes;
+        self
+    }
+
+    /// While less than `percent` of the disk is free, remove waiting workspaces whose work is all
+    /// pushed, the longest quiet conversation first. Never one of a conversation that is kept for
+    /// good ([`KeepWorkspace::Always`]) or has an open run. `space` says what is free.
+    #[must_use]
+    pub fn with_min_free(mut self, percent: u8, space: Arc<dyn FreeSpace>) -> Self {
+        self.min_free_percent = percent;
+        self.space = space;
         self
     }
 
@@ -211,6 +297,8 @@ impl Janitor {
             }
         };
         let mut released = HashSet::new();
+        // The waiting workspaces disk pressure may take, with how long each has been quiet.
+        let mut waiting: Vec<(Duration, String)> = Vec::new();
         // One read per run for the whole sweep: the passes over kept output and held runs reuse
         // what the loop over workspaces learned.
         let mut seen: Verdicts = Verdicts::new();
@@ -255,13 +343,7 @@ impl Janitor {
                     }
                     released.insert(run.clone());
                     self.commands.forget_run(&run);
-                    // What the workspace holds decides: a worktree with uncommitted changes or
-                    // unpushed commits, or a scratch project (no remote), is never removed
-                    // (ADR 0065 decision 7).
-                    let removed = match self.workspaces.run(&run) {
-                        Ok(workspace) => workspace.remove_if_pushed().await,
-                        Err(e) => Err(e),
-                    };
+                    let removed = self.settle_workspace(store, &run, record.as_deref()).await;
                     // Its kept command output goes with it, whether or not the workspace stays.
                     if removed.is_ok()
                         && let Err(e) = self.kept.remove_run(&run).await
@@ -286,12 +368,19 @@ impl Janitor {
                         }
                     }
                     match removed {
-                        Ok(true) => {
+                        Ok(Fate::Waits(quiet)) => {
+                            self.remember_released(&run);
+                            if let Some(quiet) = quiet {
+                                waiting.push((quiet, run.clone()));
+                            }
+                            report.waiting.push(run);
+                        }
+                        Ok(Fate::Removed) => {
                             tracing::info!(%run, "removed the workspace of a finished run");
                             self.forget_released(&run);
                             report.removed.push(run);
                         }
-                        Ok(false) => {
+                        Ok(Fate::Unpushed) => {
                             tracing::info!(
                                 %run,
                                 "kept the workspace of a finished run: it holds work no remote has"
@@ -307,12 +396,113 @@ impl Janitor {
                 }
             }
         }
+        self.make_room(waiting, stop, &mut report).await;
         self.release_orphans(store, stop, &released, &seen, &mut report)
             .await;
         self.sweep_outputs(store, stop, &seen).await;
         self.sweep_images(store, stop, &mut report).await;
         self.sweep_mirrors(stop, &mut report).await;
         report
+    }
+
+    /// Decide about the workspace of a finished run, and remove it if it goes. Unless the
+    /// conversation keeps it, what it holds decides: a worktree with uncommitted changes or
+    /// unpushed commits, or a scratch project (no remote), is never removed (ADR 0065 decision 7),
+    /// but when a conversation was idle for long enough and the deployment said everything goes.
+    async fn settle_workspace(
+        &self,
+        store: &dyn Store,
+        run: &str,
+        record: Option<&RunRecord>,
+    ) -> adam_workspace::WorkspaceResult<Fate> {
+        let workspace = self.workspaces.run(run)?;
+        let mut everything = false;
+        // A workspace whose slots a later task took over is an empty directory: nothing waits in it.
+        if self.keep != KeepWorkspace::NoLonger && !workspace.slots().await?.is_empty() {
+            let conversation = record
+                .and_then(|record| Some((record, record.conversation_id.as_deref()?)))
+                .filter(|(_, id)| adam_runtime::parse_session_conversation_id(id).is_none());
+            match (self.keep, conversation) {
+                (KeepWorkspace::Always, Some(_)) => return Ok(Fate::Waits(None)),
+                // The store forgets a run after `RUN_RETENTION_DAYS`, and the conversation goes on:
+                // an erase removes the files itself.
+                (KeepWorkspace::Always, None) if record.is_none() => return Ok(Fate::Waits(None)),
+                (KeepWorkspace::Idle(idle), Some((record, conversation))) => {
+                    match self.activity(store, record, conversation).await {
+                        Activity::Open => return Ok(Fate::Waits(None)),
+                        Activity::Quiet(quiet) if quiet < idle => {
+                            return Ok(Fate::Waits(Some(quiet)));
+                        }
+                        Activity::Quiet(_) => everything = self.idle_removes == IdleRemoves::All,
+                    }
+                }
+                _ => {}
+            }
+        }
+        if everything {
+            self.workspaces.erase(&[run.to_owned()]).await?;
+            return Ok(Fate::Removed);
+        }
+        Ok(if workspace.remove_if_pushed().await? {
+            Fate::Removed
+        } else {
+            Fate::Unpushed
+        })
+    }
+
+    /// Remove waiting workspaces while the disk is short ([`with_min_free`](Self::with_min_free)).
+    async fn make_room(
+        &self,
+        mut waiting: Vec<(Duration, String)>,
+        stop: &CancellationToken,
+        report: &mut Sweep,
+    ) {
+        if self.min_free_percent == 0 {
+            return;
+        }
+        waiting.sort_by(|a, b| b.cmp(a));
+        for (_, run) in waiting {
+            if stop.is_cancelled() || !self.is_short_of_disk().await {
+                return;
+            }
+            let removed = match self.workspaces.run(&run) {
+                Ok(workspace) => workspace.remove_if_pushed().await,
+                Err(e) => Err(e),
+            };
+            match removed {
+                Ok(true) => {
+                    tracing::info!(%run, "removed a waiting workspace early: the disk is nearly full");
+                    self.forget_released(&run);
+                    report.waiting.retain(|waits| *waits != run);
+                    report.removed.push(run);
+                }
+                // Work no remote has: it is not traded for space.
+                Ok(false) => {}
+                Err(e) => {
+                    tracing::warn!(%run, error = %adam_error::report(&e), "cannot remove a waiting workspace");
+                }
+            }
+        }
+    }
+
+    /// Whether less than `min_free_percent` of the disk is free. One that cannot be read is not
+    /// short: nothing is removed on a guess.
+    async fn is_short_of_disk(&self) -> bool {
+        let (space, root) = (
+            Arc::clone(&self.space),
+            self.workspaces.root().to_path_buf(),
+        );
+        match tokio::task::spawn_blocking(move || space.probe(&root)).await {
+            Ok(Ok(disk)) => {
+                u128::from(disk.free) * 100
+                    < u128::from(disk.total) * u128::from(self.min_free_percent)
+            }
+            Ok(Err(e)) => {
+                tracing::warn!(error = %e, "cannot read the free space of the workspaces' disk");
+                false
+            }
+            Err(_) => false,
+        }
     }
 
     /// Remove the mirrors nothing has used for `MIRROR_IDLE_TTL`, after the workspaces, so that the
@@ -419,8 +609,10 @@ impl Janitor {
             return false;
         };
         let idle = self.scratch_idle.unwrap_or(Duration::ZERO);
-        self.conversation_has_task_within(store, record, conversation, idle)
-            .await
+        match self.activity(store, record, conversation).await {
+            Activity::Open => true,
+            Activity::Quiet(quiet) => quiet < idle,
+        }
     }
 
     /// Remove the kept output of runs that are over and have no workspace here any more (a crash
@@ -457,15 +649,14 @@ impl Janitor {
         }
     }
 
-    /// Whether `conversation` has a task open, or had one touched within `idle`. A store that
-    /// cannot say makes it so.
-    async fn conversation_has_task_within(
+    /// When `conversation` last had a task. A store that cannot say makes it open, so that nothing
+    /// goes.
+    async fn activity(
         &self,
         store: &dyn Store,
         record: &RunRecord,
         conversation: &str,
-        idle: Duration,
-    ) -> bool {
+    ) -> Activity {
         let newest = async {
             if store
                 .open_run_for_conversation(&record.agent, conversation)
@@ -492,14 +683,13 @@ impl Janitor {
         .await;
         match newest {
             // An open task: the conversation goes on.
-            Ok(None) => true,
-            Ok(Some(last_ms)) => {
-                let age = now_ms().saturating_sub(last_ms);
-                u128::try_from(age).is_ok_and(|age| age < idle.as_millis())
-            }
+            Ok(None) => Activity::Open,
+            Ok(Some(last_ms)) => Activity::Quiet(Duration::from_millis(
+                u64::try_from(now_ms().saturating_sub(last_ms)).unwrap_or(0),
+            )),
             Err(e) => {
                 tracing::warn!(run = %record.id, error = %adam_error::report(&e), "cannot ask the store about the conversation of a finished run; what it holds stays");
-                true
+                Activity::Open
             }
         }
     }
@@ -606,6 +796,7 @@ impl Janitor {
                     removed = report.removed.len(),
                     kept = report.kept,
                     kept_unpushed = report.kept_unpushed.len(),
+                    waiting = report.waiting.len(),
                     failed = report.failed.len(),
                     mirrors = report.mirrors,
                     "swept the workspaces of finished runs"
@@ -616,6 +807,41 @@ impl Janitor {
                 () = tokio::time::sleep(every) => {}
             }
         }
+    }
+}
+
+/// The files of a conversation somebody asked to erase (`context-erase/v1`, ADR 0118): everything
+/// this volume holds of its runs, whatever was pushed.
+#[async_trait::async_trait]
+impl adam_runtime::ConversationFiles for Janitor {
+    async fn erase(&self, conversation: &str, runs: &[RunId]) -> Result<(), BoxError> {
+        let ids: Vec<String> = runs.iter().map(ToString::to_string).collect();
+        for run in &ids {
+            if !self.was_released(run) {
+                self.release_after_commands(run).await?;
+            }
+            self.commands.forget_run(run);
+        }
+        self.workspaces.erase(&ids).await?;
+        let notes = NotesStore::new(self.workspaces.root());
+        for run in &ids {
+            self.kept.remove_run(run).await?;
+            notes.remove(run).await?;
+            self.forget_released(run);
+            for of in [Some(conversation), None] {
+                let scope = adam_llm_agent::image_scope(of, run);
+                self.images.remove_scope(&scope).await?;
+            }
+        }
+        // A helper's session keeps its images under its own conversation.
+        for scope in self.images.scopes().await? {
+            if let Some(owner) = self.images.owner_of(&scope).await?
+                && ids.contains(&owner)
+            {
+                self.images.remove_scope(&scope).await?;
+            }
+        }
+        Ok(())
     }
 }
 

@@ -39,6 +39,8 @@ pub struct Worktree {
     admin: Option<PathBuf>,
     /// Which making of `admin` this is (see [`Worktree::git_dir_generation`]).
     admin_gen: Option<String>,
+    /// The commit the slot stood at when this run took it over from an earlier one.
+    kept_at: Option<String>,
 }
 
 impl fmt::Debug for Worktree {
@@ -231,6 +233,7 @@ impl Worktree {
                 .as_deref()
                 .filter(|name| is_admin_name(name))
                 .map(|name| mirror.join("worktrees").join(name)),
+            kept_at: meta.kept_at.clone(),
             admin_gen: meta
                 .admin
                 .as_deref()
@@ -294,6 +297,18 @@ impl Worktree {
         (self.branch != self.local).then_some(self.branch.as_str())
     }
 
+    /// Whether an earlier task of the conversation left this checkout and this run has changed nothing
+    /// in it: it was taken over ([`RunWorkspace::adopt_repositories`](crate::RunWorkspace::adopt_repositories)),
+    /// it was not prepared since, it stands at the same commit and holds no change. A checkout that
+    /// cannot be read is not said to be untouched.
+    pub async fn is_untouched(&self) -> bool {
+        let Some(kept_at) = &self.kept_at else {
+            return false;
+        };
+        self.head_commit().await.is_ok_and(|head| head == *kept_at)
+            && self.status().await.is_ok_and(|changed| changed.is_empty())
+    }
+
     /// Whether this is a reference: a detached checkout with no branch of its own, which is read and
     /// never written ([`RunWorkspace::add_reference`](crate::RunWorkspace::add_reference)).
     /// [`commit_all`](Self::commit_all), [`push`](Self::push), [`publish`](Self::publish),
@@ -340,7 +355,7 @@ impl Worktree {
     /// `git` in the worktree, pinned to the git directory the coder recorded for it ([`GitPin`]), or
     /// refusing to run when there is none: never to wherever the slot's `.git` file points, which a
     /// command of the run can rewrite.
-    fn git(&self) -> GitCmd {
+    pub(crate) fn git(&self) -> GitCmd {
         let git = self.ws.git().cwd(&self.path);
         match self.git_pin() {
             Some(pin) => git.pinned(pin),

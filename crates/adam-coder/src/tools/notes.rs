@@ -487,6 +487,10 @@ pub struct RunNotes {
     /// (`RunWorkspace::adopt_scratch`). Done once, in the run's first step, before the model acts.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub scratch_adopted: bool,
+    /// Whether this run has taken over the repository checkouts the earlier tasks of its
+    /// conversation left (`RunWorkspace::adopt_repositories`). Done once, in the run's first step.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub repositories_adopted: bool,
     /// The access tier the newest message named (`access-tier/v1`), as the agent recorded it before
     /// the step: the tools check it again here, which is what keeps a subagent to the tier of the
     /// root run. `None`: no message named one, and the run works under [`crate::tier::DEFAULT`].
@@ -1445,6 +1449,21 @@ impl NotesStore {
         let meta = tokio::fs::metadata(&tmp).await?;
         tokio::fs::rename(&tmp, &path).await?;
         Ok(Stamp::of(&meta))
+    }
+
+    /// Remove the notes of `run`; none is no error.
+    ///
+    /// # Errors
+    ///
+    /// I/O errors.
+    pub async fn remove(&self, run: &str) -> io::Result<()> {
+        let path = self.path(run)?;
+        self.forget(run);
+        self.locks.with(|locks| locks.remove(run));
+        match tokio::fs::remove_file(&path).await {
+            Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+            _ => Ok(()),
+        }
     }
 
     /// Keep `notes` as the parse of the file `stamp` describes.

@@ -10,7 +10,7 @@ use std::sync::Arc;
 
 use adam_error::Classify;
 use adam_workspace::{
-    FileStatus, GitCredentials, GitIdentity, RepoRef, ScopedToken, SlotKind, StaticToken,
+    FileStatus, GitCredentials, GitIdentity, KeptSlot, RepoRef, ScopedToken, SlotKind, StaticToken,
     WorkspaceError, Workspaces, copy_into,
 };
 use base64::Engine as _;
@@ -5640,4 +5640,173 @@ async fn a_metadata_file_moved_away_and_back_is_seen_every_time() {
         std::fs::rename(&moved, &meta).unwrap();
         assert_eq!(run.slots().await.unwrap().len(), 1, "round {round}: an add");
     }
+}
+
+/// The next task of a conversation finds every checkout the last one left, before it names any
+/// repository (ADR 0073 decision 3); another conversation's stay.
+#[tokio::test]
+async fn a_task_takes_over_all_the_repositories_of_its_conversation() {
+    let env = Env::new();
+    let (_, other_repo) = remote_with(env._tmp.path(), "acme", "other", &[("o.txt", "o\n")]);
+    let first = env.ws.run("run-first-0001").unwrap();
+    let first = first.with_conversation(Some("c1"));
+    let api = first.add_repository(&env.repo).await.unwrap();
+    first.add_repository(&other_repo).await.unwrap();
+    let stranger = env.ws.run("run-other-0002").unwrap();
+    let stranger = stranger.with_conversation(Some("c2"));
+    stranger.add_repository(&env.repo).await.unwrap();
+
+    let second = env.ws.run("run-second-002").unwrap();
+    let mut taken = second.adopt_repositories("c1").await.unwrap();
+    taken.sort();
+    let mut want = vec![api.dir().to_owned(), "other".to_owned()];
+    want.sort();
+    assert_eq!(taken, want);
+    assert_eq!(second.slots().await.unwrap().len(), 2);
+    assert!(first.slots().await.unwrap().is_empty());
+    assert_eq!(stranger.slots().await.unwrap().len(), 1);
+    assert!(second.adopt_repositories("c1").await.unwrap().is_empty());
+}
+
+/// A clean checkout that was kept starts where a new one would: from the base, or from the branch
+/// asked for as the remote has it now. What git ignores stays.
+#[tokio::test]
+async fn a_kept_checkout_is_brought_up_to_date_when_nothing_can_be_lost() {
+    let env = Env::new();
+    let first = env.ws.run("run-first-0001").unwrap();
+    let first = first.with_conversation(Some("c1"));
+    let slot = first.add_repository(&env.repo).await.unwrap();
+    let wt = slot.worktree().unwrap();
+    std::fs::write(wt.path().join(".gitignore"), "target/\n").unwrap();
+    wt.commit_all("ignore", &me()).await.unwrap().unwrap();
+    wt.push().await.unwrap();
+    let line = wt.branch().to_owned();
+    std::fs::create_dir_all(wt.path().join("target")).unwrap();
+    std::fs::write(wt.path().join("target/built"), "x").unwrap();
+
+    // Someone adds a commit to the pushed branch meanwhile.
+    let clone = env._tmp.path().join("person");
+    git(
+        env._tmp.path(),
+        &[
+            "clone",
+            "-q",
+            env.remote.to_str().unwrap(),
+            clone.to_str().unwrap(),
+        ],
+    );
+    git(&clone, &["checkout", "-q", &line]);
+    std::fs::write(clone.join("review.txt"), "a person's\n").unwrap();
+    git(&clone, &["add", "."]);
+    git(
+        &clone,
+        &[
+            "-c",
+            "user.name=p",
+            "-c",
+            "user.email=p@x",
+            "commit",
+            "-qm",
+            "review",
+        ],
+    );
+    git(&clone, &["push", "-q", "origin", &line]);
+
+    let second = env.ws.run("run-second-002").unwrap();
+    let second = second.with_conversation(Some("c1"));
+    second.adopt_repositories("c1").await.unwrap();
+    assert_eq!(
+        second.refresh_kept(&env.repo, Some(&line)).await.unwrap(),
+        KeptSlot::Refreshed
+    );
+    let again = second
+        .add_repository_continuing(&env.repo, &line)
+        .await
+        .unwrap();
+    assert_eq!(again.worktree().unwrap().continues(), Some(line.as_str()));
+    assert!(
+        again.path().join("review.txt").is_file(),
+        "the person's commit is there"
+    );
+    assert!(
+        again.path().join("target/built").is_file(),
+        "the build output stayed"
+    );
+    assert_eq!(
+        second.refresh_kept(&env.repo, None).await.unwrap(),
+        KeptSlot::None,
+        "only the first look moves it"
+    );
+
+    // A third task that starts a separate job gets the base on a branch of its own.
+    let third = env.ws.run("run-third-0003").unwrap();
+    let third = third.with_conversation(Some("c1"));
+    third.adopt_repositories("c1").await.unwrap();
+    assert!(
+        third
+            .refresh_kept(&env.repo, Some("agent/gone"))
+            .await
+            .is_err(),
+        "a branch the remote does not have"
+    );
+    assert_eq!(
+        third.refresh_kept(&env.repo, None).await.unwrap(),
+        KeptSlot::Refreshed
+    );
+    let fresh = third.add_repository(&env.repo).await.unwrap();
+    let wt = fresh.worktree().unwrap();
+    assert_eq!(wt.continues(), None);
+    assert_ne!(wt.branch(), line);
+    assert!(!fresh.path().join("review.txt").exists());
+    assert!(fresh.path().join("target/built").is_file());
+}
+
+/// Work no remote has is never moved from under the conversation.
+#[tokio::test]
+async fn a_kept_checkout_with_work_is_left_as_it_is() {
+    let env = Env::new();
+    let first = env.ws.run("run-first-0001").unwrap();
+    let first = first.with_conversation(Some("c1"));
+    let slot = first.add_repository(&env.repo).await.unwrap();
+    std::fs::write(slot.path().join("wip.txt"), "mine\n").unwrap();
+    let second = env.ws.run("run-second-002").unwrap();
+    let second = second.with_conversation(Some("c1"));
+    second.adopt_repositories("c1").await.unwrap();
+    assert_eq!(
+        second.refresh_kept(&env.repo, None).await.unwrap(),
+        KeptSlot::HoldsWork
+    );
+    let kept = second.add_repository(&env.repo).await.unwrap();
+    assert_eq!(
+        std::fs::read_to_string(kept.path().join("wip.txt")).unwrap(),
+        "mine\n"
+    );
+}
+
+/// An erase takes everything of the runs it names, unpushed work and local branches included, and
+/// nothing of the others.
+#[tokio::test]
+async fn an_erase_leaves_nothing_of_the_runs_it_names() {
+    let env = Env::new();
+    let mut branches = Vec::new();
+    for run in ["run-gone-00001", "run-stay-00002"] {
+        let ws = env.ws.run(run).unwrap();
+        let slot = ws.add_repository(&env.repo).await.unwrap();
+        let wt = slot.worktree().unwrap();
+        std::fs::write(wt.path().join("wip.txt"), "mine\n").unwrap();
+        wt.commit_all("never pushed", &me()).await.unwrap().unwrap();
+        branches.push((wt.mirror().to_path_buf(), wt.local_branch().to_owned()));
+        ws.add_scratch("site", &me()).await.unwrap();
+    }
+    let gone = ["run-gone-00001".to_owned()];
+    env.ws.erase(&gone).await.unwrap();
+    env.ws.erase(&gone).await.expect("a repeat finds nothing");
+    assert!(!env.root.join("workspaces/run-gone-00001").exists());
+    assert!(env.root.join("workspaces/run-stay-00002/site").is_dir());
+    let (mirror, _) = &branches[0];
+    let left = git(
+        mirror,
+        &["for-each-ref", "--format=%(refname:short)", "refs/heads"],
+    );
+    assert_eq!(left, branches[1].1);
 }

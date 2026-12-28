@@ -37,6 +37,9 @@
 //! | `SCRATCH_CHECK_CYCLES` | the same for a scratch project, counted apart | `5` |
 //! | `WORKSPACE_SWEEP_SECS` | how often the janitor removes the workspaces of finished runs; `0` turns it off | `300` |
 //! | `SCRATCH_IDLE_DAYS` | the idle time of a conversation: how many days after the last task of it the janitor removes its **images**. A scratch project is never removed: it has no remote, so it holds unpushed work, and the workspace that holds it is kept (ADR 0065 decision 7) | `7` |
+//! | `WORKSPACE_IDLE_DAYS` | how many days after the last task of a conversation its files stay for the next one: the checkouts, what git ignores in them, the scratch projects. `0`: a checkout goes with its run once its work is pushed, a scratch project stays; `never`: they stay as long as the conversation, and only erasing it (`context-erase/v1`) removes them | `0` |
+//! | `WORKSPACE_IDLE_REMOVES` | what goes after `WORKSPACE_IDLE_DAYS`: `pushed`, only a workspace whose work is all on a remote; `all`, every workspace, **with work that was never pushed** | `pushed` |
+//! | `WORKSPACE_MIN_FREE_PERCENT` | while less than this much of the disk is free, the files `WORKSPACE_IDLE_DAYS` keeps go early, the longest quiet conversation first, and never work that was not pushed; 0 to 90, `0` is off. Not with `never` | `10` |
 //! | `MIRROR_IDLE_TTL` | days a mirror (a person's, or an old shared one) may go unused before the janitor removes it; `0` turns the sweep off. A mirror with a run's worktree on it, a lock held, or a local `agent/*` commit no `origin` ref has is never removed (ADR 0041 known limits, issue 122); the next run makes it again from the remote | `0` |
 //! | `CHECK_TIMEOUT_SECS` | time limit of one `run_checks` command | `900` |
 //! | `BACKGROUND_COMMANDS_MAX` | commands of one run that keep running (`start_command`) at once, 1 to 16; `0` is refused (exit 78) | `4` |
@@ -150,6 +153,8 @@ use adam_service::{
 use adam_workspace::WorkspaceError;
 use secrecy::{ExposeSecret as _, SecretString};
 use url::Url;
+
+use crate::janitor::{IdleRemoves, KeepWorkspace};
 
 /// The variable that is the deployment's ceiling on the self-improvement memory.
 pub const SI_MEMORY_ENV: &str = "SI_MEMORY";
@@ -269,6 +274,24 @@ const CODER_KEYS: &[Key] = &[
         Kind::Int,
     )
     .default_value("300"),
+    Key::new(
+        "coder.workspace.idle_days",
+        "WORKSPACE_IDLE_DAYS",
+        Kind::String,
+    )
+    .default_value("0"),
+    Key::new(
+        "coder.workspace.idle_removes",
+        "WORKSPACE_IDLE_REMOVES",
+        Kind::String,
+    )
+    .default_value("pushed"),
+    Key::new(
+        "coder.workspace.min_free_percent",
+        "WORKSPACE_MIN_FREE_PERCENT",
+        Kind::Int,
+    )
+    .default_value("10"),
     Key::new("coder.scratch.idle_days", "SCRATCH_IDLE_DAYS", Kind::Int).default_value("7"),
     Key::new(
         "coder.workspace.mirror_idle_ttl",
@@ -498,6 +521,12 @@ pub struct WorkerConfig {
     /// `WORKSPACE_SWEEP_SECS`: how often the janitor sweeps the workspaces of finished runs;
     /// `None` (the variable is `0`) turns it off.
     pub workspace_sweep: Option<Duration>,
+    /// `WORKSPACE_IDLE_DAYS`: how long the files of a conversation stay for its next task.
+    pub workspace_keep: KeepWorkspace,
+    /// `WORKSPACE_IDLE_REMOVES`: whether work that was never pushed goes then, too.
+    pub workspace_idle_removes: IdleRemoves,
+    /// `WORKSPACE_MIN_FREE_PERCENT`: how much of the disk stays free, before files that only wait go.
+    pub workspace_min_free_percent: u8,
     /// `SCRATCH_IDLE_DAYS`: the idle time of a conversation, how long after its last task the
     /// janitor removes its images; `None` (the variable is `0`) means as soon as it has no open run.
     /// A scratch project itself is never removed (ADR 0065 decision 7).
@@ -1328,6 +1357,12 @@ impl std::fmt::Debug for WorkerConfig {
             .field("max_check_cycles", &self.max_check_cycles)
             .field("scratch_check_cycles", &self.scratch_check_cycles)
             .field("workspace_sweep", &self.workspace_sweep)
+            .field("workspace_keep", &self.workspace_keep)
+            .field("workspace_idle_removes", &self.workspace_idle_removes)
+            .field(
+                "workspace_min_free_percent",
+                &self.workspace_min_free_percent,
+            )
             .field("scratch_idle", &self.scratch_idle)
             .field("mirror_idle", &self.mirror_idle)
             .field("check_timeout", &self.check_timeout)
@@ -1585,6 +1620,28 @@ impl WorkerConfig {
         // The janitor of the workspaces of finished runs: every five minutes, `0` is off.
         let workspace_sweep =
             Some(parse_or(get, "WORKSPACE_SWEEP_SECS", 300u64, problems)).filter(|secs| *secs > 0);
+        let workspace_keep = match get("WORKSPACE_IDLE_DAYS").as_deref().map(str::trim) {
+            Some("never") => KeepWorkspace::Always,
+            _ => match parse_or(get, "WORKSPACE_IDLE_DAYS", 0u64, problems) {
+                0 => KeepWorkspace::NoLonger,
+                days => KeepWorkspace::Idle(Duration::from_secs(days.saturating_mul(86_400))),
+            },
+        };
+        let workspace_idle_removes = match get("WORKSPACE_IDLE_REMOVES").as_deref().map(str::trim) {
+            None | Some("" | "pushed") => IdleRemoves::Pushed,
+            Some("all") => IdleRemoves::All,
+            Some(other) => {
+                problems.push(format!(
+                    "WORKSPACE_IDLE_REMOVES must be `pushed` or `all`, not {other:?}"
+                ));
+                IdleRemoves::Pushed
+            }
+        };
+        let workspace_min_free_percent =
+            parse_or(get, "WORKSPACE_MIN_FREE_PERCENT", 10u8, problems);
+        if workspace_min_free_percent > 90 {
+            problems.push("WORKSPACE_MIN_FREE_PERCENT must be 0 to 90".into());
+        }
         // A scratch project lives for the thread: a week after the conversation's last task, by default.
         let scratch_idle = Some(parse_or(get, "SCRATCH_IDLE_DAYS", 7u64, problems))
             .filter(|days| *days > 0)
@@ -1732,6 +1789,9 @@ impl WorkerConfig {
             max_check_cycles,
             scratch_check_cycles,
             workspace_sweep: workspace_sweep.map(Duration::from_secs),
+            workspace_keep,
+            workspace_idle_removes,
+            workspace_min_free_percent,
             scratch_idle,
             mirror_idle,
             check_timeout,
@@ -2248,6 +2308,47 @@ mod tests {
         vars.insert("ROLE", "control-plane");
         vars.insert("MIRROR_IDLE_TTL", "month");
         assert!(parse(&vars).is_ok());
+    }
+
+    #[test]
+    fn the_files_of_a_conversation_are_kept_for_days_or_for_good_when_the_deployment_says_so() {
+        let with = |name: &'static str, value: &'static str| {
+            let mut vars = full();
+            vars.insert(name, value);
+            parse(&vars).map(|c| c.worker.unwrap())
+        };
+        let days = |n: u64| KeepWorkspace::Idle(Duration::from_secs(n * 86_400));
+        let default = parse(&full()).unwrap().worker.unwrap();
+        assert_eq!(default.workspace_keep, KeepWorkspace::NoLonger);
+        assert_eq!(default.workspace_idle_removes, IdleRemoves::Pushed);
+        assert_eq!(default.workspace_min_free_percent, 10);
+        for (value, keep) in [
+            ("0", KeepWorkspace::NoLonger),
+            ("30", days(30)),
+            ("never", KeepWorkspace::Always),
+        ] {
+            let got = with("WORKSPACE_IDLE_DAYS", value).unwrap().workspace_keep;
+            assert_eq!(got, keep, "{value}");
+        }
+        assert_eq!(
+            with("WORKSPACE_IDLE_REMOVES", "all")
+                .unwrap()
+                .workspace_idle_removes,
+            IdleRemoves::All
+        );
+        for (name, bad) in [
+            ("WORKSPACE_IDLE_DAYS", "month"),
+            ("WORKSPACE_IDLE_DAYS", "-1"),
+            ("WORKSPACE_IDLE_REMOVES", "everything"),
+            ("WORKSPACE_MIN_FREE_PERCENT", "91"),
+        ] {
+            let err = with(name, bad).unwrap_err();
+            assert!(
+                err.problems.iter().any(|p| p.starts_with(name)),
+                "{name}={bad}: {:?}",
+                err.problems
+            );
+        }
     }
 
     #[test]

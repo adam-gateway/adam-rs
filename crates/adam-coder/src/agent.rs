@@ -617,21 +617,19 @@ impl CoderAgent {
                 .map_err(notes_error)?,
             None => None,
         };
-        let (pushed, red, verified, asked_before) = match prior {
-            Some(prior) => (
-                prior.pushed_branches,
-                prior.red_pulls,
-                prior.verified_shas,
-                prior.asked_by_an_agent,
-            ),
-            None if state.continued_from.is_some() => {
-                (pushed_branches(state), Vec::new(), Vec::new(), false)
-            }
-            None => (Vec::new(), Vec::new(), Vec::new(), false),
+        let prior = match prior {
+            Some(prior) => prior,
+            None => RunNotes {
+                pushed_branches: match state.continued_from {
+                    Some(_) => pushed_branches(state),
+                    None => Vec::new(),
+                },
+                ..RunNotes::default()
+            },
         };
         let mut notes = self.env.notes.load(run).await.map_err(notes_error)?;
         let new_asked = !notes.asked_by_an_agent
-            && (asked_before || asked_by_an_agent_now(state, ctx.peek_inbox()));
+            && (prior.asked_by_an_agent || asked_by_an_agent_now(state, ctx.peek_inbox()));
         notes.asked_by_an_agent |= new_asked;
         let new_consents = notes.record_consents(consents_in(state, ctx.peek_inbox(), &notes));
         // What the person said, typed (not what the interface made of their clicks): the
@@ -642,13 +640,19 @@ impl CoderAgent {
         } else {
             person_sayings(state, ctx.peek_inbox())
         };
+        // What the conversation was granted stays granted: a repository an earlier task created, one
+        // the person agreed to, one named in a message a compaction has since cut. Not to a run that
+        // an agent asked for: it hears only what the orchestrator carries.
+        let inherited = !notes.asked_by_an_agent && notes.name_repos(prior.named_repos);
         let heard = notes.hear(&said, host);
-        let new_red = notes.name_red_pulls(red);
-        let new_verified = notes.verify_shas(verified);
+        let new_red = notes.name_red_pulls(prior.red_pulls);
+        let new_verified = notes.verify_shas(prior.verified_shas);
         let adopted = self.adopt_scratch(ctx, run, &mut notes).await;
+        let adopted = self.adopt_repositories(ctx, state, run, &mut notes).await || adopted;
         let new_tier = notes.tier != Some(tier);
         notes.tier = Some(tier);
-        if notes.name_pushed_branches(pushed)
+        if notes.name_pushed_branches(prior.pushed_branches)
+            || inherited
             || heard
             || new_asked
             || new_red
@@ -703,6 +707,55 @@ impl CoderAgent {
             }
             Err(e) => {
                 tracing::warn!(%run, error = %report(&e), "cannot take over the scratch projects of the conversation");
+                false
+            }
+        }
+    }
+
+    /// [`adopt_scratch`](Self::adopt_scratch) for the repositories: the checkouts the earlier tasks
+    /// of this conversation left are this run's from its first step on, with their branches and
+    /// what git ignores, so the model finds its workspace as it left it. Only those of the person
+    /// the run works for; one of somebody else in the same conversation stays theirs. A checkout is
+    /// brought up to date when `prepare_workspace` names it, not here: nothing here asks a remote.
+    async fn adopt_repositories(
+        &self,
+        ctx: &Ctx,
+        state: &Conversation,
+        run: &str,
+        notes: &mut RunNotes,
+    ) -> bool {
+        let Some(conversation) = ctx.conversation_id() else {
+            return false;
+        };
+        if notes.repositories_adopted {
+            return false;
+        }
+        let taken = async {
+            let workspace = self
+                .env
+                .workspaces_of(&state.context)
+                .map_err(|e| adam_error::BoxError::from(report(&e)))?
+                .run(run)?
+                .with_conversation(Some(conversation));
+            let taken = workspace.adopt_repositories(conversation).await;
+            if !matches!(&taken, Ok(names) if names.is_empty())
+                && let Err(e) = self.env.environment.seal(&workspace).await
+            {
+                tracing::warn!(%run, error = %report(&e), "cannot seal the run's environment for the repositories it took over; the next command makes its pod again");
+            }
+            Ok::<_, adam_error::BoxError>(taken?)
+        }
+        .await;
+        match taken {
+            Ok(names) => {
+                if !names.is_empty() {
+                    tracing::info!(%run, repositories = ?names, "took over the repositories of the conversation");
+                }
+                notes.repositories_adopted = true;
+                true
+            }
+            Err(e) => {
+                tracing::warn!(%run, error = %e, "cannot take over the repositories of the conversation");
                 false
             }
         }
@@ -1721,7 +1774,19 @@ impl Agent for CoderAgent {
                             Ok(workspace) => {
                                 let mut slots = workspace.slots().await.unwrap_or_default();
                                 slots.retain(adam_workspace::Slot::writable);
-                                slots
+                                // A checkout an earlier task left and this one never touched is not
+                                // this run's work.
+                                let mut own = Vec::with_capacity(slots.len());
+                                for slot in slots {
+                                    let untouched = match slot.worktree() {
+                                        Some(wt) => wt.is_untouched().await,
+                                        None => false,
+                                    };
+                                    if !untouched {
+                                        own.push(slot);
+                                    }
+                                }
+                                own
                             }
                             Err(_) => Vec::new(),
                         };
