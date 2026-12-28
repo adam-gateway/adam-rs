@@ -16,7 +16,7 @@ name: release
 #
 # These are jobs of this workflow, not a workflow of their own on `release: published`: both events follow the
 # same App-made release, a second workflow would start beside the gate and not behind it, and the cosign identity
-# below would then name another file. They need `gate`, so a tag that the gate refuses ships no binary either.
+# below would then name another file. What they publish needs `gate`, so a tag that the gate refuses ships no binary either.
 # `adam-agent-preflight` additionally requires the GitHub release to exist, published, authored by the release
 # App's bot, so a tag pushed by hand never reaches the tap.
 #
@@ -26,10 +26,10 @@ name: release
 # The image is built again here, from the tag's commit, with the build arguments coder.yml uses. It is
 # not a retag of coder.yml's `sha-<7>`: that image is loaded into the runner's Docker and pushed with
 # `docker push`, which carries no provenance or SBOM, and those exist only when buildx builds and pushes
-# the image itself. So the release (1) waits for coder.yml's `image-push` job to pass on this very commit (it runs
-# only after the build, smoke tests and every compose scenario passed), (2) builds with the cache main wrote and pushes the result by
-# digest only, with no tag, (3) runs the container smoke tests on that digest, (4) signs it, and only
-# then (5) names it X.Y.Z and X.Y. A tag therefore only ever points at a signed, smoke-tested digest.
+# the image itself. So the release (1) builds with the cache main wrote and pushes the result by digest only,
+# with no tag, (2) runs the container smoke tests on that digest, (3) waits, beside both, for coder.yml's `image-push`
+# job to pass on this very commit (it runs only after the build, smoke tests and every compose scenario passed),
+# (4) signs the digest, and only then (5) names it X.Y.Z and X.Y. A tag therefore only ever points at a signed, smoke-tested digest.
 # The release digest is not the digest of `sha-<7>`.
 #
 # `id-token: write` (what Fulcio certifies, and a credential that can be exchanged for cloud roles) is
@@ -67,17 +67,13 @@ env:
   HELM_VERSION: v4.3.2
 
 jobs:
-  # The tag is a release of main whose every marked version is the tag's, and coder.yml's image job passed
-  # on its commit. Nothing is built before that holds.
-  gate:
-    name: the tag, its versions and coder.yml on its commit
+  # The tag is a release of main whose every marked version is the tag's. Nothing is built before that holds.
+  tag:
+    name: the tag and its versions
     runs-on: ubuntu-latest
-    # coder.yml's image job can take 90 minutes; it starts when the release pull request merges, at the
-    # same moment as release-please, so this job usually waits for it.
-    timeout-minutes: 150
+    timeout-minutes: 15
     permissions:
       contents: read
-      actions: read
     outputs:
       version: ${{ steps.tag.outputs.version }}
       minor: ${{ steps.tag.outputs.minor }}
@@ -106,6 +102,23 @@ jobs:
           fi
           echo "version=$version" >> "$GITHUB_OUTPUT"
           echo "minor=${version%.*}" >> "$GITHUB_OUTPUT"
+
+  # coder.yml's image job passed on the tag's commit. The builds run beside this wait (37 to 46 minutes, 2026-12-28), and
+  # every job that signs, names or publishes something needs it (`cargo xtask check gate-job`), so a commit that
+  # fails its checks leaves at most an unnamed, unsigned digest.
+  gate:
+    name: coder.yml on the tag's commit
+    needs: tag
+    runs-on: ubuntu-latest
+    # coder.yml's image job can take 90 minutes; it starts when the release pull request merges, at the
+    # same moment as release-please, so this job usually waits for it.
+    timeout-minutes: 150
+    permissions:
+      actions: read
+    outputs:
+      version: ${{ needs.tag.outputs.version }}
+      minor: ${{ needs.tag.outputs.minor }}
+    steps:
       - name: Wait for coder.yml's image job to pass on this commit
         env:
           GH_TOKEN: ${{ github.token }}
@@ -169,7 +182,7 @@ jobs:
   # Build with provenance and an SBOM, push by digest only, and run the container smoke tests on that digest.
   build:
     name: build and smoke-test the release image
-    needs: gate
+    needs: tag
     runs-on: ubuntu-latest
     timeout-minutes: 120
     permissions:
@@ -213,7 +226,7 @@ jobs:
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.version=${{ needs.gate.outputs.version }}
+            org.opencontainers.image.version=${{ needs.tag.outputs.version }}
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           provenance: mode=max
           sbom: true
@@ -261,7 +274,7 @@ jobs:
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.version=${{ needs.gate.outputs.version }}-slim
+            org.opencontainers.image.version=${{ needs.tag.outputs.version }}-slim
           outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
           provenance: mode=max
           sbom: true
@@ -454,10 +467,10 @@ jobs:
 
   # The slim image of adam-agent (ADR 0102), beside the coder's: built from the tag's commit with provenance and an
   # SBOM, pushed by digest only, smoke-tested on that digest, signed, and only then named X.Y.Z and X.Y. It needs
-  # `gate` and nothing from the coder's jobs, so a failure here never unpublishes the coder (re-run the failed jobs).
+  # `tag`, and nothing from the coder's jobs, so a failure here never unpublishes the coder (re-run the failed jobs).
   agent-image-build:
     name: build and smoke-test the release agent image
-    needs: gate
+    needs: tag
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
@@ -494,7 +507,7 @@ jobs:
           labels: |
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
-            org.opencontainers.image.version=${{ needs.gate.outputs.version }}
+            org.opencontainers.image.version=${{ needs.tag.outputs.version }}
           outputs: type=image,name=${{ env.AGENT_IMAGE }},push-by-digest=true,name-canonical=true,push=true
           provenance: mode=max
           sbom: true
@@ -581,7 +594,7 @@ jobs:
           echo "$AGENT_IMAGE:$VERSION@$DIGEST (also :$MINOR)" >> "$GITHUB_STEP_SUMMARY"
 
   # ---------------------------------------------------------------------------------------------------------
-  # adam-agent through Homebrew (ANR-1203). Nothing below touches the image or the chart: it needs `gate` and
+  # adam-agent through Homebrew (ANR-1203). Nothing below touches the image or the chart: it needs `tag`, then `gate`, and
   # nothing from `build` or `publish`, so a failed Homebrew job never unpublishes an image, and a failed image
   # build never keeps a binary from a release (re-run the failed jobs).
   # ---------------------------------------------------------------------------------------------------------
@@ -592,7 +605,7 @@ jobs:
   # compare against, nothing is accepted.
   adam-agent-preflight:
     name: adam-agent, the release is the App's and published
-    needs: gate
+    needs: tag
     runs-on: ubuntu-latest
     timeout-minutes: 40
     permissions:
@@ -668,7 +681,7 @@ jobs:
   # just built. The arm64 Linux target is a native build on `ubuntu-24.04-arm`.
   adam-agent-build:
     name: adam-agent ${{ matrix.os }} ${{ matrix.arch }}
-    needs: [gate, adam-agent-preflight]
+    needs: [tag, adam-agent-preflight]
     if: needs.adam-agent-preflight.outputs.assets == 'none'
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
@@ -683,7 +696,7 @@ jobs:
           - { os: darwin, arch: arm64, runner: macos-26, target: aarch64-apple-darwin }
           - { os: darwin, arch: amd64, runner: macos-26-intel, target: x86_64-apple-darwin }
     env:
-      VERSION: ${{ needs.gate.outputs.version }}
+      VERSION: ${{ needs.tag.outputs.version }}
       TARGET: ${{ matrix.target }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -731,7 +744,7 @@ jobs:
           code=0
           env -i PATH="$PATH" "$bin" > /dev/null 2>&1 || code=$?
           test "$code" -eq 78
-      - name: Archive adam-agent_${{ needs.gate.outputs.version }}_${{ matrix.os }}_${{ matrix.arch }}.tar.gz
+      - name: Archive adam-agent_${{ needs.tag.outputs.version }}_${{ matrix.os }}_${{ matrix.arch }}.tar.gz
         env:
           # macOS tar would add AppleDouble `._` entries for extended attributes.
           COPYFILE_DISABLE: "1"
