@@ -16,6 +16,7 @@ It sits on [`adam-service`](../../crates/adam-service/README.md). Two [profiles]
 
 - [Profiles](docs/profiles.md) and [access tiers](docs/access-tiers.md)
 - [Tools that wait for a yes](docs/approval-tools.md) (`APPROVAL_TOOLS`)
+- [GitHub](docs/github.md) for the messages of one person
 - [MCP servers from the folder](docs/mcp-servers.md) and [their startup](docs/mcp-startup.md)
 - [Rules for MCP servers](docs/mcp-rules.md)
 - [Files from a server](docs/mcp-files.md) and [large uploads](docs/uploads.md)

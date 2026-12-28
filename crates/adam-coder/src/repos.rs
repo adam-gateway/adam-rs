@@ -9,7 +9,7 @@ use adam_workspace::{
 use secrecy::ExposeSecret as _;
 
 use crate::WorkerConfig;
-use crate::config::{AppInstallations, GitHubAuth};
+use crate::config::{AppInstallations, GitHubAppConfig, GitHubAuth};
 use crate::redact::{RedactingCredentials, Redactor};
 
 /// What a repository is refused with when the coder has no GitHub account: the model reads it, and the person may.
@@ -49,32 +49,7 @@ pub fn workspaces_for(
             ))
         }
         GitHubAuth::App(app) => {
-            let minting = match &app.installations {
-                // One installation serves every repository: no lookup (ADR 0009).
-                AppInstallations::Pinned(installation) => GitHubApp::new(
-                    config.github_api_url.as_str(),
-                    app.app_id.clone(),
-                    *installation,
-                    app.key.clone(),
-                )?,
-                // The installation of each owner, found with the App's JWT, for these accounts and
-                // no others (ADR 0017, D1 and D2).
-                AppInstallations::Owners(owners) => {
-                    if *owners == AppOwners::Any {
-                        tracing::warn!(
-                            "GITHUB_APP_OWNERS=*: the coder acts for every account the GitHub App \
-                             is installed on, and a public App can be installed by anyone; list \
-                             the accounts instead"
-                        );
-                    }
-                    GitHubApp::discovering(
-                        config.github_api_url.as_str(),
-                        app.app_id.clone(),
-                        app.key.clone(),
-                        owners.clone(),
-                    )?
-                }
-            };
+            let minting = app_tokens(app, config.github_api_url.as_str())?;
             Arc::new(HostScoped::new(
                 config.allowed_repo_hosts.iter().map(String::as_str),
                 minting,
@@ -103,6 +78,32 @@ pub fn workspaces_for(
         );
     }
     Ok((workspaces, creds))
+}
+
+/// The installation tokens of `app`, minted against `api_url` as they are needed.
+///
+/// # Errors
+///
+/// [`WorkspaceError::Invalid`] when the HTTP client cannot be built.
+pub fn app_tokens(app: &GitHubAppConfig, api_url: &str) -> Result<GitHubApp, WorkspaceError> {
+    match &app.installations {
+        // One installation serves every repository: no lookup (ADR 0009).
+        AppInstallations::Pinned(installation) => {
+            GitHubApp::new(api_url, app.app_id.clone(), *installation, app.key.clone())
+        }
+        // The installation of each owner, found with the App's JWT, for these accounts and
+        // no others (ADR 0017, D1 and D2).
+        AppInstallations::Owners(owners) => {
+            if *owners == AppOwners::Any {
+                tracing::warn!(
+                    "GITHUB_APP_OWNERS=*: this agent acts for every account the GitHub App \
+                     is installed on, and a public App can be installed by anyone; list \
+                     the accounts instead"
+                );
+            }
+            GitHubApp::discovering(api_url, app.app_id.clone(), app.key.clone(), owners.clone())
+        }
+    }
 }
 
 /// The bot a GitHub App commits as, read from GitHub (`GET /app` and the bot's user), or `None` with

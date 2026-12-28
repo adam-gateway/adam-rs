@@ -66,6 +66,22 @@ pub const SERVER_NAME: &str = "github";
 /// listing the tools makes no request to GitHub with it.
 pub const LISTING_ONLY_BEARER: &str = "ghs_adam_listing_only";
 
+/// The tools of the server that change nothing, as the coder's folder lists them. Only these may read a stranger's public
+/// repository with the App's own token.
+pub const READ_TOOLS: [&str; 11] = [
+    "search_repositories",
+    "get_file_contents",
+    "list_branches",
+    "list_commits",
+    "get_commit",
+    "search_code",
+    "list_issues",
+    "issue_read",
+    "search_issues",
+    "list_pull_requests",
+    "pull_request_read",
+];
+
 /// The repository name a token is asked for when a call is about an account and not a repository:
 /// every [`GitCredentials`](adam_workspace::GitCredentials) of the coder looks at the host and, at
 /// most, the owner.
@@ -312,7 +328,7 @@ impl CallBearer for GitHubReadBearer {
         let repository = if self.needs_owner {
             if tool == "get_me" {
                 return Err(ToolError::Permanent(format!(
-                    "get_me is not available: the coder acts as a GitHub App, which is not a user{}. \
+                    "get_me is not available: this agent acts as a GitHub App, which is not a user{}. \
                      `list_repositories` says for which accounts and repositories; read them with the \
                      other tools, naming the owner and repository",
                     self.for_accounts().await
@@ -348,8 +364,9 @@ impl CallBearer for GitHubReadBearer {
             Err(e) => e,
         };
         // A public repository of somebody else: the App acts for no such account, and needs not to. Its token for its own account
-        // reads what everybody may read and nothing more of theirs, and the server's tools only read.
+        // reads what everybody may read and nothing more of theirs. A tool that changes something gets no such token.
         if self.needs_owner
+            && READ_TOOLS.contains(&tool)
             && let Target::Repository { owner, .. } | Target::Account(owner) = &target
             && matches!(
                 refused,
@@ -383,7 +400,7 @@ fn ask_for_one_account(target: &Target, accounts: &str) -> ToolError {
         Target::None => "names no account",
     };
     ToolError::Permanent(format!(
-        "this call {what}. The coder acts as a GitHub App and uses the \
+        "this call {what}. This agent acts as a GitHub App and uses the \
          installation of one account per call{accounts}: give `owner` (and `repo`), or put exactly one \
          `org:`, `user:` or `repo:` qualifier in the `query`, and search one account at a time"
     ))
@@ -748,6 +765,38 @@ mod tests {
             matches!(&err, ToolError::Permanent(why) if why.contains("not installed")),
             "{err:?}"
         );
+    }
+
+    /// A stranger's public repository is read with the App's own token, and never changed with it: a tool outside
+    /// [`READ_TOOLS`] keeps the refusal.
+    #[tokio::test]
+    async fn the_apps_own_token_reads_a_strangers_repository_and_changes_nothing_there() {
+        let creds = Arc::new(Recording {
+            accounts: vec!["acme".to_owned()],
+            ..Recording::default()
+        });
+        let bearer = bearer(&creds, true);
+        let refuse = || {
+            creds.fail.set(Some(WorkspaceError::Auth(
+                "the App acts for no such account".to_owned(),
+            )));
+        };
+        let there = json!({"owner": "stranger", "repo": "public"});
+        refuse();
+        assert_eq!(
+            token(&bearer, "issue_read", there.clone()).await,
+            "ghs_token_for_https://github.com/acme/-"
+        );
+        refuse();
+        let refused = bearer.for_call("add_issue_comment", &args(there)).await;
+        assert!(matches!(refused, Err(ToolError::Permanent(_))));
+    }
+
+    /// The coder's folder lists exactly these.
+    #[test]
+    fn the_read_tools_are_the_shipped_folders() {
+        let shipped: Value = serde_json::from_str(include_str!("../agent/mcp.json")).unwrap();
+        assert_eq!(shipped["mcpServers"]["github"]["tools"], json!(READ_TOOLS));
     }
 
     /// `get_me` is the authenticated user, which an App is not (the server asks `GET /user`, which an

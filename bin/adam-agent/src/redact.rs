@@ -67,6 +67,7 @@ pub fn secret_values_named(
     let mut secrets: Vec<String> = Vec::new();
     if let Some(worker) = &config.worker {
         secrets.push(worker.model.api_key.expose_secret().to_owned());
+        secrets.extend(worker.github.iter().flat_map(|github| github.secrets()));
     }
     secrets.extend(
         config

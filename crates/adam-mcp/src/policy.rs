@@ -88,6 +88,23 @@ pub trait CallBearer: Send + Sync + 'static {
         arguments: &Map<String, Value>,
     ) -> Result<SecretString, ToolError>;
 
+    /// [`for_call`](Self::for_call), told the conversation the call is made in
+    /// ([`ToolCtx::conversation_id`](adam_llm_agent::ToolCtx::conversation_id); `None`: the run has none). This is what a call asks.
+    /// The default ignores the conversation: a bearer that serves some callers and not others reads it.
+    ///
+    /// # Errors
+    ///
+    /// See the trait's documentation.
+    async fn for_call_in(
+        &self,
+        conversation: Option<&str>,
+        tool: &str,
+        arguments: &Map<String, Value>,
+    ) -> Result<SecretString, ToolError> {
+        let _ = conversation;
+        self.for_call(tool, arguments).await
+    }
+
     /// The signer of every request to this server, beside the token: a `Request-Signature` over the audience, the method, the path, the
     /// query and the body ([`RequestSigner`](crate::RequestSigner)). `None` (the default): requests are not signed.
     fn signer(&self) -> Option<Arc<dyn crate::RequestSigner>> {

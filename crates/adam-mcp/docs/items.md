@@ -4,7 +4,7 @@
 - `instructions()`: what the servers said about themselves, scrubbed, at most 2 KiB a server and 8 KiB in all. `instructions_by_server()` keeps them apart.
 - `prompt_commands()`: each prompt as a `PromptCommand` (`name()`, `description()`, `argument_hint()`, `server()`, `expand(&[String])`, `expand_text(&str)`). Errors: `PromptError`.
 - `Env`: values for `${VAR}`, tried before the source, held as secrets. `Env::source(..)` replaces the process environment as the source. `adam_core::NoSecrets` refuses every name (ADR 0047).
-- `CallBearer`: the deployment's trait, `for_listing()` and `for_call(tool, &arguments)`, each a `SecretString` or `ToolError`.
+- `CallBearer`: the deployment's trait, `for_listing()` and `for_call(tool, &arguments)`, each a `SecretString` or `ToolError`. `for_call_in` is told the conversation too, for a bearer that serves some callers; by default it is `for_call`.
 - `ExtraRoots` (`from_pem`, `read(path)`): the `MCP_CA_FILE` bundle. A file that is unreadable, not PEM, empty of certificates or over 1 MiB is a startup error.
 - `Error` is closed. Each variant names the server and never a variable's value: `Var`, `StdioNotAllowed`, `SseUnsupported`, `Url`, `UrlSecret`, `Header`, `Name`, `Spawn`, `Connect`, `ListTools`, `UnknownTool`, `BearerBinding`. `Connect`, `Spawn` and `ListTools` are `Transient`; the rest are `Invalid`.
 

@@ -51,6 +51,10 @@ async fn main() -> ExitCode {
     // `ADAM_AGENT_DIR`). Nor may the environment refuse it: a CI runner sets `GITHUB_API_URL` (a
     // `coder` setting) for every step, and the release's own check of the binary runs there.
     // `config` and `export` answer their own `--help`.
+    // `probe` asks a port of this pod and reads no configuration either: a sidecar's startup probe, in an image with no shell.
+    if let Some(code) = adam_agent::probe::answer(&args).await {
+        return code;
+    }
     let subcommand = adam_service::config_cmd::parse(&args).is_some()
         || adam_agent::export::subcommand(args.iter().cloned()).is_some();
     if !subcommand
@@ -241,6 +245,7 @@ const USAGE: &str = concat!(
     "Commands:\n",
     "  config         Print or check the configuration in force (`adam-agent config --help`).\n",
     "  export         Write the folder's runs as training records (`adam-agent export --help`).\n",
+    "  probe HOST:PORT  Exit 0 when something listens there, 1 when nothing does.\n",
     "\n",
     "Options:\n",
     "      --config <path>  The configuration file (YAML or JSON).\n",

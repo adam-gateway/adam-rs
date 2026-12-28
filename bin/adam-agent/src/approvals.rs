@@ -100,6 +100,17 @@ impl ApprovalTools {
         Self(entries)
     }
 
+    /// These, and the tools of the exact names `more`.
+    #[must_use]
+    pub fn and(mut self, more: impl IntoIterator<Item = String>) -> Self {
+        for entry in more.into_iter().map(Entry::Tool) {
+            if !self.0.contains(&entry) {
+                self.0.push(entry);
+            }
+        }
+        self
+    }
+
     /// Whether no tool asks.
     #[must_use]
     pub fn is_empty(&self) -> bool {

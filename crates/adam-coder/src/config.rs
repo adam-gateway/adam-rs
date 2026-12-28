@@ -1208,6 +1208,87 @@ impl GitHubAuth {
     }
 }
 
+impl GitHubAppConfig {
+    /// Read the `GITHUB_APP_*` variables alone, for a profile that takes an App and no token. `None` with no problem added: none of
+    /// them is set. Every mistake is added to `problems` and names its variable, never a value.
+    pub fn parse(
+        get: &impl Fn(&str) -> Option<String>,
+        problems: &mut Vec<String>,
+    ) -> Option<Self> {
+        let [app_id, installation, owners, path, inline] = [
+            "GITHUB_APP_ID",
+            "GITHUB_APP_INSTALLATION_ID",
+            "GITHUB_APP_OWNERS",
+            "GITHUB_APP_PRIVATE_KEY_PATH",
+            "GITHUB_APP_PRIVATE_KEY",
+        ]
+        .map(get);
+        if [&app_id, &installation, &owners, &path, &inline]
+            .iter()
+            .all(|v| v.is_none())
+        {
+            return None;
+        }
+        match GitHubAuth::parse_app(app_id, installation, owners, path, inline, problems)? {
+            GitHubAuth::App(app) => Some(app),
+            GitHubAuth::Token(_) | GitHubAuth::None => None,
+        }
+    }
+}
+
+/// `GITHUB_API_URL`: the root of GitHub's REST API. `None` only after a problem was added.
+pub fn parse_github_api_url(
+    get: &impl Fn(&str) -> Option<String>,
+    problems: &mut Vec<String>,
+) -> Option<Url> {
+    match get("GITHUB_API_URL") {
+        None => Url::parse(DEFAULT_GITHUB_API_URL).ok(),
+        Some(raw) => match Url::parse(raw.trim()) {
+            Ok(u) if matches!(u.scheme(), "http" | "https") && u.host().is_some() => Some(u),
+            Ok(_) => {
+                problems.push("GITHUB_API_URL must be an http(s) URL".into());
+                None
+            }
+            Err(e) => {
+                problems.push(format!("GITHUB_API_URL is not a URL: {e}"));
+                None
+            }
+        },
+    }
+}
+
+/// `GITHUB_MCP_URL`: where the GitHub MCP server is, with no credentials in it. `None` only after a problem was added.
+pub fn parse_github_mcp_url(
+    get: &impl Fn(&str) -> Option<String>,
+    problems: &mut Vec<String>,
+) -> Option<Url> {
+    match get("GITHUB_MCP_URL") {
+        None => Url::parse(DEFAULT_GITHUB_MCP_URL).ok(),
+        Some(raw) => match Url::parse(raw.trim()) {
+            Ok(u) if u.username().is_empty() && u.password().is_none() => {
+                if matches!(u.scheme(), "http" | "https") && u.host().is_some() {
+                    Some(u)
+                } else {
+                    problems.push("GITHUB_MCP_URL must be an http(s) URL".into());
+                    None
+                }
+            }
+            Ok(_) => {
+                problems.push(
+                    "GITHUB_MCP_URL must not carry credentials: the agent sends the \
+                     credentials of each call itself"
+                        .into(),
+                );
+                None
+            }
+            Err(e) => {
+                problems.push(format!("GITHUB_MCP_URL is not a URL: {e}"));
+                None
+            }
+        },
+    }
+}
+
 impl std::fmt::Debug for GitHubAuth {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -1622,45 +1703,8 @@ impl WorkerConfig {
                 ));
             }
         }
-        let github_api_url = match get("GITHUB_API_URL") {
-            None => Url::parse(DEFAULT_GITHUB_API_URL).ok(),
-            Some(raw) => match Url::parse(raw.trim()) {
-                Ok(u) if matches!(u.scheme(), "http" | "https") && u.host().is_some() => Some(u),
-                Ok(_) => {
-                    problems.push("GITHUB_API_URL must be an http(s) URL".into());
-                    None
-                }
-                Err(e) => {
-                    problems.push(format!("GITHUB_API_URL is not a URL: {e}"));
-                    None
-                }
-            },
-        };
-        let github_mcp_url = match get("GITHUB_MCP_URL") {
-            None => Url::parse(DEFAULT_GITHUB_MCP_URL).ok(),
-            Some(raw) => match Url::parse(raw.trim()) {
-                Ok(u) if u.username().is_empty() && u.password().is_none() => {
-                    if matches!(u.scheme(), "http" | "https") && u.host().is_some() {
-                        Some(u)
-                    } else {
-                        problems.push("GITHUB_MCP_URL must be an http(s) URL".into());
-                        None
-                    }
-                }
-                Ok(_) => {
-                    problems.push(
-                        "GITHUB_MCP_URL must not carry credentials: the coder sends the \
-                         credentials of each call itself"
-                            .into(),
-                    );
-                    None
-                }
-                Err(e) => {
-                    problems.push(format!("GITHUB_MCP_URL is not a URL: {e}"));
-                    None
-                }
-            },
-        };
+        let github_api_url = parse_github_api_url(get, problems);
+        let github_mcp_url = parse_github_mcp_url(get, problems);
         let before_environment = problems.len();
         let run_environment = RunEnvironment::parse(get, problems);
         let environment_is_known = problems.len() == before_environment;

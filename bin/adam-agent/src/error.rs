@@ -45,6 +45,12 @@ pub enum AgentError {
     /// a server the folder already has.
     #[error("adding the extra MCP servers of ADAM_EXTRA_MCP_FILE to the folder's own")]
     ExtraMcp(#[source] Box<AssemblyError>),
+    /// The server `github` of `GITHUB_APP_ID` cannot be added: the agent has one of that name already.
+    #[error("adding the GitHub server GITHUB_APP_ID asks for")]
+    GitHub(#[source] Box<AssemblyError>),
+    /// The client that mints the GitHub App's tokens cannot be built.
+    #[error("building the client of the GitHub App GITHUB_APP_ID names")]
+    GitHubApp(#[source] adam_workspace::WorkspaceError),
     /// The files and the code disagree: an unknown tool in `tools:`, a var with no value, a
     /// placeholder the frontmatter does not declare, a model alias the assembly refuses.
     #[error("assembling the agent")]
@@ -81,10 +87,16 @@ impl AgentError {
     pub(crate) fn own_class(&self) -> Option<ErrorClass> {
         match self {
             Self::Folder { .. } => Some(ErrorClass::Invalid),
-            Self::Card(e) | Self::Mcp(e) | Self::ExtraMcp(e) | Self::Assembly(e) => Some(e.class()),
+            Self::Card(e)
+            | Self::Mcp(e)
+            | Self::ExtraMcp(e)
+            | Self::GitHub(e)
+            | Self::Assembly(e) => Some(e.class()),
             // `HookExec::start` reports only the classes a restart does not fix (spawn, hello,
             // protocol, malformed, config): all `Invalid`, so exit 78.
-            Self::Hooks(_) | Self::ApprovalTools(_) => Some(ErrorClass::Invalid),
+            Self::Hooks(_) | Self::ApprovalTools(_) | Self::GitHubApp(_) => {
+                Some(ErrorClass::Invalid)
+            }
             Self::Promotion(_) | Self::Memory(_) | Self::Leaf(_) => Some(ErrorClass::Invalid),
             Self::Model(_) | Self::Serve(_) => None,
         }

@@ -4,7 +4,7 @@ One part of the [environment variables](../environment.md) reference.
 
 ## The coder (`ADAM_PROFILE=coder`)
 
-The settings below belong to the `coder` profile of `adam-agent`. Set under the default profile, `chat`, any of them is exit 78, naming the variable (`GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL` apart, which other programs read too).
+The settings below belong to the `coder` profile of `adam-agent`. Set under the default profile, `chat`, any of them is exit 78, naming the variable (`GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL` apart, which other programs read too). The `GITHUB_APP_*` variables, `GITHUB_API_URL` and `GITHUB_MCP_URL` belong to both: under `chat` they give the agent [GitHub tools](../../../bin/adam-agent/docs/github.md).
 
 | Variable | Meaning | Default |
 |---|---|---|

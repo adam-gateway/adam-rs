@@ -434,6 +434,82 @@
       },
       "type": "object"
     },
+    "github": {
+      "additionalProperties": false,
+      "properties": {
+        "access": {
+          "default": "read",
+          "description": "`chat` profile with a GitHub App (GitHub): `read`; `ask`, where each change waits for the person's yes; or `write`, where it does not.",
+          "type": "string",
+          "x-adam-env": "GITHUB_ACCESS"
+        },
+        "api_url": {
+          "default": "https://api.github.com",
+          "description": "GitHub REST API root (Enterprise: `https://<host>/api/v3`)",
+          "type": "string",
+          "x-adam-env": "GITHUB_API_URL"
+        },
+        "app": {
+          "additionalProperties": false,
+          "properties": {
+            "id": {
+              "description": "App mode: the App's id (the JWT's `iss`)",
+              "type": "string",
+              "x-adam-env": "GITHUB_APP_ID"
+            },
+            "installation_id": {
+              "anyOf": [
+                {
+                  "type": "integer"
+                },
+                {
+                  "$ref": "#/$defs/reference"
+                }
+              ],
+              "description": "**pins** the App to one installation.",
+              "x-adam-env": "GITHUB_APP_INSTALLATION_ID"
+            },
+            "owners": {
+              "description": "no pin: the accounts the App may act for (comma or space list, or `*`); the installation of each owner is found with the JWT.",
+              "items": {
+                "type": [
+                  "string",
+                  "number",
+                  "boolean"
+                ]
+              },
+              "type": "array",
+              "x-adam-env": "GITHUB_APP_OWNERS"
+            },
+            "private_key": {
+              "description": "the App's PEM key, a file or inline; exactly one; parsed at startup. A secret: write a reference, `${VAR}` or `${file:/path}`, never the value.",
+              "pattern": "\\$\\{[^}]+\\}",
+              "type": "string",
+              "x-adam-env": "GITHUB_APP_PRIVATE_KEY",
+              "x-adam-secret": "reference"
+            },
+            "private_key_path": {
+              "description": "the App's PEM key, a file or inline; exactly one; parsed at startup.",
+              "type": "string",
+              "x-adam-env": "GITHUB_APP_PRIVATE_KEY_PATH"
+            }
+          },
+          "type": "object"
+        },
+        "mcp_url": {
+          "default": "http://127.0.0.1:8082",
+          "description": "origin of the GitHub MCP server (the sidecar); no credentials.",
+          "type": "string",
+          "x-adam-env": "GITHUB_MCP_URL"
+        },
+        "only_for": {
+          "description": "`chat` profile with a GitHub App, required there: the subject of the A2A caller whose messages may use GitHub, or `*` for every caller.",
+          "type": "string",
+          "x-adam-env": "GITHUB_ONLY_FOR"
+        }
+      },
+      "type": "object"
+    },
     "hooks": {
       "additionalProperties": false,
       "properties": {

@@ -1,6 +1,6 @@
 # The agent image
 
-`ghcr.io/vymalo/another-adam-rs/agent` serves one agent folder with `adam-agent`, and nothing else. It is for an agent
+`ghcr.io/vymalo/another-adam-rs/agent` serves one agent folder with `adam-agent`. It also carries `github-mcp-server`, the sidecar of an agent with [GitHub tools](../../bin/adam-agent/docs/github.md). It is for an agent
 that is only a folder: no toolchain, no git, no workspace. Decision: ADR 0102.
 The coding agent and everything that needs a workspace stays in [the coder image](../coder/README.md), which still
 carries `adam-agent` too.
@@ -17,7 +17,7 @@ docker run --rm -p 8080:8080 \
 | What | Value |
 |---|---|
 | Base | `gcr.io/distroless/static-debian13:nonroot`, by tag and digest: CA certificates, tzdata, no shell |
-| Files | `/usr/local/bin/adam-agent` (static, musl, mimalloc) and `/usr/local/bin/tini` (static) |
+| Files | `/usr/local/bin/adam-agent` (static, musl, mimalloc) `/usr/local/bin/tini` and `/usr/local/bin/github-mcp-server` (all static) |
 | User | `10001:10001`, as in the coder image; working directory `/tmp` |
 | Entrypoint | `tini -- adam-agent`; `LISTEN_ADDR=0.0.0.0:8080`, port 8080 |
 | Folder, config | `ADAM_AGENT_DIR` (mount it read-only), optionally `/etc/adam/adam.yaml` |

@@ -458,7 +458,7 @@ impl McpTool {
         }
         let token = tokio::select! {
             () = ctx.cancelled() => return Ok(self.cancelled()),
-            got = per_call.bearer.for_call(&self.remote, &arguments) => got,
+            got = per_call.bearer.for_call_in(ctx.conversation_id(), &self.remote, &arguments) => got,
         };
         let token = match token {
             Ok(token) => token,

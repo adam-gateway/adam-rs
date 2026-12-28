@@ -56,7 +56,7 @@ fn check_slim(image: &str, report: &mut Report) -> Result<()> {
         );
     }
     let work = TempDir::new("agent-image-smoke")?;
-    let binaries = ["adam-agent", "tini"];
+    let binaries = ["adam-agent", "tini", "github-mcp-server"];
     copy_binaries(image, &binaries, work.path())?;
     for name in binaries {
         let (linked, what) = is_static(&work.path().join(name))?;
