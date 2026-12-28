@@ -3651,7 +3651,7 @@ mod tests {
         for i in 0..6 {
             messages.push(Message::user_text(format!("task {i} in acme/widgets")));
             // What the assistant said is not shortened, so only dropping turns can make it fit.
-            messages.push(assistant(&"a".repeat(100_000), vec![]));
+            messages.push(assistant(&"a".repeat(800_000), vec![]));
         }
         let cut = continued(&conversation(messages), "the next task");
         assert!(cut.omitted_turns > 0);
