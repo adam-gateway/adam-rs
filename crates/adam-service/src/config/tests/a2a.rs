@@ -63,6 +63,16 @@ fn the_memory_is_off_unless_asked_for_and_needs_verified_people() {
 }
 
 #[test]
+fn erasing_a_context_is_off_unless_asked_for() {
+    let mut vars = full();
+    assert!(!parse(&vars).unwrap().a2a.context_erase, "off by default");
+    vars.insert("A2A_CONTEXT_ERASE", "true");
+    assert!(parse(&vars).unwrap().a2a.context_erase);
+    vars.insert("A2A_CONTEXT_ERASE", "maybe");
+    assert!(mentions(&problems_of(&vars), "A2A_CONTEXT_ERASE"));
+}
+
+#[test]
 fn the_docs_and_the_bindings_are_off_unless_asked_for() {
     let config = parse(&full()).unwrap();
     assert!(

@@ -6,3 +6,4 @@
 * **Cancel.** `Runtime::cancel` commits `Failed` with `cancelled: <reason>`. A running step hears it through its `CancelToken`: at once in the same process, within one poll from another. Model calls and commands listen.
 * **Deliver.** `Runtime::deliver` appends to the inbox, and a `Parked` run becomes `Runnable` at once. A step that asked (`Ctx::reopen_on_arrival`, which `LlmAgent` does) is not committed `Done` past an unread message. A child's finished notice does not count.
 * **Terminal states.** `Store::purge_finished` deletes `Done` and `Failed` runs with their journal. Its cutoff must be older than `SESSION_IDLE_DAYS`, or a session whose latest round was purged reads wrongly ([child runs](../../reference/child-runs.md)).
+* **Erasing one conversation.** `Runtime::erase_conversation` cancels its open runs, waits until no worker holds one, then erases them with the runs of their helpers, the deepest first ([the call](../../reference/extensions/context-erase.md)).

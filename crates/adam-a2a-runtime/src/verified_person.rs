@@ -158,6 +158,19 @@ pub(crate) fn is_anothers_past(view: &RunView, said: &Said) -> bool {
     })
 }
 
+/// Whether `said` may not have the run `view` erased: the run names a person, and the message names
+/// nobody, or [another one's past](is_anothers_past). Stricter than the check of a message, which
+/// lets one that names nobody through: an erase cannot be taken back.
+pub(crate) fn is_not_theirs(view: &RunView, said: &Said) -> bool {
+    let held = view
+        .state
+        .pointer("/context")
+        .and_then(Value::as_object)
+        .and_then(verified_person);
+    held.is_some()
+        && (said.as_ref().and_then(Option::as_ref).is_none() || is_anothers_past(view, said))
+}
+
 fn held_and_new<'a>(
     view: &RunView,
     said: &'a Said,

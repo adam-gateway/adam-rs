@@ -29,6 +29,13 @@ call is refused. `context_of_conversation` turns a stored conversation id into t
 `StoreCatalog::open_as`. The calls and refusals: [the entry](../../../docs/reference/extensions/memory.md). Tests:
 `tests/memory.rs`, which runs `catalog_conformance!` over the wire.
 
+## Context erase (`context-erase/v1`)
+
+`with_context_erase()` serves it (ADR 0118); the card lists `ExtensionConfig::context_erase`. A message with
+`metadata[URI] = {"op": "erase"}` starts no run: `Runtime::erase_conversation` erases the caller's context the message names, and
+the answer is a `completed` task with a `context-erase` artifact. The rules and refusals:
+[the entry](../../../docs/reference/extensions/context-erase.md). Tests: `tests/context_erase.rs`.
+
 ## Model and effort (`model-pick/v1`, `reasoning/v1`)
 
 An effort is read against the levels the card lists for the **picked** model. A pick whose model lists

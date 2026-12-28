@@ -28,6 +28,7 @@ A2A_CARD_SIGNING_JKU a2a.card_signing.jku s
 A2A_CARD_SIGNING_KEY_FILE a2a.card_signing.key_file s
 A2A_CARD_SIGNING_KEY_ID a2a.card_signing.key_id s
 A2A_CATALOG a2a.catalog j
+A2A_CONTEXT_ERASE a2a.context_erase b
 A2A_DOCS a2a.docs b
 A2A_MEMORY a2a.memory b
 A2A_PUSH_ALLOWED_URLS a2a.push.allowed_urls l

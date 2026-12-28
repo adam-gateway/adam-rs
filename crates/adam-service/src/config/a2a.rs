@@ -25,6 +25,9 @@ pub struct A2aSettings {
     /// `A2A_MEMORY` (`a2a.memory`): `memory/v1`. `false` (the default): the card lists nothing and the calls are refused.
     /// It needs `PERSON_MODE`, because every call is a verified person's.
     pub memory: bool,
+    /// `A2A_CONTEXT_ERASE` (`a2a.context_erase`): `context-erase/v1` (ADR 0118). `false` (the default): the card lists
+    /// nothing and the calls are refused.
+    pub context_erase: bool,
     /// `A2A_RESOURCES` (`a2a.resources`): `resources/v1` (ADR 0117). **On by default**, and then it reports only to the
     /// callers of `A2A_RESOURCES_BEARER_TOKENS`: with none, nobody receives anything. `None`: off, the card lists nothing.
     pub resources: Option<ResourcesSettings>,
@@ -344,6 +347,7 @@ impl A2aSettings {
             signed,
             schedules: SchedulesSettings::parse(&get, problems),
             memory: parse_flag(&get, "A2A_MEMORY", problems),
+            context_erase: parse_flag(&get, "A2A_CONTEXT_ERASE", problems),
             resources: ResourcesSettings::parse(&get, a2a_tokens, problems),
             catalog,
         }

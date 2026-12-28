@@ -16,7 +16,7 @@ Twenty-five URIs, one row each, in five tables. **Listed** says when the card ca
 
 **Entries:** [questions](extensions/questions.md), [approvals](extensions/approvals.md), [identity](extensions/identity.md),
 [prompt statement](extensions/prompt-statement.md), [schedules](extensions/schedules.md) (with
-[pause and resume](schedules-v1.md)), [memory](extensions/memory.md), [what to read from it](extensions/notes.md), [and more](extensions/notes-2.md).
+[pause and resume](schedules-v1.md)), [memory](extensions/memory.md), [erasing a context](extensions/context-erase.md), [what to read from it](extensions/notes.md), [and more](extensions/notes-2.md).
 
 A check in `tools/docs-check` reads every URI the card builder defines in `crates/adam-a2a/src/extensions.rs` and fails
 when these tables lack one, naming it. A new extension adds its row in the same change

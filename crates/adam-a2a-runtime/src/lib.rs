@@ -37,6 +37,7 @@ mod caller;
 mod child_sessions;
 mod cited;
 mod commands;
+mod context_erase;
 mod convert;
 mod files_in;
 mod ids;

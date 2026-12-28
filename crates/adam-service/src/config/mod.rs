@@ -20,6 +20,7 @@
 //! | `A2A_DOCS` | Swagger UI at `/docs` and the OpenAPI document at `/openapi.json`, both public (the calls still need a token); they document the standard bindings, so `true` needs `standard` in `A2A_BINDINGS` ([`A2aSettings::docs`]) | `false` |
 //! | `A2A_SCHEDULES` | lists the `schedules/v1` extension and lets a caller create, list and delete schedules of their own; each firing is a task of that caller's ([`SchedulesSettings`]) | `false` |
 //! | `A2A_MEMORY` | lists the `memory/v1` extension and lets a verified person see and delete what the agent learned with them ([`A2aSettings::memory`]); it needs `PERSON_MODE`, or the process exits 78, and a process that holds the whole memory | `false` |
+//! | `A2A_CONTEXT_ERASE` | lists the `context-erase/v1` extension and lets a caller have one context of theirs erased, with the work of its helpers (ADR 0118, [`A2aSettings::context_erase`]) | `false` |
 //! | `A2A_RESOURCES` | lists the `resources/v1` extension and sends the process's pools to the callers of `A2A_RESOURCES_BEARER_TOKENS` while a task works (ADR 0117, [`ResourcesSettings`]) | `true` |
 //! | `A2A_RESOURCES_BEARER_TOKENS` | comma-separated tokens that receive the report; each must also be in `A2A_BEARER_TOKENS`, or the process exits 78. Empty or unset: no recipient, not an error | empty |
 //! | `A2A_SCHEDULES_MAX_PER_CALLER` | the most open schedules one caller may have (1 to 1000) | `20` |

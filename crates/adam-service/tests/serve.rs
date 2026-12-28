@@ -1456,6 +1456,43 @@ async fn the_card_lists_memory_exactly_when_it_is_on_and_held_here() {
     }
 }
 
+/// `A2A_CONTEXT_ERASE` reaches the card through `serve`: listed when it is on, and not a word of it by
+/// default (ADR 0118).
+#[tokio::test]
+async fn the_card_lists_context_erase_exactly_when_it_is_on() {
+    use a2a_client::agent_card::AgentCardResolver;
+    use adam_a2a::CONTEXT_ERASE_EXTENSION;
+
+    let Some(url) = database() else { return };
+    for on in [true, false] {
+        let name = unique("serve-context-erase");
+        let (listener, port) = listen().await;
+        let addr: SocketAddr = ([127, 0, 0, 1], port).into();
+        let more: Vec<_> = on
+            .then(|| ("A2A_CONTEXT_ERASE", "true".to_owned()))
+            .into_iter()
+            .collect();
+        let cfg = config_with(&url, "all", port, &more);
+        let card = AgentCardConfig::new(
+            &name,
+            "A test agent.",
+            format!("http://{addr}/").parse().unwrap(),
+            "0.0.1",
+        );
+        let agents = agents(&name, &cfg).card(card);
+        let running = Running::start(listener, cfg, agents);
+        until_ok(addr, "/healthz", &running.handle).await;
+        let public = AgentCardResolver::new(None)
+            .resolve(&format!("http://{addr}"))
+            .await
+            .unwrap();
+        let listed = public.capabilities.extensions.unwrap_or_default();
+        let listed = listed.iter().any(|e| e.uri == CONTEXT_ERASE_EXTENSION);
+        assert_eq!(listed, on);
+        running.finish().await;
+    }
+}
+
 /// `PERSON_MODE` reaches the card through `serve`: the card lists `identity/v1` with the claim it asks
 /// for when the mode reads, with `required: true` when the mode is `required`, and lists nothing when
 /// the mode is off (ADR 0072).

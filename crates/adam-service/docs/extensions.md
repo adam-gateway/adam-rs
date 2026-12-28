@@ -18,6 +18,8 @@
   that runs the control plane). It needs `PERSON_MODE`, or the config is refused (exit 78). `memory_catalog(agent, MemoryStores)`
   makes the catalog of a process's L1, L2 and evidence, and `None` when a part the deployment named is out of reach: then
   `serve` logs one error and lists nothing. The evidence must be the store the promotion pass was given.
+- `A2A_CONTEXT_ERASE` (`a2a.context_erase`, off by default): `serve` serves `context-erase/v1` and lists it on the card (a role
+  that runs the control plane).
 - `A2A_SCHEDULES` (`a2a.schedules`, off by default), with `A2A_SCHEDULES_MAX_PER_CALLER`,
   `A2A_SCHEDULES_MIN_INTERVAL_SECS` and `A2A_SCHEDULES_MAX_PROMPT_BYTES` (`SchedulesSettings`): `serve` registers the
   agent's scheduler if the binary did not, serves `schedules/v1` on the backend and lists it on the card (a role that
