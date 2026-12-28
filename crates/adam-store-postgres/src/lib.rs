@@ -162,7 +162,10 @@ use uuid::Uuid;
 /// * 17: the function `<prefix>activity_by_epoch` only (no table changes): the busy
 ///   runs, the next due time and the epoch counts in one pass. Called by the release that added it
 ///   only: `Store::activity` and `Store::open_runs_by_epoch` read a function each.
-pub const SCHEMA_VERSION: i32 = 17;
+/// * 18: the functions `<prefix>children_of` and `<prefix>erase_runs` only (no table changes): the
+///   runs a list of runs started, and the erase of chosen finished runs with the blobs only they
+///   named.
+pub const SCHEMA_VERSION: i32 = 18;
 
 /// The oldest server [`Store::migrate`] accepts, as PostgreSQL's `server_version_num`: 18.0, the
 /// floor of ADR 0082

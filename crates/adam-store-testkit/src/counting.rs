@@ -763,6 +763,16 @@ impl Store for CountingStore {
         self.inner.purge_finished(agent, before).await
     }
 
+    async fn children_of(&self, parents: &[RunId]) -> StoreResult<Vec<RunHeader>> {
+        self.call(Method::ChildrenOf);
+        self.inner.children_of(parents).await
+    }
+
+    async fn erase_runs(&self, runs: &[RunId]) -> StoreResult<u64> {
+        self.call(Method::EraseRuns);
+        self.inner.erase_runs(runs).await
+    }
+
     fn keeps_blobs(&self) -> bool {
         self.inner.keeps_blobs()
     }

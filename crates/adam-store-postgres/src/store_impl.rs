@@ -778,6 +778,35 @@ impl Store for PgStore {
         }
     }
 
+    async fn children_of(&self, parents: &[RunId]) -> StoreResult<Vec<RunHeader>> {
+        let parents: Vec<Uuid> = parents.iter().map(|id| id.0).collect();
+        let mut client = self.conn().await?;
+        let stmt = client
+            .prepare_cached(&self.sql.children_of)
+            .await
+            .map_err(classify)?;
+        client
+            .query(&stmt, &[&parents])
+            .await
+            .map_err(classify)?
+            .iter()
+            .map(run_header_from_row)
+            .collect()
+    }
+
+    async fn erase_runs(&self, runs: &[RunId]) -> StoreResult<u64> {
+        // One call is one transaction: the runs, what cascades from them, and their blobs.
+        let runs: Vec<Uuid> = runs.iter().map(|id| id.0).collect();
+        let mut client = self.conn().await?;
+        let stmt = client
+            .prepare_cached(&self.sql.erase_runs)
+            .await
+            .map_err(classify)?;
+        let row = client.query_one(&stmt, &[&runs]).await.map_err(classify)?;
+        let erased: i64 = decode(&row, "erased")?;
+        Ok(u64::try_from(erased).unwrap_or(0))
+    }
+
     fn keeps_bodies(&self) -> bool {
         true
     }

@@ -35,7 +35,9 @@ trait at your rev: its doc comments are the contract.
    never reads the state, as both shipped adapters do, and pass `run_header_matches_the_record`),
    `commit_run` (compare-and-swap on `version`), `open_run_for_conversation`, `journal_get`,
    `journal_put` (first writer wins), `journal_list`, `claim_due`, `renew_lease`, `release_lease`,
-   `lease_until`, `purge_finished`, then the listing (`list_runs` and `count_runs`: a caller's runs,
+   `lease_until`, `purge_finished`, `children_of` (the headers of the runs started by a list of runs)
+   and `erase_runs` (chosen finished runs with the blobs only they name, whatever their age; an open
+   run is left alone and a repeat is harmless), then the listing (`list_runs` and `count_runs`: a caller's runs,
    newest update first, by keyset), the five push-notification methods (`push_put`, `push_list`,
    `push_delete`, `push_claim_due`, `push_commit`; schema version 3) and the **defaulted** methods:
    `release_worker_leases` (every run lease the worker holds, so a restarted process claims its
@@ -94,10 +96,10 @@ trait at your rev: its doc comments are the contract.
    PostgreSQL schema version 11, SQLite schema version 2 (`ALTER TABLE .. ADD COLUMN signature
    TEXT`), MongoDB a `signature` field that is a string or `null`; a new backend that skips it
    fails the suite, and an existing one that bumps adam-rs without the column stops compiling.
-   `blob_conformance!` adds the **ten** blob cases (put/get, a 4 MiB round
+   `blob_conformance!` adds the **eleven** blob cases (put/get, a 4 MiB round
    trip, an idempotent put, an unknown id, empty bytes, a run's reference keeping a blob alive
    (including after a commit that names a different one), a shared digest surviving until the last
-   run is purged, the cutoff, `purge_finished`'s sweep, and `blob_stored` reporting what is
+   run is purged, the cutoff, `purge_finished`'s sweep, `erase_runs` taking only its own runs' bytes, and `blob_stored` reporting what is
    stored); every
    case asserts `keeps_blobs()`, so do not give it to a store that keeps none. `body_conformance!`
    adds the **fifteen** body cases: the canonical round trip of a row, the append-only delta, the stable generation, the compaction
@@ -175,7 +177,8 @@ trait at your rev: its doc comments are the contract.
   commit that names none keeps the earlier references. `blob_stored(id)` is one indexed existence
   check (the runtime checks it before it re-sends a file's bytes; the default `false` means "put
   it"). A blob a surviving run references is never collected; `purge_blobs(before)` and
-  `purge_finished` delete only unreferenced blobs older than the cutoff.
+  `purge_finished` delete only unreferenced blobs older than the cutoff; `erase_runs` deletes the
+  blobs only its runs named, at once.
 * The commit's write key: `RunUpdate.write_key` (ADR 0094 K1) is stored with the run (the key of the **last** commit); a commit at `expected + 1` carrying that key returns the recorded record and writes nothing, any other commit at a used version is a `Conflict`. `store_conformance!` has two cases for it; a store that ignores the field fails the first.
 * Bodies: a generation is `(run, generation, idx)` and is **append-only**. `RunUpdate.body` is
   `{generation, rows, writer}`: `generation: None` appends `rows[old_len..]` to the current head's

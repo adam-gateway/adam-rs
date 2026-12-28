@@ -18,3 +18,4 @@ Four **defaulted** `Store` methods:
 hand-built `RunUpdate { .. }` literal needs `blobs: Vec::new()`; `RunUpdate::new(..)` and `.blobs(..)` keep
 their meaning. `purge_finished` also deletes blobs no surviving run references and written before its `before`;
 a digest shared by several runs lives until the last is purged.
+`erase_runs` deletes chosen finished runs and, at once, the blobs only they referenced.

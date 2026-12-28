@@ -277,10 +277,7 @@ impl Store for MongoStore {
         let found = self
             .runs
             .find_one(doc! { "_id": uuid(id) })
-            .projection(doc! {
-                "agent": 1, "conversation_id": 1, "parent_id": 1, "status": 1, "wake_at": 1,
-                "version": 1, "created_at": 1, "updated_at": 1, "lease_until": 1
-            })
+            .projection(header_projection())
             .await
             .map_err(classify)?;
         found.as_ref().map(run_header_from_doc).transpose()
@@ -1133,32 +1130,10 @@ impl Store for MongoStore {
             let doomed = self
                 .ids(doc! { "_id": { "$in": &ids }, "purging": true }, None)
                 .await?;
-            // 2. Journal, then 3. the run's blob references, then 4. runs. A crash between steps
-            //    leaves tombstoned runs, which the next sweep picks up again.
-            self.journal
-                .delete_many(doc! { "run_id": { "$in": &doomed } })
-                .await
-                .map_err(classify)?;
-            self.push
-                .delete_many(doc! { "run_id": { "$in": &doomed } })
-                .await
-                .map_err(classify)?;
-            let named = self
-                .ref_digests(doc! { "run_id": { "$in": &doomed } })
-                .await?;
-            self.drop_refs(doc! { "run_id": { "$in": &doomed } }, &named)
-                .await?;
-            // The transcript goes with the run, as its journal and references do.
-            self.body
-                .delete_many(doc! { "run_id": { "$in": &doomed } })
-                .await
-                .map_err(classify)?;
-            let deleted = self
-                .runs
-                .delete_many(doc! { "_id": { "$in": &doomed }, "purging": true })
-                .await
-                .map_err(classify)?;
-            total += deleted.deleted_count;
+            // 2. What the runs own, then the runs. A crash between steps leaves tombstoned runs,
+            //    which the next sweep picks up again.
+            let (deleted, _) = self.drop_tombstoned(&doomed).await?;
+            total += deleted;
             if (ids.len() as i64) < PURGE_BATCH {
                 break;
             }
@@ -1166,6 +1141,50 @@ impl Store for MongoStore {
         // The refs went with their runs; a digest no surviving run references and that was written
         // before the cutoff goes in the same sweep.
         self.sweep_blobs(before).await?;
+        Ok(total)
+    }
+
+    async fn children_of(&self, parents: &[RunId]) -> StoreResult<Vec<RunHeader>> {
+        let parents: Vec<Bson> = parents.iter().copied().map(uuid).collect();
+        let mut found = Vec::new();
+        for chunk in parents.chunks(PURGE_BATCH as usize) {
+            let docs: Vec<Document> = self
+                .runs
+                .find(doc! { "parent_id": { "$in": chunk } })
+                .projection(header_projection())
+                .await
+                .map_err(classify)?
+                .try_collect()
+                .await
+                .map_err(classify)?;
+            for doc in &docs {
+                found.push(run_header_from_doc(doc)?);
+            }
+        }
+        Ok(found)
+    }
+
+    async fn erase_runs(&self, runs: &[RunId]) -> StoreResult<u64> {
+        let runs: Vec<Bson> = runs.iter().copied().map(uuid).collect();
+        let mut total = 0;
+        for chunk in runs.chunks(PURGE_BATCH as usize) {
+            // The steps of `purge_finished`, for chosen runs: tombstone the finished ones (the
+            // filter re-checks it, so a run re-opened meanwhile is left alone), then what they own,
+            // then the runs. After a crash the runs are still listed, and the next call goes on.
+            self.runs
+                .update_many(
+                    doc! { "_id": { "$in": chunk }, "status": { "$in": ["done", "failed"] } },
+                    doc! { "$set": { "purging": true } },
+                )
+                .await
+                .map_err(classify)?;
+            let doomed = self
+                .ids(doc! { "_id": { "$in": chunk }, "purging": true }, None)
+                .await?;
+            let (deleted, named) = self.drop_tombstoned(&doomed).await?;
+            total += deleted;
+            self.collect_blobs(&named).await?;
+        }
         Ok(total)
     }
 
@@ -1281,5 +1300,13 @@ impl Store for MongoStore {
 
     async fn purge_blobs(&self, before: Timestamp) -> StoreResult<u64> {
         self.sweep_blobs(before).await
+    }
+}
+
+/// The fields `run_header_from_doc` reads: the header and the lease, never the state.
+fn header_projection() -> Document {
+    doc! {
+        "agent": 1, "conversation_id": 1, "parent_id": 1, "status": 1, "wake_at": 1,
+        "version": 1, "created_at": 1, "updated_at": 1, "lease_until": 1
     }
 }

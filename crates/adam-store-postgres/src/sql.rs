@@ -120,6 +120,8 @@ pub(super) struct Sql {
     pub(super) get_blob: Arc<str>,
     pub(super) blob_exists: Arc<str>,
     pub(super) purge_blobs: Arc<str>,
+    pub(super) children_of: Arc<str>,
+    pub(super) erase_runs: Arc<str>,
 }
 
 impl Sql {
@@ -483,6 +485,10 @@ impl Sql {
             get_blob: Arc::from(format!("SELECT {p}get_blob($1) AS bytes")),
             blob_exists: Arc::from(format!("SELECT {p}blob_stored($1) AS exists")),
             purge_blobs: Arc::from(format!("SELECT {p}purge_blobs($1, $2) AS purged")),
+            children_of: Arc::from(format!(
+                "SELECT {RUN_HEADER_COLUMNS} FROM {p}children_of($1)"
+            )),
+            erase_runs: Arc::from(format!("SELECT {p}erase_runs($1) AS erased")),
             runs_pkey,
             open_conversation_index,
         }

@@ -126,6 +126,8 @@ pub(crate) fn run_store_functions(p: &str) -> Vec<String> {
         // --- purge, sweep and collection (P7) --------------------------------------------
         purge_finished(p, &runs, &blob, &run_blob),
         purge_blobs(p, &blob, &run_blob),
+        children_of(p, &runs),
+        erase_runs(p, &runs, &blob, &run_blob),
         gc_body(p, &runs, &body),
     ]
 }
@@ -594,6 +596,55 @@ fn purge_finished(p: &str, runs: &str, blob: &str, run_blob: &str) -> String {
                                 LIMIT in_limit);
              GET DIAGNOSTICS purged_blobs = ROW_COUNT;
              RETURN NEXT;
+         END
+         $fn$"
+    )
+}
+
+/// `children_of(parents)`: the headers of the runs whose parent is one of `parents`, read from the
+/// partial index on `parent_id`.
+fn children_of(p: &str, runs: &str) -> String {
+    format!(
+        "CREATE OR REPLACE FUNCTION {p}children_of(in_parents uuid[])
+         RETURNS TABLE ({HEADER_TABLE})
+         LANGUAGE sql STABLE
+         BEGIN ATOMIC
+             SELECT r.id, r.agent, r.conversation_id, r.parent_id, r.status, r.wake_at, r.version,
+                    r.created_at, r.updated_at, r.lease_until
+               FROM {runs} r WHERE r.parent_id = ANY (in_parents);
+         END"
+    )
+}
+
+/// `erase_runs(runs)`: deletes the finished runs among `runs` (their journals, bodies, references
+/// and push configurations cascade), then the blobs only they referenced, whatever their age, and
+/// returns the count of runs. PL/pgSQL, because the blobs are chosen after the references went. The
+/// rows are locked in id order, so two calls over the same runs wait for each other and don't
+/// deadlock.
+fn erase_runs(p: &str, runs: &str, blob: &str, run_blob: &str) -> String {
+    format!(
+        "CREATE OR REPLACE FUNCTION {p}erase_runs(in_runs uuid[])
+         RETURNS bigint
+         LANGUAGE plpgsql VOLATILE
+         SET search_path FROM CURRENT
+         AS $fn$
+         DECLARE
+             doomed uuid[];
+             named text[];
+             erased bigint;
+         BEGIN
+             doomed := ARRAY(SELECT r.id FROM {runs} r
+                              WHERE r.id = ANY (in_runs) AND r.status IN ('done', 'failed')
+                              ORDER BY r.id
+                              FOR UPDATE);
+             named := ARRAY(SELECT DISTINCT x.digest FROM {run_blob} x
+                             WHERE x.run_id = ANY (doomed));
+             DELETE FROM {runs} WHERE id = ANY (doomed);
+             GET DIAGNOSTICS erased = ROW_COUNT;
+             DELETE FROM {blob} b
+              WHERE b.digest = ANY (named)
+                AND NOT EXISTS (SELECT 1 FROM {run_blob} x WHERE x.digest = b.digest);
+             RETURN erased;
          END
          $fn$"
     )
