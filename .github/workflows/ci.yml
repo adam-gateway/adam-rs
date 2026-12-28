@@ -64,19 +64,30 @@ jobs:
         id: areas
         env:
           GH_TOKEN: ${{ github.token }}
+          SUBJECT: ${{ github.event.head_commit.message }}
         run: |
           set -eu
+          # A release commit on main only moves versions, and coder.yml builds and tests it. So it turns no area on, and it
+          # gives no verdict either (below): it, and what came before it, are the next run's to check. A full run here took
+          # 2 to 4 machine-hours, in the queue of the very release that waits for coder.yml (2026-12-28).
+          case "$SUBJECT" in
+            "chore: release main"*)
+              echo "a release commit: every area off"
+              printf 'rust=false\ndocs=false\ncompose=false\nrun_pods=false\nmacos=false\n' >> "$GITHUB_OUTPUT"
+              exit 0 ;;
+          esac
           if [ "${{ github.event_name }}" = "pull_request" ]; then
             base="${{ github.event.pull_request.base.sha }}"
             head="${{ github.event.pull_request.head.sha }}"
           else
             # The newest commit of main whose run reached a verdict, green or red. A run that was replaced or cancelled has
-            # none, so what it had to check is in this range. No such commit, or not an ancestor: base stays empty, every
-            # area on.
+            # none, and neither has a release commit's, so what they had to check is in this range. No such commit, or not an
+            # ancestor: base stays empty, every area on.
             head="${{ github.sha }}"
             base=""
             verdicts=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=completed&per_page=100" \
-              --jq '.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure") | .head_sha') || verdicts=""
+              --jq '.workflow_runs[] | select(.conclusion == "success" or .conclusion == "failure")
+                | select(.head_commit.message | startswith("chore: release main") | not) | .head_sha') || verdicts=""
             for sha in $verdicts; do
               if [ "$sha" != "$head" ] && git merge-base --is-ancestor "$sha" "$head" 2>/dev/null; then base="$sha"; break; fi
             done
