@@ -637,11 +637,19 @@ impl ToolEnv {
     /// deployment keeps a mirror for each person and the run has none (no assertion in `optional`
     /// mode, a context that does not hold the facts). **There is no fallback** to the shared mirror.
     pub(crate) fn workspaces_for(&self, ctx: &ToolCtx) -> Result<Workspaces, ToolError> {
+        self.workspaces_of(ctx.context_map())
+    }
+
+    /// [`workspaces_for`](Self::workspaces_for) for the context of a run, where no tool runs.
+    pub(crate) fn workspaces_of(
+        &self,
+        context: &serde_json::Map<String, serde_json::Value>,
+    ) -> Result<Workspaces, ToolError> {
         if !self.workspaces.keeps_person_mirrors() {
             // Nobody is verified, so the context says nothing a mirror could be named by.
             return Ok(self.workspaces.clone());
         }
-        let label = match adam_a2a_runtime::verified_person(ctx.context_map()) {
+        let label = match adam_a2a_runtime::verified_person(context) {
             Some(person) => Some(
                 adam_workspace::PersonLabel::from_pseudonym(&person.sub)
                     .map_err(|e| workspace_error(&e))?,

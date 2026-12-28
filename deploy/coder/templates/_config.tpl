@@ -216,6 +216,9 @@ VERIFY_REDIS_URL verify.redis.url s
 VERIFY_REPLAY_PREFIX verify.replay_prefix s
 WORKERS workers i
 WORKER_ID worker_id s
+WORKSPACE_IDLE_DAYS coder.workspace.idle_days s
+WORKSPACE_IDLE_REMOVES coder.workspace.idle_removes s
+WORKSPACE_MIN_FREE_PERCENT coder.workspace.min_free_percent i
 WORKSPACE_PLACEMENT coder.workspace.placement s
 WORKSPACE_ROOT coder.workspace.root s
 WORKSPACE_SWEEP_SECS coder.workspace.sweep_secs i

@@ -28,7 +28,8 @@
 
 use adam::prelude::*;
 use adam_workspace::{
-    CopyReport, GitIdentity, RepoRef, RunWorkspace, Scratch, Slot, WorkspaceError, copy_into,
+    CopyReport, GitIdentity, KeptSlot, RepoRef, RunWorkspace, Scratch, Slot, WorkspaceError,
+    copy_into,
 };
 
 use super::gitcli::{GitAt, head_tree, working_tree_id};
@@ -455,7 +456,30 @@ async fn find_or_make_slot(
 ) -> Result<(Slot, bool), Outcome> {
     let said = |e: WorkspaceError| Ok(ToolOutput::error(e.to_string()));
     match workspace.slot_for(&RepoRef::new(url, "HEAD")).await {
-        Ok(Some(slot)) => return Ok((slot, false)),
+        Ok(Some(slot)) => {
+            // One an earlier task left, which this run has not prepared: a new pull request starts
+            // from the base as it is now. One with work in it is left as it is.
+            let kept_base = slot.worktree().map(|wt| wt.repo().base_branch.clone());
+            if let Some(base) = base.map(str::to_owned).or(kept_base) {
+                match workspace.refresh_kept(&RepoRef::new(url, base), None).await {
+                    Ok(KeptSlot::Refreshed) => {
+                        return match workspace.slot_for(&RepoRef::new(url, "HEAD")).await {
+                            Ok(Some(slot)) => Ok((slot, false)),
+                            Ok(None) => Err(Ok(ToolOutput::error(format!(
+                                "the checkout of {url} went away meanwhile: call publish_scratch again"
+                            )))),
+                            Err(e) => Err(Err(workspace_error(&e))),
+                        };
+                    }
+                    Ok(KeptSlot::None | KeptSlot::HoldsWork) => {}
+                    Err(e @ (WorkspaceError::Invalid(_) | WorkspaceError::NotFound(_))) => {
+                        return Err(said(e));
+                    }
+                    Err(e) => return Err(Err(env.delivery_error(ctx, &e).await)),
+                }
+            }
+            return Ok((slot, false));
+        }
         Ok(None) => {}
         Err(e @ WorkspaceError::Invalid(_)) => return Err(said(e)),
         Err(e) => return Err(Err(workspace_error(&e))),

@@ -121,7 +121,7 @@ pub use config::{
 pub use exit::exit_code;
 pub use files::{AgentFiles, AgentFilesError};
 pub use github_mcp::GitHubReadBearer;
-pub use janitor::{IMAGE_SCOPE_BACKSTOP, Janitor};
+pub use janitor::{IMAGE_SCOPE_BACKSTOP, IdleRemoves, Janitor, KeepWorkspace};
 pub use redact::{RedactingCredentials, Redactor, RedactorFromConfig};
 pub use repos::{app_tokens, workspaces_for};
 pub use serve::{environment_for, serve, wire_commands};

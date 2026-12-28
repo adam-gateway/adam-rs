@@ -118,6 +118,12 @@ coder:
     idle_days: 7
 
   workspace:
+    # days after a conversation's last task that its files stay for the next one (kept files); `0`: a checkout goes once its work is pushed; `never`: only erasing the conversation removes them.
+    idle_days: "0"
+    # what goes after those days: `pushed`, only a workspace whose work is all on a remote; `all`, also work that was never pushed.
+    idle_removes: "pushed"
+    # while less of the disk is free, kept files go early, the longest quiet conversation first, never unpushed work, and not with `never`; 0 to 90, `0` is off.
+    min_free_percent: 10
     # days a mirror may go unused before the janitor removes it (never one with a worktree on it, a lock held or an unpushed `agent/*` commit); `0` is off (mirrors)
     mirror_idle_ttl: 0
     # `shared`, `affinity` or `isolated` (placement)

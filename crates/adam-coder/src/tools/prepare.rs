@@ -1,7 +1,7 @@
 //! `prepare_workspace { repo_url, base_branch?, branch? }`.
 
 use adam::prelude::*;
-use adam_workspace::{RepoRef, WorkspaceError, Workspaces};
+use adam_workspace::{KeptSlot, RepoRef, WorkspaceError, Workspaces};
 
 use super::named::{key_of_argument, listed};
 use super::notes::RunNotes;
@@ -39,7 +39,8 @@ use super::{Outcome, ToolEnv, non_empty, notes_error, workspace_error};
 /// Check the repository out into your private workspace, on a fresh branch
 /// created from origin/<base_branch>, which is the repository's default branch
 /// when you leave base_branch out. Call it once, first. Calling it again
-/// for the same repository is harmless and keeps your changes; another repository
+/// for the same repository is harmless and keeps your changes, and a checkout an earlier
+/// message of this conversation left is brought up to date; another repository
 /// is added next to it, and the tools then take `repo` to say which one. It works only on
 /// a repository the person named in their messages: otherwise it refuses, and
 /// you ask the person which one with the `questions` tool. To carry on with work an earlier
@@ -138,9 +139,14 @@ pub async fn prepare_workspace(
         Ok(workspace) => workspace.with_conversation(ctx.conversation_id()),
         Err(e) => return Err(workspace_error(&e)),
     };
-    let prepared = match continuing {
-        Some(branch) => workspace.add_repository_continuing(&repo, branch).await,
-        None => workspace.add_repository(&repo).await,
+    // A checkout an earlier task of the conversation left starts where a new one would, unless that
+    // would lose work.
+    let refreshed = workspace.refresh_kept(&repo, continuing).await;
+    let holds_work = matches!(refreshed, Ok(KeptSlot::HoldsWork));
+    let prepared = match (refreshed, continuing) {
+        (Err(e), _) => Err(e),
+        (Ok(_), Some(branch)) => workspace.add_repository_continuing(&repo, branch).await,
+        (Ok(_), None) => workspace.add_repository(&repo).await,
     };
 
     let slot = match prepared {
@@ -210,6 +216,13 @@ pub async fn prepare_workspace(
              request.",
             wt.branch()
         ));
+    }
+    if holds_work {
+        text.push_str(
+            "\nThis is the checkout an earlier task of this conversation left, with work that was \
+             never pushed: it was not brought up to date. Look at `git status` and `git log` before \
+             you go on.",
+        );
     }
     if let Some(note) = sealed {
         text.push('\n');

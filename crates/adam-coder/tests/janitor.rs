@@ -9,8 +9,8 @@ use adam_cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use adam_coder::Janitor;
 use adam_coder::tools::RunNotes;
+use adam_coder::{IdleRemoves, Janitor, KeepWorkspace};
 use adam_core::{DynStore, MemoryStore, NewRun, RunId, RunStatus, RunUpdate};
 use adam_llm_agent::KeptOutputs as _;
 use adam_workspace::RepoRef;
@@ -1351,4 +1351,149 @@ async fn an_idle_mirror_goes_an_active_one_stays_and_off_removes_none() {
     }
     assert_eq!(report.mirrors, 1, "{report:?}");
     assert_eq!(mirror_count(&fx), 0, "the idle mirror is removed");
+}
+
+// ---------------------------------------------------------------------------------------------
+// The files a conversation keeps
+// ---------------------------------------------------------------------------------------------
+
+const DAY: Duration = Duration::from_secs(86_400);
+
+/// The checkout of a finished run stays for the conversation's next task, though all of its work is
+/// pushed; a run with no conversation, and a helper's session, go as before.
+#[tokio::test]
+async fn a_checkout_waits_for_the_next_task_of_its_conversation() {
+    let fx = Fixture::new().await;
+    let store: DynStore = Arc::new(MemoryStore::new());
+    let session = adam_runtime::session_conversation_id("caller:chat", RunId::new());
+    let chat = run_of(&store, RunStatus::Done, Some("caller:chat")).await;
+    let helper = run_of(&store, RunStatus::Done, Some(&session)).await;
+    let alone = run_in(&store, RunStatus::Done).await;
+    for run in [chat, helper, alone] {
+        workspace_of(&fx, &run.to_string()).await;
+    }
+    let janitor = Janitor::new(fx.env.workspaces.clone(), None)
+        .with_workspace_keep(KeepWorkspace::Idle(30 * DAY), IdleRemoves::All);
+    let report = sweep_with(&janitor, &store).await;
+    assert_eq!(report.waiting, [chat.to_string()], "{report:?}");
+    assert_eq!(report.removed.len(), 2, "{report:?}");
+    assert!(workspace_dir(&fx, &chat.to_string()).is_dir());
+}
+
+async fn sweep_with(janitor: &Janitor, store: &DynStore) -> adam_coder::janitor::Sweep {
+    let report = janitor
+        .sweep(store.as_ref(), &CancellationToken::new())
+        .await;
+    assert!(report.failed.is_empty(), "{report:?}");
+    report
+}
+
+/// When the conversation was quiet for long enough, what the deployment said goes: what is pushed,
+/// or everything, the project and the local branch too. An open task keeps it all.
+#[tokio::test]
+async fn a_quiet_conversation_loses_what_the_deployment_says() {
+    let fx = Fixture::new().await;
+    let store: DynStore = Arc::new(MemoryStore::new());
+    let quiet = run_of(&store, RunStatus::Done, Some("caller:quiet")).await;
+    let busy = run_of(&store, RunStatus::Done, Some("caller:busy")).await;
+    run_of(&store, RunStatus::Parked, Some("caller:busy")).await;
+    for run in [quiet, busy] {
+        workspace_of(&fx, &run.to_string()).await;
+        fx.env
+            .workspaces
+            .run(&run.to_string())
+            .unwrap()
+            .add_scratch("site", &fx.env.settings.identity)
+            .await
+            .unwrap();
+    }
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    let short = KeepWorkspace::Idle(Duration::from_millis(30));
+    let janitor =
+        |removes| Janitor::new(fx.env.workspaces.clone(), None).with_workspace_keep(short, removes);
+    let report = sweep_with(&janitor(IdleRemoves::Pushed), &store).await;
+    assert_eq!(report.kept_unpushed, [quiet.to_string()], "{report:?}");
+    assert_eq!(report.waiting, [busy.to_string()], "{report:?}");
+    let report = sweep_with(&janitor(IdleRemoves::All), &store).await;
+    assert_eq!(report.removed, [quiet.to_string()], "{report:?}");
+    assert_eq!(report.waiting, [busy.to_string()], "{report:?}");
+    assert!(!workspace_dir(&fx, &quiet.to_string()).exists());
+    assert!(workspace_dir(&fx, &busy.to_string()).join("site").is_dir());
+}
+
+/// `never`: the files outlive the store's memory of the run, and only an erase removes them, with
+/// everything else of the run and nothing of another conversation.
+#[tokio::test]
+async fn files_kept_for_good_go_when_the_conversation_is_erased() {
+    use adam_runtime::ConversationFiles as _;
+
+    let fx = Fixture::new().await;
+    let store: DynStore = Arc::new(MemoryStore::new());
+    let chat = run_of(&store, RunStatus::Done, Some("caller:chat")).await;
+    let other = run_of(&store, RunStatus::Done, Some("caller:other")).await;
+    let forgotten = RunId::new();
+    for run in [chat, other, forgotten] {
+        let run = run.to_string();
+        workspace_of(&fx, &run).await;
+        fx.env.notes.save(&run, &RunNotes::default()).await.unwrap();
+        let id = adam_llm_agent::output_id(&run, "c1");
+        fx.env.kept.keep(&run, &id, "kept\n", 0).await.unwrap();
+    }
+    let janitor = Janitor::new(fx.env.workspaces.clone(), None)
+        .with_workspace_keep(KeepWorkspace::Always, IdleRemoves::All)
+        .with_min_free(90, Arc::new(FullDisk));
+    let report = sweep_with(&janitor, &store).await;
+    assert_eq!(report.waiting.len(), 3, "{report:?}");
+
+    janitor.erase("caller:chat", &[chat]).await.unwrap();
+    janitor
+        .erase("caller:chat", &[chat])
+        .await
+        .expect("a repeat");
+    let notes = |run: RunId| fx.root.join("coder").join(format!("{run}.json"));
+    assert!(!workspace_dir(&fx, &chat.to_string()).exists());
+    assert!(!fx.root.join("outputs").join(chat.to_string()).exists());
+    assert!(!notes(chat).exists());
+    assert!(workspace_dir(&fx, &other.to_string()).is_dir());
+    assert!(notes(other).is_file());
+}
+
+/// A disk with nothing free.
+struct FullDisk;
+
+impl adam_workspace::FreeSpace for FullDisk {
+    fn probe(&self, _: &std::path::Path) -> std::io::Result<adam_workspace::DiskSpace> {
+        Ok(adam_workspace::DiskSpace {
+            free: 0,
+            total: 100,
+        })
+    }
+}
+
+/// A nearly full disk takes the files that only wait, and never work no remote has or the files of a
+/// conversation with an open task.
+#[tokio::test]
+async fn a_full_disk_takes_waiting_files_and_no_work() {
+    let fx = Fixture::new().await;
+    let store: DynStore = Arc::new(MemoryStore::new());
+    let pushed = run_of(&store, RunStatus::Done, Some("caller:pushed")).await;
+    let work = run_of(&store, RunStatus::Done, Some("caller:work")).await;
+    let busy = run_of(&store, RunStatus::Done, Some("caller:busy")).await;
+    run_of(&store, RunStatus::Parked, Some("caller:busy")).await;
+    for run in [pushed, work, busy] {
+        workspace_of(&fx, &run.to_string()).await;
+    }
+    std::fs::write(
+        workspace_dir(&fx, &work.to_string()).join("remote/wip.txt"),
+        "mine\n",
+    )
+    .unwrap();
+    let janitor = Janitor::new(fx.env.workspaces.clone(), None)
+        .with_workspace_keep(KeepWorkspace::Idle(30 * DAY), IdleRemoves::All);
+    let report = sweep_with(&janitor, &store).await;
+    assert_eq!(report.waiting.len(), 3, "{report:?}");
+    let janitor = janitor.with_min_free(10, Arc::new(FullDisk));
+    let report = sweep_with(&janitor, &store).await;
+    assert_eq!(report.removed, [pushed.to_string()], "{report:?}");
+    assert_eq!(report.waiting.len(), 2, "{report:?}");
 }

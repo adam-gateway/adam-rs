@@ -26,13 +26,24 @@ use crate::git::{GitCmd, GitPin};
 use crate::repo::{RepoLocation, RepoRef};
 use crate::safe_fs::{self, Dir, SlotDir, WalkError};
 use crate::workspace::{
-    Inner, Meta, SLOT_META_VERSION, ScratchMeta, SlotMeta, Workspaces, admin_name, exists,
-    is_generation, names_worktree, new_generation, open_scratch_root, open_worktree_root,
-    remove_dir_if_exists, remove_file_if_exists, slot_name,
+    Inner, Meta, REMOTE_TRACKING_PREFIX, SLOT_META_VERSION, ScratchMeta, SlotMeta, Workspaces,
+    admin_name, check_same_scope, exists, is_generation, names_worktree, new_generation,
+    open_scratch_root, open_worktree_root, remove_dir_if_exists, remove_file_if_exists, slot_name,
 };
 use crate::worktree::{
     ChangedFile, GitIdentity, Worktree, commit_all_in, is_admin_name, parse_porcelain,
 };
+
+/// What [`RunWorkspace::refresh_kept`] found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeptSlot {
+    /// The run took over no slot of the repository, or has looked at it before.
+    None,
+    /// The slot was clean, and starts now where a new checkout would.
+    Refreshed,
+    /// The slot holds work no remote has, or this run's own commits: it was left as it is.
+    HoldsWork,
+}
 
 /// Longest directory name of a scratch slot.
 const MAX_SCRATCH_DIR: usize = 64;
@@ -1104,6 +1115,153 @@ impl RunWorkspace {
         Ok(moved)
     }
 
+    /// Take over every repository slot that other runs' workspaces hold for `conversation`, as
+    /// [`adopt_scratch`](Self::adopt_scratch) does for its projects, so that a conversation's next
+    /// task finds the checkouts where the last one left them (ADR 0073 decision 3). Returns the
+    /// names taken.
+    ///
+    /// Only slots in the mirrors of this handle's own scope are taken: a conversation several people
+    /// write in keeps each person's checkouts apart. A repository the policy refuses by now, one
+    /// this run already has, and a slot that cannot be moved stay where they are.
+    ///
+    /// # Errors
+    ///
+    /// I/O failures (what was moved before stays moved).
+    #[tracing::instrument(skip(self), fields(run = %self.run))]
+    pub async fn adopt_repositories(&self, conversation: &str) -> WorkspaceResult<Vec<String>> {
+        let inner = self.inner();
+        let mut taken = Vec::new();
+        for run in self.ws.runs().await? {
+            if run == self.run {
+                continue;
+            }
+            // A look without the lock: most runs hold nothing of this conversation.
+            let Ok(metas) = inner.read_slot_metas(&run).await else {
+                continue;
+            };
+            for meta in metas {
+                let SlotMeta::Repo(meta) = meta else {
+                    continue;
+                };
+                if meta.conversation.as_deref() != Some(conversation)
+                    || check_same_scope(&meta, &self.ws.scope).is_err()
+                {
+                    continue;
+                }
+                let Ok(loc) = self
+                    .ws
+                    .check_repo(&RepoRef::new(&meta.url, &meta.base_branch))
+                else {
+                    continue;
+                };
+                let wanted = loc.mirror_relative_in(&self.ws.scope)?;
+                if self
+                    .take_repository_from(&run, conversation, &wanted)
+                    .await?
+                {
+                    taken.extend(meta.dir);
+                }
+            }
+        }
+        Ok(taken)
+    }
+
+    /// Bring a slot this run took over from an earlier task up to date, the first time the run
+    /// prepares its repository: as a new checkout would, it then starts from the branch `existing`
+    /// as the remote has it now or, without one, from `origin/<base_branch>` on a branch of the
+    /// run's own. What git ignores (installed packages, build output) stays.
+    ///
+    /// Nothing is lost: a slot with uncommitted changes or with commits no remote has is left as it
+    /// is ([`KeptSlot::HoldsWork`]), and so is one this run has committed in already.
+    ///
+    /// # Errors
+    ///
+    /// As [`add_repository_continuing`](Self::add_repository_continuing): a base or a branch the
+    /// remote does not have, network, authorization and git failures. The slot is then as it was.
+    #[tracing::instrument(skip(self, repo), fields(run = %self.run, repo = %repo.url))]
+    pub async fn refresh_kept(
+        &self,
+        repo: &RepoRef,
+        existing: Option<&str>,
+    ) -> WorkspaceResult<KeptSlot> {
+        let inner = self.inner();
+        let loc = self.ws.check_repo(repo)?;
+        inner.validate_base(&repo.base_branch).await?;
+        if let Some(existing) = existing {
+            inner
+                .validate_continued(existing, &repo.base_branch)
+                .await?;
+        }
+        // As `add` does, before this run's lock.
+        if let Some(conversation) = self.conversation.as_deref() {
+            self.adopt_repository(conversation, &loc).await?;
+        }
+        let _run = inner.lock_path(&self.path).await?;
+        let wanted = loc.mirror_relative_in(&self.ws.scope)?;
+        let Some(meta) = inner
+            .read_slot_metas(&self.run)
+            .await?
+            .into_iter()
+            .find_map(|m| match m {
+                SlotMeta::Repo(m) if same_repository(&m, &wanted) => Some(m),
+                _ => None,
+            })
+        else {
+            return Ok(KeptSlot::None);
+        };
+        let Some(kept_at) = meta.kept_at.clone() else {
+            return Ok(KeptSlot::None);
+        };
+        let dir = meta.dir.clone().unwrap_or_default();
+        let Some(slot) = self.slot_of(&SlotMeta::Repo(meta.clone())).await? else {
+            return Ok(KeptSlot::None);
+        };
+        let Some(wt) = slot.worktree() else {
+            return Ok(KeptSlot::None);
+        };
+        let meta_path = inner.slot_meta_path(&self.run, &dir);
+        let mut looked = Meta {
+            kept_at: None,
+            ..meta
+        };
+        if wt.head_commit().await? != kept_at || wt.has_unpushed_work().await? {
+            inner.write_meta_at(&meta_path, &looked).await?;
+            self.forget_slots();
+            return Ok(KeptSlot::HoldsWork);
+        }
+        let mirror = inner.root().join(&wanted);
+        {
+            let _mirror = inner.lock_mirror(&mirror).await?;
+            inner.fetch_branches(repo, &loc, &mirror).await?;
+            let start = existing.unwrap_or(&repo.base_branch);
+            let start_ref = format!("{REMOTE_TRACKING_PREFIX}{start}");
+            if !inner.has_commit(&mirror, &start_ref).await? {
+                return Err(WorkspaceError::NotFound(match existing {
+                    Some(existing) => format!(
+                        "branch {existing} does not exist on {}: it was deleted there, or never pushed",
+                        repo.url
+                    ),
+                    None => format!(
+                        "branch {} does not exist on {}. {}",
+                        repo.base_branch,
+                        repo.url,
+                        inner.branches_said(&mirror).await
+                    ),
+                }));
+            }
+            wt.git()
+                .args(["checkout", "--quiet", "--no-track", "-B", &looked.branch])
+                .arg(&start_ref)
+                .run()
+                .await?;
+        }
+        looked.remote_branch = existing.map(str::to_owned);
+        looked.base_branch.clone_from(&repo.base_branch);
+        inner.write_meta_at(&meta_path, &looked).await?;
+        self.forget_slots();
+        Ok(KeptSlot::Refreshed)
+    }
+
     /// Take over the repository slot that another run of `conversation` holds for `loc`, if there
     /// is one: the worktree (its branch and the files it did not commit) and its directory in the
     /// mirror become this run's, at the slot name the earlier run gave it. Returns whether a slot
@@ -1226,7 +1384,7 @@ impl RunWorkspace {
             .clone()
             .unwrap_or_else(|| meta.branch.clone());
         let local = inner.pick_branch(&mirror, &self.run).await?;
-        let new_meta = Meta {
+        let mut new_meta = Meta {
             run: self.run.clone(),
             dir: Some(dir.clone()),
             seq: Some(seq),
@@ -1235,6 +1393,7 @@ impl RunWorkspace {
             remote_branch: Some(published),
             admin: Some(new_admin.clone()),
             admin_gen: Some(new_generation()),
+            kept_at: None,
             ..meta.clone()
         };
         {
@@ -1320,6 +1479,15 @@ impl RunWorkspace {
                 .args(["config", &format!("branch.{local}.adam-run"), &self.run])
                 .run()
                 .await?;
+            // The new branch stands where the slot did: read from the mirror, which no command of a
+            // run writes.
+            let at = inner
+                .mirror_git(&mirror)
+                .args(["rev-parse", "--verify", "--quiet"])
+                .arg(format!("refs/heads/{local}"))
+                .run_status()
+                .await?;
+            new_meta.kept_at = at.success.then(|| at.stdout_text());
         }
         // This run's record goes first, the earlier one second: a crash in between leaves a slot
         // this run lists, never an orphan that neither does.

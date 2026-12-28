@@ -4,6 +4,9 @@
 use std::collections::HashSet;
 use std::time::Duration;
 
+use adam_error::BoxError;
+use async_trait::async_trait;
+
 use adam_core::{ConversationScope, RunHeader, RunId, RunQuery};
 
 use crate::session::{
@@ -16,6 +19,21 @@ use crate::{RunView, Runtime, RuntimeError, view_from_record};
 const ROUNDS: usize = 50;
 const WAIT: Duration = Duration::from_millis(100);
 const PAGE: usize = 100;
+
+/// What an agent keeps of its runs **outside the run store** (the files of a workspace): asked to
+/// erase it when a conversation is erased. [`RuntimeBuilder::conversation_files`](crate::RuntimeBuilder::conversation_files).
+#[async_trait]
+pub trait ConversationFiles: Send + Sync + 'static {
+    /// Erase what is kept of `runs`, every run of `conversation` and of its helpers. All of them are
+    /// over and no worker holds one. **Idempotent**: a call that failed half way is made again with
+    /// the same runs, because their rows go only after this said yes.
+    ///
+    /// # Errors
+    ///
+    /// Anything: the erase stops with [`RuntimeError::Contended`], nothing of the runs has gone from
+    /// the store, and the caller tries again.
+    async fn erase(&self, conversation: &str, runs: &[RunId]) -> Result<(), BoxError>;
+}
 
 /// Whether a caller may erase a run of the conversation; see [`Runtime::erase_conversation`].
 pub type MayErase<'a> = &'a (dyn Fn(&RunView) -> bool + Send + Sync);
@@ -36,8 +54,9 @@ impl Runtime {
     /// * A run a helper of this conversation started **in another conversation** stays: it belongs to
     ///   that one.
     ///
-    /// What is not in the run store is not reached: what the agent remembers, a schedule, the files
-    /// of a workspace, an export, a backup.
+    /// What is not in the run store is not reached (what the agent remembers, a schedule, an export,
+    /// a backup), but for the files the agent gave this process an eraser of ([`ConversationFiles`]):
+    /// those go first, while the store still says whose they are.
     ///
     /// # Errors
     ///
@@ -78,6 +97,15 @@ impl Runtime {
             if busy {
                 tokio::time::sleep(WAIT).await;
                 continue;
+            }
+            if let Some(files) = &self.inner.files {
+                let ids: Vec<RunId> = levels.iter().flatten().map(|run| run.id).collect();
+                if let Err(e) = files.erase(conversation, &ids).await {
+                    tracing::warn!(error = %adam_error::report(&*e), "cannot erase the files of a conversation; its runs stay for the next try");
+                    return Err(RuntimeError::Contended(
+                        "the files of a conversation that is being erased".to_owned(),
+                    ));
+                }
             }
             for level in levels.iter().rev() {
                 let ids: Vec<RunId> = level.iter().map(|run| run.id).collect();

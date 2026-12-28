@@ -2470,6 +2470,47 @@ async fn a_second_task_continues_the_first_tasks_branch_and_pull_request(store: 
     );
 }
 
+/// The checkout of the first task is there for the second before it calls anything, with what git
+/// ignores; nobody names the repository again; and an answer that touches nothing ends the task.
+async fn a_second_task_finds_the_checkout_of_the_first(store: DynStore) {
+    let fx = Fixture::new().await;
+    let mock = Arc::new(MockModel::new());
+    happy_script(&mock, &fx.remote_url());
+    let server = Server::start(coder_with(&fx, &mock, store)).await;
+    let worker = spawn_worker(&server.coder);
+    let task = format!("In {} (base branch main), add hello.txt.", fx.remote_url());
+    let mut message = user(&task);
+    message.context_id = Some("ctx-kept".into());
+    let first = run_message(&server, message).await;
+    let workspaces = fx.root.join("workspaces");
+    let exclude = |task: &str| workspaces.join(task).join("remote");
+    std::fs::write(exclude(&first.task_id).join(".gitignore"), "*\n").unwrap();
+    std::fs::write(exclude(&first.task_id).join("built.bin"), "x").unwrap();
+
+    mock.push_tool_calls(vec![call("k1", "read_file", json!({"path": "hello.txt"}))])
+        .push_text("The file says hello.");
+    let second = run_message(
+        &server,
+        follow_up("What does the file say?", "ctx-kept", &first.task_id),
+    )
+    .await;
+    worker.stop().await;
+    assert_eq!(
+        second.last_state,
+        Some(TaskState::Completed),
+        "{:?}",
+        second.labels
+    );
+    let requests = mock.requests();
+    let results = tool_results(&requests.last().unwrap().messages);
+    let (_, read, is_error) = results.iter().find(|(c, _, _)| c == "k1").unwrap();
+    assert!(!is_error && read.contains("hello"), "{read}");
+    assert!(exclude(&second.task_id).join("built.bin").is_file());
+    assert!(!exclude(&first.task_id).exists(), "one checkout, not two");
+    let notes = fx.env.notes.load(&second.task_id).await.unwrap();
+    assert!(!notes.named_repos.is_empty(), "the grant came along");
+}
+
 /// The branch a continued task may carry on comes from the notes of the run it continues, and,
 /// when those are not at hand (another worker's volume), from the two last lines of the
 /// `commit_and_push` result in the carried history. Without either, it is refused.
@@ -5892,6 +5933,7 @@ macro_rules! coder_suite {
                 wrong_token_on_the_coder_router_is_401,
                 another_caller_cannot_see_or_resume_the_task,
                 a_second_task_continues_the_first_tasks_branch_and_pull_request,
+                a_second_task_finds_the_checkout_of_the_first,
                 three_questions_as_one_form_the_answers_come_back_and_the_run_goes_on,
                 the_catalog_is_read_again_over_the_thread_tools_and_their_tools_are_offered,
                 a_screen_the_coder_cannot_read_gets_the_options_as_text,

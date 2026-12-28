@@ -9,6 +9,7 @@ Two read-only subagents, `explorer` and `reviewer` (`crates/adam-coder/agent/sub
 of the **root run** (`ToolCtx::root_run_id`). The `explorer` and the `reviewer` are `sealed` (ADR 0045): each stays open after its report, so the coder sends it a second round (`subagent_send`) and closes it (`subagent_close`). An open one is in the conversation, so it is still there at the person's next message. **The tools enforce the rules**, whatever the prompt says.
 
 - [Continuing a task](coder-agent/continuing.md)
+- [The files a conversation keeps](coder-agent/kept-files.md)
 - [Where state lives](coder-agent/state.md)
 - [What the person may do on a repository](coder-agent/person-access.md)
 - [Images](coder-agent/images.md), [image storage](coder-agent/image-storage.md), [the janitor](coder-agent/image-janitor.md)

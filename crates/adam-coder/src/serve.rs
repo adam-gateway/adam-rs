@@ -410,6 +410,11 @@ async fn build_agent(
     let janitor = Janitor::new(env.workspaces.clone(), worker.workspace_sweep)
         .with_environment(env.environment.clone())
         .with_scratch_idle(worker.scratch_idle)
+        .with_workspace_keep(worker.workspace_keep, worker.workspace_idle_removes)
+        .with_min_free(
+            worker.workspace_min_free_percent,
+            Arc::new(adam_workspace::HostDisk),
+        )
         .with_mirror_idle(worker.mirror_idle);
     let (janitor, sweep) = wire_commands(&env, janitor, worker);
     let agent = CoderAgent::try_from_def_with_hooks(
@@ -834,11 +839,13 @@ pub async fn serve(
             let efforts = agent.reasoning_efforts();
             // The pools `resources/v1` reports (ADR 0117): the very admission the agent asks.
             let pools = agent.admission();
+            // A conversation that is erased takes its files with it: they are on this process's volume.
+            let files: Arc<dyn adam_runtime::ConversationFiles> = Arc::new(janitor.clone());
             let agents = {
                 {
                     let agents = Agents::new(AGENT_NAME, move |builder| {
                         agent
-                            .register(builder)
+                            .register(builder.conversation_files(files))
                             .agent(adam_schedule::SchedulerAgent::new(AGENT_NAME))
                     });
                     match promotion {

@@ -23,6 +23,9 @@ Consumers: [`adam-llm-agent`](../adam-llm-agent/README.md) (model and tool loops
 [Session messaging](docs/session-messaging.md) · [Usage events and metrics](docs/events.md) ·
 [Files by reference](docs/files.md)
 
+`RuntimeBuilder::conversation_files` takes the `ConversationFiles` of an agent that keeps files outside the store:
+`Runtime::erase_conversation` has it erase them before the runs go, and answers `Contended` when it cannot.
+
 `Runtime::owed_usage` and `ChildStarter::owed_usage` give the totals of the helpers a run has not
 counted, and of their own helpers (`OwedUsage`), for a run that ended without counting them.
 
