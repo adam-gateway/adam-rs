@@ -36,6 +36,8 @@
 //!   [`ResponsesClient::with_chaining`]`(false)` is stateless (`store: false`) for zero data retention.
 //! * **The same tools once.** After an answer with that header, a chained request whose tools did
 //!   not change sends `"tools": "previous"` in place of the list.
+//! * **Compact answers.** [`ResponsesClient::with_compact`] asks a stream for adam-gateway's `application/cbor-seq` form. It is
+//!   read into the events of the Responses API, so an answer means the same in both.
 //! * **Items go back to their own binding.** The output items of a turn (`reasoning` with its
 //!   `encrypted_content`, `message`, `function_call`) are kept value for value, in order, in
 //!   [`ProviderTurn::items`](adam_model::ProviderTurn). A request to the same model alias, wire and
@@ -56,6 +58,7 @@
 
 mod background;
 mod batch;
+mod compact;
 mod mixed;
 mod wire;
 
@@ -180,6 +183,8 @@ pub struct ResponsesClient {
     /// Set once the provider answered a chained call without echoing its `previous_response_id`:
     /// it ignores the id, so no later call of this client (or of a clone) is chained.
     chain_ignored: Arc<AtomicBool>,
+    /// Whether a stream asks for the compact form.
+    compact: bool,
 }
 
 impl fmt::Debug for ResponsesClient {
@@ -253,6 +258,7 @@ impl ResponsesClient {
             polling: Polling::default(),
             chaining: true,
             chain_ignored: Arc::default(),
+            compact: false,
         })
     }
 
@@ -341,6 +347,16 @@ impl ResponsesClient {
     #[must_use]
     pub fn with_gzip(mut self, on: bool) -> Self {
         self.http = self.http.with_gzip(on);
+        self
+    }
+
+    /// Ask for a streamed answer in adam-gateway's compact form (`application/cbor-seq`): the answer once, in batches, instead of
+    /// events that repeat the request's instructions and tools. A provider that answers with events is read as before. **Off by
+    /// default**, for what the form leaves out: a tool call comes whole, so no [`ModelDelta::ToolCallArguments`] is said, and the
+    /// reasoning comes back as its text, without `encrypted_content`.
+    #[must_use]
+    pub fn with_compact(mut self, on: bool) -> Self {
+        self.compact = on;
         self
     }
 
@@ -523,7 +539,11 @@ impl ResponsesClient {
     /// followed by the rest, to decode as one stream; [`Peek::Ignored`] says the provider did not
     /// echo `previous_response_id` in its `response.created` event.
     async fn peek(&self, response: reqwest::Response, id: &str) -> Peek {
-        let mut rest = response.bytes_stream().boxed();
+        if compact::is_compact(&response) {
+            // The compact form has no place for the echo, and the gateway did not vouch for the chain.
+            return Peek::Ignored;
+        }
+        let mut rest = events_of(response);
         let mut head: Vec<Bytes> = Vec::new();
         let mut parser = adam_model_http::sse::SseParser::default();
         let echoed = loop {
@@ -563,6 +583,7 @@ impl ResponsesClient {
             .post(Post {
                 body: &body,
                 streaming,
+                stream_accept: self.compact.then_some(compact::ACCEPT),
                 model: &req.model,
                 run: req.run.as_deref(),
                 prompt_statement: req.prompt_statement.as_ref(),
@@ -622,9 +643,21 @@ fn needs_the_whole(error: &ModelError, previous_tools: bool) -> bool {
 /// What reading the start of a chained stream found.
 enum Peek {
     /// The provider echoed the id, or did not get to say: decode these bytes.
-    Replay(BoxStream<'static, Result<Bytes, reqwest::Error>>),
+    Replay(BoxStream<'static, std::io::Result<Bytes>>),
     /// The first event is not a `response.created` that echoes the id.
     Ignored,
+}
+
+/// The answer's bytes as the Responses API's event stream, whichever form the provider chose.
+fn events_of(response: reqwest::Response) -> BoxStream<'static, std::io::Result<Bytes>> {
+    if compact::is_compact(&response) {
+        compact::as_events(response.bytes_stream())
+    } else {
+        response
+            .bytes_stream()
+            .map(|chunk| chunk.map_err(std::io::Error::other))
+            .boxed()
+    }
 }
 
 /// The `previous_response_id` a request body carries.
@@ -755,16 +788,13 @@ impl ModelClient for ResponsesClient {
             chained_to,
         } = self.send_interactive(&req, true).await?;
         let bytes = match chained_to {
-            None => response.bytes_stream().boxed(),
+            None => events_of(response),
             Some(id) => match self.peek(response, &id).await {
                 Peek::Replay(bytes) => bytes,
                 Peek::Ignored => {
                     self.stop_chaining();
                     link = None;
-                    self.send_stateless(&req, true)
-                        .await?
-                        .bytes_stream()
-                        .boxed()
+                    events_of(self.send_stateless(&req, true).await?)
                 }
             },
         };

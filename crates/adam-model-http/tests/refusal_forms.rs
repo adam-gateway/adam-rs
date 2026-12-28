@@ -46,6 +46,7 @@ async fn refused_with(response: ResponseTemplate) -> ModelError {
         .post(Post {
             body: b"{}",
             streaming: false,
+            stream_accept: None,
             model: "m",
             run: Some("run-root-1"),
             prompt_statement: None,
@@ -195,6 +196,7 @@ async fn a_degenerate_tool_call_is_one_request_and_a_final_error_without_the_ups
     let post = || Post {
         body: b"{}",
         streaming: false,
+        stream_accept: None,
         model: "m",
         run: None,
         prompt_statement: None,

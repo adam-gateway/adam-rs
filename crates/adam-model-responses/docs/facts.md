@@ -21,7 +21,7 @@ Verified 2026-11-29 against OpenAI's reference, with sources on the ADR 0097 evi
 
 ## Tests
 
-`cargo test -p adam-model-responses` needs no network: background, conformance, jobs, batch, mixed, wire, chain, previous, and unit tests.
+`cargo test -p adam-model-responses` needs no network: background, conformance, jobs, batch, mixed, wire, chain, previous, compact, and unit tests.
 
 `tests/wiremock_compose.rs` runs every scripted model against the compose `mock-openai`, as completion and as stream, which must agree. It does nothing unless `ADAM_TEST_MOCK_OPENAI_URL` is set (CI sets it). `tests/live.rs` makes one real round trip when `ADAM_TEST_OPENAI_BASE_URL` and `ADAM_TEST_OPENAI_API_KEY` are set. It has **not been run**, and the nightly skips it.
 

@@ -872,6 +872,11 @@ dependencies = [
 ]
 
 [[package]]
+name = "adam-llm-stream"
+version = "0.4.0"
+source = "git+https://github.com/vaam-apps/adam-stream?rev=d46a29cc7b366238c9c9d9fcdb62a059d00a2dc7#d46a29cc7b366238c9c9d9fcdb62a059d00a2dc7"
+
+[[package]]
 name = "adam-lsp"
 version = "0.54.0"
 dependencies = [
@@ -1142,6 +1147,7 @@ version = "0.54.0"
 dependencies = [
  "adam-cell",
  "adam-core",
+ "adam-llm-stream",
  "adam-model",
  "adam-model-http",
  "adam-model-testkit",

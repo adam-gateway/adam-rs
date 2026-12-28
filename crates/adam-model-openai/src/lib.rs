@@ -556,6 +556,7 @@ impl OpenAiCompatible {
             let post = Post {
                 body: &body,
                 streaming,
+                stream_accept: None,
                 model: &req.model,
                 run: req.run.as_deref(),
                 prompt_statement: req.prompt_statement.as_ref(),
@@ -610,6 +611,7 @@ impl OpenAiCompatible {
             .post(Post {
                 body: &body,
                 streaming,
+                stream_accept: None,
                 model,
                 run,
                 prompt_statement,

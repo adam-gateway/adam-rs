@@ -15,6 +15,7 @@ default = ["aws-lc"]
 aws-lc = ["adam-model-http/aws-lc", "reqwest/rustls"]
 
 [dependencies]
+adam-llm-stream.workspace = true
 adam-cell.workspace = true
 adam-model.workspace = true
 adam-model-http.workspace = true

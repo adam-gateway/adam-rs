@@ -88,6 +88,8 @@ pub struct Post<'a> {
     /// Whether the call asks for a stream: `Accept: text/event-stream`, and the timeout bounds the
     /// wait for the headers only.
     pub streaming: bool,
+    /// The `Accept` of a streaming call, when the wire reads another form as well; `None` is `text/event-stream`.
+    pub stream_accept: Option<&'static str>,
     /// The model alias, for the refusal that names a locked model.
     pub model: &'a str,
     /// The run the call belongs to, for the credential provider.
@@ -439,7 +441,7 @@ impl HttpEndpoint {
                 };
             }
             if post.streaming {
-                request = request.header(ACCEPT, "text/event-stream");
+                request = request.header(ACCEPT, post.stream_accept.unwrap_or("text/event-stream"));
             } else {
                 request = request.timeout(self.timeout);
             }

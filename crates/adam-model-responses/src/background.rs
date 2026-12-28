@@ -150,6 +150,7 @@ impl Ctx {
         Post {
             body,
             streaming,
+            stream_accept: None,
             model: &self.model,
             run: self.run.as_deref(),
             prompt_statement: self.prompt_statement.as_ref(),
