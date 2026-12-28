@@ -8,13 +8,15 @@ name: adam
 services:
   adam:
     # Adam's image, and the programs its commands may use. Name your own in ADAM_PACKAGES (Debian packages).
+    image: adam-self-host
     build:
       args:
-        ADAM_IMAGE: ghcr.io/vymalo/another-adam-rs/coder:0.54.0-slim # x-release-please-version
+        # A release writes its number here. The suffix stands apart, below: the tool would take it for a part of the number.
+        ADAM_VERSION: 0.54.0 # x-release-please-version
         ADAM_PACKAGES: ${ADAM_PACKAGES:-ca-certificates curl jq python3 ripgrep unzip}
       dockerfile_inline: |
-        ARG ADAM_IMAGE
-        FROM $${ADAM_IMAGE}
+        ARG ADAM_VERSION
+        FROM ghcr.io/vymalo/another-adam-rs/coder:$${ADAM_VERSION}-slim
         ARG ADAM_PACKAGES
         USER root
         RUN --mount=type=tmpfs,target=/var/lib/apt/lists apt-get update && apt-get install -y --no-install-recommends $${ADAM_PACKAGES}

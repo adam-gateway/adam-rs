@@ -73,10 +73,6 @@
         {
           "type": "generic",
           "path": "deploy/self-host/compose.yaml"
-        },
-        {
-          "type": "generic",
-          "path": "deploy/self-host/compose.github.yaml"
         }
       ]
     }
