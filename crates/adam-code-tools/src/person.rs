@@ -38,9 +38,10 @@ use async_trait::async_trait;
 use crate::commands::{CommandGuard, CommandLimits, CommandWorkspace, Guarding, Settled};
 use crate::git::GitAt;
 use crate::governor::Governor;
+use crate::instructions::{self, Shown};
 use crate::output::OutputDefaults;
 use crate::sandbox::Meter;
-use crate::{CodeWorkspace, Intent, Outcome, Place, Redactor};
+use crate::{CodeWorkspace, Intent, Outcome, Place, Redactor, Target};
 
 /// The limits of a [`PersonDir`]'s commands unless it is given others: 30 seconds, 16 KiB of
 /// output shown, and each tool's own default `output` ([`OutputDefaults::TOOLS`]).
@@ -72,6 +73,17 @@ struct Seen {
     cut: bool,
 }
 
+/// The runs whose shown instructions are remembered: past it the oldest is forgotten, and a run that
+/// comes back is shown a file again.
+const RUNS_REMEMBERED: usize = 32;
+
+/// The directories below the root whose instructions a run was shown, and the call that showed each.
+#[derive(Debug)]
+struct ShownTo {
+    run: String,
+    dirs: BTreeMap<String, String>,
+}
+
 type SeenByPlace = Arc<Cell<BTreeMap<PathBuf, Seen>>>;
 
 /// A workspace of a person's own directory: one place, which a tool may write, that a run never
@@ -84,6 +96,7 @@ pub struct PersonDir {
     kept: MemoryKept,
     seen: SeenByPlace,
     governor: Option<Governor>,
+    shown: Cell<Vec<ShownTo>>,
 }
 
 impl fmt::Debug for PersonDir {
@@ -136,6 +149,7 @@ impl PersonDir {
             kept,
             seen: Arc::new(Cell::new(BTreeMap::new())),
             governor: None,
+            shown: Cell::new(Vec::new()),
         })
     }
 
@@ -180,6 +194,70 @@ impl PersonDir {
         self
     }
 
+    /// What an agent is told of the folder before it starts: the system it runs on, whether the
+    /// folder is a git repository, and the project's own instructions (`AGENTS.md`, else `CLAUDE.md`,
+    /// at the folder's root), scrubbed, cut at [`instructions::ROOT_CAP`] and framed as the folder's
+    /// text. It is read again at each call, so a change of the file is seen.
+    pub async fn briefing(&self) -> String {
+        let root = Arc::clone(self.places[0].root());
+        let git = self.places[0].path().join(".git");
+        let read = tokio::task::spawn_blocking(move || {
+            (
+                std::fs::symlink_metadata(git).is_ok(),
+                instructions::find_in(&root, Path::new(""), &instructions::NAMES),
+            )
+        });
+        let Ok((is_git, found)) = read.await else {
+            return String::new();
+        };
+        let mut out = format!(
+            "The working folder:\n- system: {}\n- git repository: {}",
+            std::env::consts::OS,
+            if is_git { "yes" } else { "no" }
+        );
+        if !found.is_empty() {
+            let text = found.text.as_deref().map(|t| self.redactor.scrub(t));
+            out.push_str("\n\n");
+            out.push_str(&instructions::render(
+                &found,
+                text.as_deref(),
+                "",
+                Shown::Folder,
+                instructions::ROOT_CAP,
+            ));
+        }
+        out
+    }
+
+    /// Whether `call` of `run` may show the instructions of `dir`: nobody of the run did, or this
+    /// very call did (a retry). `claim` records it.
+    fn may_show(&self, run: &str, dir: &str, call: &str, claim: bool) -> bool {
+        self.shown.with(|runs| {
+            let at = runs.iter().position(|r| r.run == run);
+            if let Some(at) = at {
+                match runs[at].dirs.get(dir) {
+                    Some(by) => return by == call,
+                    None if runs[at].dirs.len() >= instructions::MAX_NESTED => return false,
+                    None => {}
+                }
+            }
+            if claim {
+                let at = at.unwrap_or_else(|| {
+                    if runs.len() >= RUNS_REMEMBERED {
+                        runs.remove(0);
+                    }
+                    runs.push(ShownTo {
+                        run: run.to_owned(),
+                        dirs: BTreeMap::new(),
+                    });
+                    runs.len() - 1
+                });
+                runs[at].dirs.insert(dir.to_owned(), call.to_owned());
+            }
+            true
+        })
+    }
+
     /// The redactor, for a test or a host that scrubs what it shows.
     pub fn redactor_ref(&self) -> &Redactor {
         &self.redactor
@@ -222,6 +300,60 @@ impl CodeWorkspace for PersonDir {
 
     fn redactor(&self) -> &Redactor {
         &self.redactor
+    }
+
+    /// The `AGENTS.md` (else `CLAUDE.md`) of a directory below the root, the first time a call of the
+    /// run touches it. The root's is in [`briefing`](PersonDir::briefing).
+    async fn nested_instructions(
+        &self,
+        ctx: &ToolCtx,
+        place: &Place,
+        path: Option<&str>,
+        target: Target,
+    ) -> Result<Option<String>, ToolError> {
+        let Some(path) = path.map(str::trim).filter(|p| !p.is_empty()) else {
+            return Ok(None);
+        };
+        let (run, call) = (ctx.run_id().to_string(), ctx.call_id().to_owned());
+        let root = Arc::clone(place.root());
+        let wanted = path.to_owned();
+        let found = tokio::task::spawn_blocking(move || {
+            instructions::dirs_touched(&root, &wanted, target)
+                .into_iter()
+                .map(|dir| {
+                    let found = instructions::find_in(&root, &dir, &instructions::NAMES);
+                    (instructions::slash(&dir), found)
+                })
+                .filter(|(_, found)| found.text.is_some())
+                .collect::<Vec<_>>()
+        })
+        .await
+        .map_err(|e| ToolError::Transient(format!("the read was interrupted: {e}")))?;
+        let Some((dir, found)) = found
+            .into_iter()
+            .find(|(dir, _)| self.may_show(&run, dir, &call, false))
+        else {
+            return Ok(None);
+        };
+        // Claimed in one step: of two calls that read below the same directory at the same time, one
+        // shows its file.
+        if dir.len() > instructions::MAX_PATH_BYTES || !self.may_show(&run, &dir, &call, true) {
+            return Ok(None);
+        }
+        // The call reads that very file: it is the page, and is shown once.
+        if target == Target::File
+            && instructions::slash(Path::new(path)) == format!("{dir}/{}", found.name)
+        {
+            return Ok(None);
+        }
+        let text = found.text.as_deref().map(|t| self.redactor.scrub(t));
+        Ok(Some(instructions::render(
+            &found,
+            text.as_deref(),
+            &dir,
+            Shown::Folder,
+            instructions::NESTED_CAP,
+        )))
     }
 
     /// Nothing follows a write here: the person sees the change, and the run does not restore it.
