@@ -138,7 +138,6 @@ dependencies = [
  "jsonschema",
  "memchr",
  "reqwest",
- "ring",
  "rustls-pki-types",
  "secrecy",
  "serde",
@@ -601,11 +600,11 @@ dependencies = [
 
 [[package]]
 name = "adam-cose-stream"
-version = "2.0.0"
-source = "git+https://github.com/vaam-apps/adam-stream?rev=f16ee7301601b5587bf019b3f5e2d0fd150b7d6b#f16ee7301601b5587bf019b3f5e2d0fd150b7d6b"
+version = "3.0.0"
+source = "git+https://github.com/vaam-apps/adam-stream?rev=2968d1b719abdcb1cb13eab09cb298908564626a#2968d1b719abdcb1cb13eab09cb298908564626a"
 dependencies = [
+ "aws-lc-rs",
  "ciborium",
- "ring",
  "thiserror",
 ]
 
@@ -812,16 +811,16 @@ dependencies = [
 
 [[package]]
 name = "adam-leaf"
-version = "0.1.0"
-source = "git+https://github.com/vaam-apps/adam-stream?rev=f16ee7301601b5587bf019b3f5e2d0fd150b7d6b#f16ee7301601b5587bf019b3f5e2d0fd150b7d6b"
+version = "1.0.0"
+source = "git+https://github.com/vaam-apps/adam-stream?rev=2968d1b719abdcb1cb13eab09cb298908564626a#2968d1b719abdcb1cb13eab09cb298908564626a"
 dependencies = [
  "adam-cose-stream",
+ "aws-lc-rs",
  "base64 0.23.1",
  "ciborium",
  "hex",
- "jiff 0.2.37",
+ "jiff 1.1.0",
  "reqwest",
- "ring",
  "rustix",
  "thiserror",
  "tokio",
@@ -912,10 +911,10 @@ dependencies = [
  "adam-request-verify",
  "adam-runtime",
  "async-trait",
+ "aws-lc-rs",
  "base64 0.22.1",
  "futures",
  "reqwest",
- "ring",
  "rmcp",
  "rustls",
  "secrecy",
@@ -1321,17 +1320,17 @@ dependencies = [
 
 [[package]]
 name = "adam-request-verify"
-version = "0.1.0"
-source = "git+https://github.com/vaam-apps/adam-stream?rev=f16ee7301601b5587bf019b3f5e2d0fd150b7d6b#f16ee7301601b5587bf019b3f5e2d0fd150b7d6b"
+version = "1.0.1"
+source = "git+https://github.com/vaam-apps/adam-stream?rev=2968d1b719abdcb1cb13eab09cb298908564626a#2968d1b719abdcb1cb13eab09cb298908564626a"
 dependencies = [
  "adam-cose-stream",
  "async-trait",
+ "aws-lc-rs",
  "base64 0.23.1",
  "ciborium",
  "futures-util",
  "hex",
  "redis",
- "ring",
  "schemars 1.2.2",
  "serde",
  "thiserror",
@@ -1462,6 +1461,7 @@ dependencies = [
  "adam-store-postgres",
  "adam-store-sqlite",
  "async-trait",
+ "aws-lc-rs",
  "axum",
  "base64 0.22.1",
  "ciborium",
@@ -1469,7 +1469,6 @@ dependencies = [
  "opentelemetry",
  "opentelemetry_sdk",
  "reqwest",
- "ring",
  "rustix",
  "rustls",
  "secrecy",

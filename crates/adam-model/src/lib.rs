@@ -104,11 +104,11 @@ mod urgency;
 pub use adam_error::{Classify, ErrorClass};
 pub use client::{DynModel, ModelClient};
 pub use credentials::{
-    AfterRejection, CredentialHeaders, CredentialRequest, DynCredentials, FIRST_PARK, InjectedRun,
-    MAX_PARK, MODEL_LOCKED_SLUG, MODEL_OUTPUT_INVALID_SLUG, ModelCredentials, OVER_LIMIT_SLUG,
-    OWN_KEY_CAP_REACHED_SLUG, OWN_KEY_REFUSED_SLUG, PROJECT_STOP_SLUGS, Park, ProblemType,
-    RUN_HEADER, Refusal, Rejection, RenewingCredentials, SignedBody, StaticBearer, StaticKeyHeader,
-    with_prompt,
+    ACCOUNT_STOP_SLUGS, AfterRejection, CredentialHeaders, CredentialRequest, DynCredentials,
+    FIRST_PARK, InjectedRun, MAX_PARK, MODEL_LOCKED_SLUG, MODEL_OUTPUT_INVALID_SLUG,
+    ModelCredentials, OVER_LIMIT_SLUG, OWN_KEY_CAP_REACHED_SLUG, OWN_KEY_REFUSED_SLUG,
+    PROJECT_STOP_SLUGS, Park, ProblemType, RUN_HEADER, Refusal, Rejection, RenewingCredentials,
+    SignedBody, StaticBearer, StaticKeyHeader, is_shared_stop, with_prompt,
 };
 pub use error::ModelError;
 pub use jobs::{JobId, JobKey, JobPoll, JobScope, ModelJobs};

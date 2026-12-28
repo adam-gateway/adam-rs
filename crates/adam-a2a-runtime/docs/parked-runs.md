@@ -21,6 +21,8 @@ refuses it with `InvalidParams` `NOT_PARKED`, and nothing is written. A resume n
 A run that a shared project's limit stopped says which limit in its status message's metadata: `adam.wait` is
 `project_limit_reached`, `project_person_limit_reached`, `project_owner_exhausted` or
 `project_pledge_required` (`PROJECT_WAITS` of `adam-a2a`). Its task is `input-required`.
+A run that an account of several members pays for says `account_member_limit_reached` or `account_exhausted`
+(`ACCOUNT_WAITS`) the same way.
 A resume makes the call again with the pair the run has: the gateway asks for the owner's newest pledge itself.
 
 Contract: [A2A server](../../../docs/reference/a2a-server.md).

@@ -274,7 +274,7 @@ pub(crate) fn status_of(view: &RunView, prompt: &PromptFn) -> TaskStatus {
         }
         // A run a shared project's limit stopped says which one, so a host can wake it when the
         // project may go on.
-        if let Some(stop) = crate::model_park::project_stop(view) {
+        if let Some(stop) = crate::model_park::shared_stop(view) {
             message
                 .metadata
                 .get_or_insert_default()
@@ -892,7 +892,7 @@ mod tests {
         );
     }
 
-    /// A run a shared project's limit stopped is `input-required` and says which limit, through a
+    /// A run a limit of a shared project or of an account stopped is `input-required` and says which limit, through a
     /// parent too. The person's own limit has no such word, and a woken run says nothing.
     #[test]
     fn a_run_a_projects_limit_stopped_says_which_as_a_code() {
@@ -903,7 +903,10 @@ mod tests {
             v
         };
         let wait = |slug: &str| json!({"reason": "why", "status": 402, "slug": slug, "park": "until_woken"});
-        for stop in adam_a2a::PROJECT_WAITS {
+        for stop in adam_a2a::PROJECT_WAITS
+            .into_iter()
+            .chain(adam_a2a::ACCOUNT_WAITS)
+        {
             for state in [
                 json!({"model_wait": wait(stop)}),
                 json!({"pending_wait": {"model_wait": wait(stop)}}),

@@ -141,7 +141,8 @@ pub struct VerifiedPrompt {
     pub binding: PromptBinding,
 }
 
-/// The preimage of `p`: `[agent, content_sha256, msg, props_sha256, thread]`.
+/// The preimage of `p`: `[agent, content_sha256, msg, props_sha256, thread]`, and the account as a sixth item when one
+/// pays for the run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PromptBinding {
     /// The agent the message is for.
@@ -154,6 +155,8 @@ pub struct PromptBinding {
     pub props_sha256: Vec<u8>,
     /// The thread id.
     pub thread: String,
+    /// The account that pays, when the person signed for one. Only the gateway decides whether it may.
+    pub account: Option<String>,
 }
 
 /// Why a person's prompt envelope is not accepted.

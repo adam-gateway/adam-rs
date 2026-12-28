@@ -16,6 +16,8 @@
 //! `IDENTITY_AGENT_NAMES`, the card name by default), `thread` is the call's, `content_sha256` is the SHA-256 of the RFC 8785
 //! form of the envelope's `content` (the person's AG-UI message content, verbatim) and `props_sha256` that of its
 //! `forwardedProps` (`{}` when absent or null). `msg` is the AG-UI message id, which the agent has no copy of to compare.
+//! A binding with a sixth item names the account of several members that pays. The user is then `account:<account>:<person>`, so
+//! nothing the agent keeps for the person themselves is read or written there; the gateway checks the membership.
 //! A call that carries no message (`getTask`, ...) is checked for its thread and its agent only.
 
 use std::sync::Arc;
@@ -239,8 +241,14 @@ impl IdentityPolicy {
                 "prompt_signature_invalid: the envelope does not match its content",
             ));
         }
+        // What a person does for an account of several members is kept apart from their own, so there the user is the two
+        // together, spelled as the orchestrator spells them in its stamp.
+        let user = match &bound.account {
+            Some(account) => format!("account:{account}:{}", prompt.sub),
+            None => prompt.sub.clone(),
+        };
         // A stamp, if there is one, must name the person the envelope names: two people are not one call.
-        if !call.stamp_sub.is_empty() && call.stamp_sub != prompt.sub {
+        if !call.stamp_sub.is_empty() && call.stamp_sub != user {
             return Err(IdentityRefused::Forbidden(
                 "the stamp and the envelope name two people",
             ));
@@ -256,7 +264,7 @@ impl IdentityPolicy {
                 "prompt_signature_invalid: the envelope names no usable person",
             ));
         }
-        Ok(prompt.sub)
+        Ok(user)
     }
 }
 

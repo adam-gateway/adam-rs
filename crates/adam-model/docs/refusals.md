@@ -14,7 +14,7 @@ A gateway's `own_key_refused` (403) and `own_key_cap_reached` (429), the refusal
 | any `402` | `UntilWoken` |
 | `prompt_expired` | `UntilWoken` (the person's next signed message) |
 | `prompt_signature_invalid`, `prompt_signature_required` | `No` |
-| `rate_limited`, `unavailable`, `project_too_many_in_flight`, `project_unavailable`, `budget_unavailable` | `OnTimer` of `Retry-After`, within `FIRST_PARK ..= MAX_PARK` |
+| `rate_limited`, `unavailable`, `project_too_many_in_flight`, `project_unavailable`, `budget_unavailable`, `account_unavailable` | `OnTimer` of `Retry-After`, within `FIRST_PARK ..= MAX_PARK` |
 | no slug on a `401` or `403` | `OnTimer(FIRST_PARK)` (*unverified*) |
 | anything else | `No` |
 

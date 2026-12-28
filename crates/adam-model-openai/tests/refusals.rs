@@ -263,10 +263,13 @@ async fn a_402_is_the_over_limit_refusal_for_the_injector() {
     }
 }
 
-/// A shared project's 402 is no limit of the writer's: it parks the same way and keeps its own name.
+/// A 402 of a shared project or of an account is no limit of the writer's: it parks the same way and keeps its own name.
 #[tokio::test]
-async fn a_projects_402_keeps_its_name() {
-    for stop in adam_model::PROJECT_STOP_SLUGS {
+async fn a_projects_or_an_accounts_402_keeps_its_name() {
+    for stop in adam_model::PROJECT_STOP_SLUGS
+        .into_iter()
+        .chain(adam_model::ACCOUNT_STOP_SLUGS)
+    {
         let (err, _) = refused_with(injected(), problem(402, stop, None), false).await;
         match &err {
             ModelError::Refused {

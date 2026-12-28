@@ -66,6 +66,9 @@ fn args(token: &str) -> procedures::delete_push_config::Args {
 
 fn expect<'a>() -> Expect<'a> {
     Expect {
+        audience: "",
+        query: None,
+        contract: None,
         media_type: MEDIA,
         method: "POST",
         path: PATH,

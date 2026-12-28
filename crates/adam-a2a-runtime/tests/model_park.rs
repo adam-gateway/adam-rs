@@ -372,11 +372,14 @@ async fn a_textless_resume_wakes_the_task_and_adds_nothing() {
     rig.stop().await;
 }
 
-/// A run a shared project's limit stopped says which limit as `adam.wait`, goes on after a resume, and
+/// A run a limit of a shared project or of an account stopped says which limit as `adam.wait`, goes on after a resume, and
 /// says nothing of it any more.
 #[tokio::test]
-async fn a_run_a_projects_limit_stopped_says_which_and_a_resume_wakes_it() {
-    for stop in adam_a2a::PROJECT_WAITS {
+async fn a_run_a_shared_limit_stopped_says_which_and_a_resume_wakes_it() {
+    for stop in adam_a2a::PROJECT_WAITS
+        .into_iter()
+        .chain(adam_a2a::ACCOUNT_WAITS)
+    {
         let rig = Rig::new();
         let who = caller();
         rig.mock

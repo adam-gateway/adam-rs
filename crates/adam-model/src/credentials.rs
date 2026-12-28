@@ -199,6 +199,17 @@ pub const PROJECT_STOP_SLUGS: [&str; 4] = [
     "project_pledge_required",
 ];
 
+/// The slugs of the `402`s of a run an account of several members pays for: this member's cap of the month is reached, or
+/// the account has nothing left. They keep their name for the same reason as [`PROJECT_STOP_SLUGS`].
+pub const ACCOUNT_STOP_SLUGS: [&str; 2] = ["account_member_limit_reached", "account_exhausted"];
+
+/// Whether `slug` says that a limit of somebody other than the writer stopped the run: one of [`PROJECT_STOP_SLUGS`] or
+/// [`ACCOUNT_STOP_SLUGS`].
+#[must_use]
+pub fn is_shared_stop(slug: &str) -> bool {
+    PROJECT_STOP_SLUGS.contains(&slug) || ACCOUNT_STOP_SLUGS.contains(&slug)
+}
+
 /// The gateway's code for a model whose output cannot be used (tool-call arguments that are not valid
 /// JSON): [`ModelError::OutputInvalid`], never a park and never sent again unchanged.
 pub const MODEL_OUTPUT_INVALID_SLUG: &str = "model_output_invalid";
@@ -510,7 +521,7 @@ pub const RUN_HEADER: &str = "X-Run-Id";
 /// | `prompt_expired` (the envelope is older than the gateway allows) | [`Park::UntilWoken`]: the person's next signed message brings a fresh one |
 /// | `prompt_signature_invalid`, `prompt_signature_required` | [`Park::No`]: waiting does not cure a bad or missing pair |
 /// | any `402` ([`OVER_LIMIT_SLUG`], `model_locked`, or no problem document) | [`Park::UntilWoken`] |
-/// | `rate_limited`, `unavailable`, `project_too_many_in_flight`, `project_unavailable`, `budget_unavailable` | [`Park::OnTimer`] of `Retry-After`, at least [`FIRST_PARK`] and at most [`MAX_PARK`] |
+/// | `rate_limited`, `unavailable`, `project_too_many_in_flight`, `project_unavailable`, `budget_unavailable`, `account_unavailable` | [`Park::OnTimer`] of `Retry-After`, at least [`FIRST_PARK`] and at most [`MAX_PARK`] |
 /// | none ([`ProblemType::Absent`]), on a `401` or `403` | [`Park::OnTimer`]`(`[`FIRST_PARK`]`)`, as `unauthenticated` (an edge's own denial may carry no problem body, *unverified*) |
 /// | `model_locked` on another status, any other slug, a `type` that cannot be read ([`ProblemType::Unreadable`]), none on any other status | [`Park::No`] |
 ///
@@ -569,12 +580,14 @@ impl ModelCredentials for InjectedRun {
                 "over_limit" | "prompt_expired" => Park::UntilWoken,
                 "prompt_signature_invalid" | "prompt_signature_required" => Park::No,
                 // The `project_*` ones and `budget_unavailable` are a project's: its owner's limit is
-                // being counted, or cannot be read now. A reached limit is a `402`, above.
+                // being counted, or cannot be read now. `account_unavailable` is an account's: who belongs to
+                // it cannot be read now. A reached limit is a `402`, above.
                 "rate_limited"
                 | "unavailable"
                 | "project_too_many_in_flight"
                 | "project_unavailable"
-                | "budget_unavailable" => after_retry_after(),
+                | "budget_unavailable"
+                | "account_unavailable" => after_retry_after(),
                 // `model_locked` is no park (the client makes it `ModelLocked`), nor a slug it does
                 // not know.
                 _ => Park::No,
@@ -794,6 +807,22 @@ mod tests {
             assert_eq!(parked(status, slug), Park::OnTimer(FIRST_PARK), "{slug}");
         }
         assert_eq!(parked(403, "project_refused"), Park::No);
+    }
+
+    #[test]
+    fn an_accounts_refusals_park_until_its_limit_or_the_identity_provider_allows_it() {
+        let parked =
+            |status, slug: &str| InjectedRun::new().parks(&Refusal::new(status).with_slug(slug));
+        for slug in ACCOUNT_STOP_SLUGS {
+            assert_eq!(parked(402, slug), Park::UntilWoken, "{slug}");
+            assert!(is_shared_stop(slug));
+        }
+        assert_eq!(
+            parked(503, "account_unavailable"),
+            Park::OnTimer(FIRST_PARK)
+        );
+        assert_eq!(parked(403, "account_refused"), Park::No);
+        assert!(!is_shared_stop(OVER_LIMIT_SLUG));
     }
 
     #[tokio::test]

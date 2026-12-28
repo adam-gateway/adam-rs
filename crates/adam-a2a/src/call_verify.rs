@@ -103,6 +103,8 @@ impl CallVerifier for RequestVerifier {
             request_signature: None,
             stream_header: head.stream_header,
             content_type: head.content_type,
+            // No caller of `/rpc` uses the short form that signs this header: a call that does is refused.
+            contract: None,
             has_body: true,
             content_length: head.content_length,
         };
@@ -204,6 +206,7 @@ impl CallVerifier for RequestVerifier {
                 msg: bound.msg,
                 props_sha256: bound.props_sha256,
                 thread: bound.thread,
+                account: bound.account,
             },
         })
     }

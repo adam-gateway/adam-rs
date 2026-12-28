@@ -34,7 +34,7 @@ url.workspace = true
 adam-cell.workspace = true
 # The check of a `Request-Signature` in tests/signing.rs: the verifier the orchestration layer's listener runs, over its in-memory stores.
 adam-request-verify.workspace = true
-ring.workspace = true
+aws-lc-rs.workspace = true
 wiremock.workspace = true
 adam-error.workspace = true
 adam-mcp-testkit = { workspace = true }

@@ -12,6 +12,10 @@ and `extensions` ([reference](../../../docs/reference/a2a-server/rpc.md)).
 `identity.mode` (`Stamp` or `Envelope`, ADR 0110) says whose call it is. Without it there is no
 `/rpc`, and the bearer token is not read there.
 
+An envelope whose binding names an account (`PromptBinding::account`, the sixth item) is of a person who
+acts for an account of several members. The user is then `account:<account>:<person>`, in both modes, so
+nothing the agent keeps for the person themselves is used there. The model gateway checks the membership.
+
 With `client`, `signed::SigningTransport` signs each call with the caller's leaf (one message up
 to 4 KiB, a stream above), and `rpc::convert` maps `a2a-lf` values to the schema's.
 

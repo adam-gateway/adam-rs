@@ -10,11 +10,11 @@ use adam_leaf::{Files, LeafHolder};
 use adam_request_verify::cose::Key;
 use adam_request_verify::ports::SystemClock;
 use adam_request_verify::record::KeyRecord;
-use adam_request_verify::sign::{Signer, prompt_binding, seal};
+use adam_request_verify::sign::{Signer, prompt_binding, prompt_binding_for, seal};
 use adam_request_verify::testkit::MemoryStore;
 use adam_request_verify::verify::{Limits, Verifier};
-use ring::rand::SystemRandom;
-use ring::signature::{Ed25519KeyPair, KeyPair as _};
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair as _};
 use serde_json::Value;
 use sha2::{Digest as _, Sha256};
 
@@ -131,8 +131,30 @@ impl Person {
         props: &Value,
         iat: i64,
     ) -> (String, String) {
+        self.envelope_for(None, audience, agent, thread, message_id, parts, props, iat)
+    }
+
+    /// The same, for `account` to pay.
+    #[allow(clippy::too_many_arguments)]
+    pub fn envelope_for(
+        &self,
+        account: Option<&str>,
+        audience: &str,
+        agent: &str,
+        thread: &str,
+        message_id: &str,
+        parts: &Value,
+        props: &Value,
+        iat: i64,
+    ) -> (String, String) {
         use base64::Engine as _;
-        let binding = prompt_binding(agent, &sha(parts), message_id, &sha(props), thread);
+        let (content, props) = (sha(parts), sha(props));
+        let binding = match account {
+            None => prompt_binding(agent, &content, message_id, &props, thread),
+            Some(account) => {
+                prompt_binding_for(account, agent, &content, message_id, &props, thread)
+            }
+        };
         let p = Sha256::digest(&binding);
         (
             self.signer.prompt_envelope(audience, &p, iat),

@@ -212,6 +212,10 @@ pub(crate) fn reason_of(status: Option<u16>, slug: Option<&str>) -> &'static str
         }
         Some("project_owner_exhausted") => "the project's owner has no credit left",
         Some("project_pledge_required") => "the project's owner has to sign its limit again",
+        Some("account_member_limit_reached") => {
+            "this member's limit in the account for this month is reached"
+        }
+        Some("account_exhausted") => "the account that pays has nothing left",
         Some("rate_limited") => "the model gateway's rate limit is reached",
         Some("unavailable") => "the model gateway is busy",
         _ => match status {
@@ -284,6 +288,10 @@ mod tests {
         for slug in adam_model::PROJECT_STOP_SLUGS {
             let reason = reason_of(Some(402), Some(slug));
             assert!(reason.contains("project"), "{slug}: {reason}");
+        }
+        for slug in adam_model::ACCOUNT_STOP_SLUGS {
+            let reason = reason_of(Some(402), Some(slug));
+            assert!(reason.contains("account"), "{slug}: {reason}");
         }
         assert_eq!(
             reason_of(Some(503), Some("other")),
