@@ -1,5 +1,37 @@
 # Changelog
 
+## [0.52.0](https://github.com/vymalo/another-adam-rs/compare/v0.51.1...v0.52.0) (2026-12-28)
+
+
+### ⚠ BREAKING CHANGES
+
+* **store:** Store::children_of and Store::erase_runs are required.
+
+### Features
+
+* **a2a:** a caller has one conversation of theirs erased ([#1138](https://github.com/vymalo/another-adam-rs/issues/1138)) ([1b495d3](https://github.com/vymalo/another-adam-rs/commit/1b495d32fca1872baccdfae7c03678e696861009))
+* **store:** erase chosen runs with everything kept for them ([#1137](https://github.com/vymalo/another-adam-rs/issues/1137)) ([f463ea8](https://github.com/vymalo/another-adam-rs/commit/f463ea806c7bbc4d746c38517e7932bf3c41c12c))
+
+
+### Tests
+
+* **adam-agent:** the checks that are red on main follow 0.51.1 ([#1139](https://github.com/vymalo/another-adam-rs/issues/1139)) ([84a57fc](https://github.com/vymalo/another-adam-rs/commit/84a57fc4feb980cc72fef350ea903cb280a07aca))
+
+
+### Continuous Integration
+
+* a merge on main skips to the newest, and no change goes unchecked ([#1135](https://github.com/vymalo/another-adam-rs/issues/1135)) ([e700418](https://github.com/vymalo/another-adam-rs/commit/e70041831a26030f735b44a17834bd0c7bbcc5fa))
+
+
+### Chores
+
+* **deploy:** bump coder to sha-05c8061 ([3d6837c](https://github.com/vymalo/another-adam-rs/commit/3d6837cd674130a0a31240bf82d709e8859232aa))
+* **deploy:** bump coder to sha-1b495d3 ([a89ce29](https://github.com/vymalo/another-adam-rs/commit/a89ce2994ea6a7f47c7f50ad2daec22f55804e23))
+* **deploy:** bump coder to sha-8cfd75e ([24fe1b7](https://github.com/vymalo/another-adam-rs/commit/24fe1b73b6935df80c4a6a4cf7687c4ed2daa2a1))
+* **deploy:** bump coder to sha-9115e93 ([7d0a6c9](https://github.com/vymalo/another-adam-rs/commit/7d0a6c931d0b51d9815fca420dd91aeda8860df1))
+* **deploy:** bump coder to sha-e16edb4 ([d58a33e](https://github.com/vymalo/another-adam-rs/commit/d58a33eaa303ff113f21d20d8aafa89f1234deef))
+* **deploy:** bump coder to sha-f463ea8 ([e1c700c](https://github.com/vymalo/another-adam-rs/commit/e1c700cd579c4061d49e8d586a160ced9d9c7916))
+
 ## [0.51.1](https://github.com/vymalo/another-adam-rs/compare/v0.51.0...v0.51.1) (2026-12-27)
 
 
