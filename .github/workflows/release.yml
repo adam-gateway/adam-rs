@@ -319,8 +319,8 @@ jobs:
       - name: Sign the image
         run: |
           set -eu
-          for digest in "$DIGEST" "$SLIM_DIGEST"; do
-            case "$digest" in sha256:*) ;; *) echo "::error::no digest from the build job"; exit 1 ;; esac
+          for built in "$DIGEST" "$SLIM_DIGEST"; do
+            case "$built" in sha256:*) ;; *) echo "::error::no digest from the build job"; exit 1 ;; esac
           done
           cosign sign --yes "$IMAGE@$DIGEST"
           cosign sign --yes "$IMAGE@$SLIM_DIGEST"

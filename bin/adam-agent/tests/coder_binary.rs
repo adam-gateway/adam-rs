@@ -1569,10 +1569,10 @@ const OTHER_TOKEN: &str = "ghs_binaryOtherInstallationToken012345678";
 ///   the token of the installation of the owner the call is about. Never the placeholder.
 /// * With owners, `list_branches` for `acme` and for `other` are two lookups, two mints and two
 ///   calls, each with its own token; an account the App is not installed on is an error result that
-///   names the App and the owner, one that is not on `GITHUB_APP_OWNERS` an error result that names
-///   the variable, and a search that names no account is an error result too, and **none of
-///   these three reaches the server or GitHub**, and no installation is looked up for the account
-///   that is not on the list.
+///   names the App and the owner, and a search that names no account is an error result too, and
+///   **neither of these two reaches the server or GitHub**. An account that is not on
+///   `GITHUB_APP_OWNERS` is asked for with the token of the App's own first account, which reads only
+///   what is public of theirs, and no installation is looked up for it.
 /// * No credential is in the logs.
 ///
 /// Three modes, in one test because they share the binary: a token, a GitHub App pinned to its
@@ -1683,7 +1683,8 @@ async fn the_embedded_agent_connects_the_real_github_mcp_server() {
         }
 
         // What the model does: two reads of the same kind in the first two modes, and in the owners
-        // mode a read for each owner followed by the four calls the coder refuses.
+        // mode a read for each owner, one of an account without an installation, one of an account that is
+        // not on the list, and a search that names no account.
         let replies = if auth == Auth::Owners {
             vec![
                 tool_reply(
@@ -1966,16 +1967,21 @@ async fn the_embedded_agent_connects_the_real_github_mcp_server() {
                     bearer_of("/api/v3/repos/not-installed/x/branches").is_empty(),
                     "{seen:?}"
                 );
-                // An owner that is not on the list: the variable is named, and nothing at all was
-                // looked up or signed for it.
-                assert!(
-                    results[3].contains("GITHUB_APP_OWNERS"),
-                    "{mode}: {}",
-                    results[3]
+                // An owner that is not on the list may have a public repository: it is asked for with the
+                // App's token for its own first account, which reads nothing private of theirs, and no
+                // installation is looked up or minted for it (`mints` above). GitHub's 404 is the answer.
+                assert!(results[3].contains("404"), "{mode}: {}", results[3]);
+                assert_eq!(
+                    bearer_of("/api/v3/repos/outsider/x/branches"),
+                    [format!("Bearer {ACME_TOKEN}")],
+                    "{mode}\n{logs}"
                 );
-                assert!(
-                    seen.iter().all(|r| !r.url.path().contains("outsider")),
-                    "{mode}: GitHub heard of the account that is not on the list: {seen:?}"
+                assert_eq!(
+                    seen.iter()
+                        .filter(|r| r.url.path().contains("outsider"))
+                        .count(),
+                    1,
+                    "{mode}: only the read itself names the account that is not on the list: {seen:?}"
                 );
                 // A search that names no account: said why, and not sent. `get_me` is not offered
                 // (an App is not a user), so nothing asks GitHub who the caller is.
