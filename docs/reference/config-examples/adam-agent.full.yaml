@@ -95,6 +95,28 @@ export:
   # the key the run, parent and conversation ids are pseudonyms under (HMAC-SHA256), read as bytes: two exports under one key link, and without it no pseudonym leads back to the store
   pseudonym_key: "${EXPORT_PSEUDONYM_KEY}"
 
+github:
+  # `chat` profile with a GitHub App: `read`, `ask` or `write`
+  access: "read"
+  # GitHub REST API root (Enterprise: `https://<host>/api/v3`)
+  api_url: "https://api.github.com"
+
+  app:
+    # the App's id (the JWT's `iss`)
+    id: "example"
+    # **pins** the App to one installation.
+    installation_id: 60
+    # no pin: the accounts the App may act for (comma or space list, or `*`).
+    owners: ["example"]
+    # the App's PEM key, a file or inline; exactly one; parsed at startup
+    private_key: "${GITHUB_APP_PRIVATE_KEY}"
+    # the App's PEM key, a file or inline; exactly one; parsed at startup.
+    private_key_path: "example"
+  # origin of the GitHub MCP server (the sidecar); no credentials.
+  mcp_url: "http://127.0.0.1:8082"
+  # `chat` profile with a GitHub App: the subject of the A2A caller whose messages may use GitHub, or `*`
+  only_for: "example"
+
 hooks:
   # `true` lets the process run hook programs at all; a file that names one without it is exit 78.
   allow_programs: false

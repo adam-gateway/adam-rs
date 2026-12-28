@@ -41,6 +41,7 @@ use adam_service::{ModelConfig, ServiceConfig};
 use secrecy::ExposeSecret as _;
 
 use crate::approvals::{APPROVAL_TOOLS_ENV, ApprovalTools};
+use crate::github::{ACCESS_ENV, GitHubTools, ONLY_FOR_ENV};
 
 /// The binary's configuration.
 #[derive(Clone)]
@@ -75,6 +76,9 @@ pub struct WorkerConfig {
     /// `APPROVAL_TOOLS`: the tools whose calls wait for the person's yes (`approvals/v1`). Empty,
     /// the default, asks about nothing.
     pub approval_tools: ApprovalTools,
+    /// `GITHUB_APP_*`, `GITHUB_ACCESS` and `GITHUB_ONLY_FOR`: a person's GitHub, for that person's messages. `None`: the agent has
+    /// no GitHub.
+    pub github: Option<GitHubTools>,
     /// `SI_MEMORY`: the deployment's ceiling on the self-improvement memory, `on` by default
     /// (`AgentDef::si_memory_ceiling`, ADR 0081 decision 11). It only narrows the folder's
     /// `si_memory:` key, never widens it.
@@ -168,6 +172,30 @@ const AGENT_KEYS: &[Key] = &[
     .default_value("false"),
     Key::new("a2a.max_access_tier", MAX_ACCESS_TIER_ENV, Kind::String).default_value("auto"),
     Key::new("approvals.tools", APPROVAL_TOOLS_ENV, Kind::List),
+    Key::new("github.access", ACCESS_ENV, Kind::String).default_value("read"),
+    Key::new("github.only_for", ONLY_FOR_ENV, Kind::String),
+    Key::new("github.app.id", "GITHUB_APP_ID", Kind::String),
+    Key::new(
+        "github.app.installation_id",
+        "GITHUB_APP_INSTALLATION_ID",
+        Kind::Int,
+    ),
+    Key::new("github.app.owners", "GITHUB_APP_OWNERS", Kind::List),
+    Key::new(
+        "github.app.private_key_path",
+        "GITHUB_APP_PRIVATE_KEY_PATH",
+        Kind::String,
+    ),
+    Key::new(
+        "github.app.private_key",
+        "GITHUB_APP_PRIVATE_KEY",
+        Kind::String,
+    )
+    .secret(),
+    Key::new("github.api_url", "GITHUB_API_URL", Kind::String)
+        .default_value("https://api.github.com"),
+    Key::new("github.mcp_url", "GITHUB_MCP_URL", Kind::String)
+        .default_value("http://127.0.0.1:8082"),
     Key::new("memory.si_store", SI_MEMORY_STORE_ENV, Kind::String).default_value("folder"),
 ];
 
@@ -208,6 +236,7 @@ impl std::fmt::Debug for WorkerConfig {
             .field("extra_mcp_file", &self.extra_mcp_file)
             .field("allow_insecure_remotes", &self.allow_insecure_remotes)
             .field("approval_tools", &self.approval_tools)
+            .field("github", &self.github)
             .field("si_memory", &self.si_memory)
             .field("si_memory_dir", &self.si_memory_dir)
             .field("si_memory_store", &self.si_memory_store)
@@ -289,6 +318,7 @@ impl Config {
                     &mut problems,
                 ),
                 approval_tools: ApprovalTools::parse(&get, &mut problems),
+                github: GitHubTools::parse(&get, &mut problems),
                 si_memory,
                 memory,
                 si_memory_dir,

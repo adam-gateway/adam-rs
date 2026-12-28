@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# ghcr.io/vymalo/another-adam-rs/agent: `adam-agent` and nothing else, for an agent that is only a folder
+# ghcr.io/vymalo/another-adam-rs/agent: `adam-agent`, and the GitHub MCP server it may have as a sidecar, for an agent that is only a folder
 # (instructions, card, skills and MCP servers as files; ADR 0102). Build from the REPOSITORY ROOT:
 #
 #   docker buildx build -f docker/agent/Dockerfile .
@@ -43,6 +43,19 @@ RUN code=0; out="$(env -i /out/adam-agent 2>&1)" || code=$?; \
     test "$code" = 78 && echo "$out" | grep -q "ADAM_AGENT_DIR is required"; \
     /out/tini --version
 
+# The official GitHub MCP server, for an agent with GitHub tools (bin/adam-agent/docs/github.md): a sidecar from this image.
+# The same stage as docker/coder/Dockerfile: move both pins together.
+FROM golang:1.27.5-trixie@sha256:0927a69e8e51ee2a7c8a9eebd81faf0dc9b363f3192a7e84f8c9b41635565f3c AS github-mcp
+ARG GITHUB_MCP_VERSION=v1.12.2
+ARG GITHUB_MCP_COMMIT=85598ba6e1256f7ebf4867b95d63b833c4549264
+WORKDIR /src
+RUN git clone --quiet https://github.com/github/github-mcp-server . \
+ && git checkout --quiet "$GITHUB_MCP_COMMIT" \
+ && go get golang.org/x/net@v0.64.0 \
+ && CGO_ENABLED=0 go build -trimpath \
+      -ldflags="-s -w -X main.version=$GITHUB_MCP_VERSION -X main.commit=$GITHUB_MCP_COMMIT -X main.date=1970-01-01T00:00:00Z" \
+      -o /server/github-mcp-server ./cmd/github-mcp-server
+
 # distroless/static-debian13:nonroot, pinned by tag and digest of its index (amd64 and arm64). Verified 2026-11-30:
 # a HEAD of gcr.io/v2/distroless/static-debian13/manifests/nonroot returned this docker-content-digest.
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
@@ -52,6 +65,7 @@ LABEL org.opencontainers.image.source="https://github.com/vymalo/another-adam-rs
       org.opencontainers.image.licenses="MIT OR Apache-2.0"
 
 COPY --from=build /out/adam-agent /out/tini /usr/local/bin/
+COPY --from=github-mcp /server/github-mcp-server /usr/local/bin/github-mcp-server
 # The same uid as the coder image, so a deployment's securityContext and volume ownership do not change.
 USER 10001:10001
 WORKDIR /tmp

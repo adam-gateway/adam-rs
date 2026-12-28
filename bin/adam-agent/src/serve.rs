@@ -60,6 +60,10 @@ pub async fn serve(
         tracing::info!(file = %file.display(), "extra MCP servers added to the folder's own");
         folder.def = def;
     }
+    if let Some(github) = config.worker.as_ref().and_then(|w| w.github.as_ref()) {
+        folder.def = github.add_to(folder.def)?;
+        tracing::info!(github = ?github, "the agent has GitHub");
+    }
     // The deployment's session limits for every role (SESSION_*); the root's file may only lower them.
     // `MAX_PARALLEL_TOOL_CALLS` too, so a control plane, which binds no agent, holds a person's
     // `start.config` to the bounds a worker's session tools use (ADR 0054 decision 2).
@@ -111,7 +115,12 @@ pub async fn serve(
             // client is built or any MCP server connects (the memory's folder is opened earlier,
             // by `for_workers`). The assembly gives the set to the root and its subagents.
             hooks: hooks_of(&config, folder.def.name())?,
-            approval_tools: worker.approval_tools.clone(),
+            approval_tools: worker.approval_tools.clone().and(
+                worker
+                    .github
+                    .iter()
+                    .flat_map(|github| github.access.asks_about()),
+            ),
             model: worker
                 .model
                 .clone()
@@ -122,11 +131,17 @@ pub async fn serve(
             profiles: worker.model.profiles.clone(),
             // The requests to the thread tools carry the leaf's `Request-Signature` beside the grant's token (ADR 0108): the
             // orchestration layer's agents' listener may check which agent calls. A process with no leaf signs nothing.
-            mcp: match &signing {
-                Some(signing) => worker.mcp.policy().thread_tools_signer(std::sync::Arc::new(
-                    adam_service::LeafRequestSigner::new(signing.clone()),
-                )),
-                None => worker.mcp.policy(),
+            mcp: {
+                let policy = match &signing {
+                    Some(signing) => worker.mcp.policy().thread_tools_signer(std::sync::Arc::new(
+                        adam_service::LeafRequestSigner::new(signing.clone()),
+                    )),
+                    None => worker.mcp.policy(),
+                };
+                match &worker.github {
+                    Some(github) => github.bind(policy)?,
+                    None => policy,
+                }
             },
             options: settings.options(),
             // What a call was given and what it answered go into its step: the secrets of this

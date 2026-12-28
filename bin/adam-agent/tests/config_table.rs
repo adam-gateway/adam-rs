@@ -50,6 +50,11 @@ fn scenarios(dir: &Path) -> Vec<Env> {
         vec![("MEMORY_PROMOTION", "builtin")],
         vec![("A2A_PUSH_ALLOWED_URLS", "https://hooks.example/a2a/")],
         vec![("ADAM_HOOKS_FILE", &hooks)],
+        // A GitHub App whose key is wrong: the parser asks for the rest of GitHub's settings all the same.
+        vec![
+            ("GITHUB_APP_ID", "42"),
+            ("GITHUB_APP_PRIVATE_KEY", "no key"),
+        ],
     ];
     let mut out = Vec::new();
     for role in ["all", "control-plane", "worker"] {

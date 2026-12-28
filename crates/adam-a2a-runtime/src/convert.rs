@@ -710,11 +710,34 @@ pub(crate) fn decode_conversation(conversation: &str) -> Option<(String, String)
     ))
 }
 
+/// The subject of the A2A caller whose conversation `conversation` is, as this backend writes the id
+/// (`None`: not an id of this backend). It is the authenticated caller of the messages, so a tool may decide by it whom it
+/// serves. A session's conversation is not its parent's: it is `None` or another text, never the caller's subject.
+pub fn conversation_subject(conversation: &str) -> Option<String> {
+    if adam_runtime::parse_session_conversation_id(conversation).is_some() {
+        return None;
+    }
+    decode_conversation(conversation).map(|(subject, _)| subject)
+}
+
 #[cfg(test)]
 mod tests {
     use adam_runtime::{ArtifactRef, FileRef};
 
     use super::*;
+
+    /// A tool that serves one caller reads the caller out of the conversation: whole, whatever characters it holds, never the
+    /// name a chat id carries, and none for a session's conversation or another text.
+    #[test]
+    fn a_conversation_says_whose_it_is() {
+        for subject in ["token-0", "a:b", "100%", "x%3Ay"] {
+            let made = encode_conversation(subject, "chat:7");
+            assert_eq!(conversation_subject(&made).as_deref(), Some(subject));
+            let session = adam_runtime::session_conversation_id(&made, adam_core::RunId::new());
+            assert_eq!(conversation_subject(&session), None, "{session}");
+        }
+        assert_eq!(conversation_subject("no-separator"), None);
+    }
 
     /// The conversation a caller's schedule fires in is the one this backend reads as the caller's.
     #[test]
