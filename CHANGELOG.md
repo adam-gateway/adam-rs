@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.53.0](https://github.com/vymalo/another-adam-rs/compare/v0.52.1...v0.53.0) (2026-12-28)
+
+
+### Features
+
+* **adam-a2a:** read the account that pays from a signed prompt ([#1144](https://github.com/vymalo/another-adam-rs/issues/1144)) ([d19dabe](https://github.com/vymalo/another-adam-rs/commit/d19dabea3a2bde4bf8fbbeb602609435a5ee761d))
+* **agent:** a chat agent uses the GitHub App of one person, for that person's messages ([#1143](https://github.com/vymalo/another-adam-rs/issues/1143)) ([0901621](https://github.com/vymalo/another-adam-rs/commit/09016212c0035ea89d6cccaf38cc46753f8add64))
+
+
+### Chores
+
+* **deploy:** bump coder to sha-022f143 ([a067b5e](https://github.com/vymalo/another-adam-rs/commit/a067b5ee72925d25c36425ede2db73dcb58b4772))
+* **deploy:** bump coder to sha-1c0ac65 ([bfe6952](https://github.com/vymalo/another-adam-rs/commit/bfe69523d1769be1bfd43594caa6ace92f327772))
+* **deploy:** bump coder to sha-5443d90 ([6c52a65](https://github.com/vymalo/another-adam-rs/commit/6c52a65688fb4bb49b733d37524f9a5850cba392))
+
 ## [0.52.1](https://github.com/vymalo/another-adam-rs/compare/v0.52.0...v0.52.1) (2026-12-28)
 
 
