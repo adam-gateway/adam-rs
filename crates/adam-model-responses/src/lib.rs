@@ -27,12 +27,15 @@
 //!   sent. If the provider has forgotten the response, the whole history is sent once. The journal
 //!   is still the state (rule 5): the id and the fingerprint are in it, so a run resumes on any
 //!   worker, and a gateway that knows nothing of them gets the whole history. A chain is trusted
-//!   only while the provider echoes `previous_response_id` in its answer (the response object, or
-//!   the `response.created` event of a stream). A gateway that answers `200` and ignores the id
+//!   only with proof: the provider echoes `previous_response_id` in its answer (the response object, or
+//!   the `response.created` event of a stream), or it says that it keeps responses with the header
+//!   `Another-Tools: previous` (adam-gateway). A gateway that answers `200` and ignores the id
 //!   would give the model the new input alone, so the client drops that answer, logs one warning,
-//!   sends the call again with the whole history, and stops chaining for good (every clone of the
-//!   client). A provider that echoes the id keeps chaining.
+//!   sends the call again with the whole history, and stops chaining (every clone of the client)
+//!   until an answer has that header. A provider that echoes the id keeps chaining.
 //!   [`ResponsesClient::with_chaining`]`(false)` is stateless (`store: false`) for zero data retention.
+//! * **The same tools once.** After an answer with that header, a chained request whose tools did
+//!   not change sends `"tools": "previous"` in place of the list.
 //! * **Items go back to their own binding.** The output items of a turn (`reasoning` with its
 //!   `encrypted_content`, `message`, `function_call`) are kept value for value, in order, in
 //!   [`ProviderTurn::items`](adam_model::ProviderTurn). A request to the same model alias, wire and
@@ -67,7 +70,7 @@ use adam_model::{
     ModelProfiles, ModelRequest, ModelResponse, Serves, StaticBearer, Urgency, Wire,
 };
 pub use adam_model_http::{ExtraRoots, MAX_CA_FILE_BYTES, endpoint_for_logs};
-use adam_model_http::{HttpConfigError, HttpEndpoint, Post, Settings, read_body};
+use adam_model_http::{HttpConfigError, HttpEndpoint, Post, Settings, StoreUnavailable, read_body};
 use async_trait::async_trait;
 pub use background::{BackgroundWindow, IDEMPOTENCY_HEADER, Polling};
 pub use batch::BatchOptions;
@@ -83,6 +86,10 @@ use secrecy::{ExposeSecret, SecretString};
 /// The prefix of the id of a Responses endpoint: not `openai`, so the same URL on the chat wire is
 /// another binding.
 const ENDPOINT_PREFIX: &str = "responses";
+
+/// The answer header by which a gateway offers to take the tools of the response a request continues (adam-gateway 6.19,
+/// *verified* 2026-12-28 against its image).
+const TOOLS_HEADER: &str = "another-tools";
 
 /// What [`ResponsesClient`] says its provider is ([`ModelClient::provider`]): the vendor, as the
 /// chat client does.
@@ -329,6 +336,14 @@ impl ResponsesClient {
         self
     }
 
+    /// Send request bodies as gzip once an answer said the provider reads it ([`HttpEndpoint::with_gzip`]). **Off by default**;
+    /// not for credentials that sign the body.
+    #[must_use]
+    pub fn with_gzip(mut self, on: bool) -> Self {
+        self.http = self.http.with_gzip(on);
+        self
+    }
+
     /// Ask `credentials` for the headers of every call instead of sending the key (ADR 0058).
     #[must_use]
     pub fn with_credentials(mut self, credentials: DynCredentials) -> Self {
@@ -371,9 +386,9 @@ impl ResponsesClient {
 
     /// `response` as this client reports it, for a call that may be chained to: stamped, and linked
     /// to the provider's copy through the fingerprint of the history its request carried.
-    fn linked(&self, response: ModelResponse, model: &str, prefix: wire::Prefix) -> ModelResponse {
+    fn linked(&self, response: ModelResponse, model: &str, link: Link) -> ModelResponse {
         let mut response = self.stamp(response, model);
-        wire::link(&mut response, prefix);
+        wire::link(&mut response, link.prefix, link.tools);
         response
     }
 
@@ -409,49 +424,89 @@ impl ResponsesClient {
         }
     }
 
+    /// Whether `response` says its provider keeps the responses it answers and continues from them (`Another-Tools: previous`, on
+    /// every answer of an adam-gateway with a store). Such a provider refuses an id it cannot continue from and never ignores
+    /// one, so its answers need not echo the id; and it ends a doubt an earlier answer raised.
+    fn keeps_responses(&self, response: &reqwest::Response) -> bool {
+        let keeps = response
+            .headers()
+            .get(TOOLS_HEADER)
+            .is_some_and(|value| value.as_bytes() == wire::PREVIOUS_TOOLS.as_bytes());
+        if keeps {
+            self.chain_ignored.store(false, Ordering::Relaxed);
+        }
+        keeps
+    }
+
     /// An interactive call. Chained when the client chains and the history still matches a turn the
-    /// provider holds; if the provider says it does not know that response (expired, deleted), the
-    /// whole history is sent once, as a new chain. The fingerprint to link the answer with comes
-    /// back, unless the client does not chain, and the id the accepted request chained to, which the
-    /// caller must find echoed in the answer.
+    /// provider holds; if the provider cannot continue from that response ([`needs_the_whole`]), the
+    /// whole history is sent once, as a new chain. What to link the answer with comes
+    /// back, unless the client does not chain, and the id the accepted request chained to, when the
+    /// caller must find it echoed in the answer.
     async fn send_interactive(
         &self,
         req: &ModelRequest,
         streaming: bool,
     ) -> Result<Sent, ModelError> {
         if !self.chaining() {
+            let response = self.send_stateless(req, streaming).await?;
+            // A provider that says it keeps responses ends the doubt: the next call starts a chain.
+            self.keeps_responses(&response);
             return Ok(Sent {
-                response: self.send_stateless(req, streaming).await?,
-                prefix: None,
+                response,
+                link: None,
                 chained_to: None,
             });
         }
-        let wire::Built {
-            body,
-            chained,
-            prefix,
-        } = wire::build(req, streaming, self.options(), wire::State::Chain)?;
-        let chained_to = if chained { previous_id(&body) } else { None };
-        match self.send(body, streaming, req).await {
-            Err(ModelError::NotFound { message }) if chained => {
+        let built = wire::build(req, streaming, self.options(), wire::State::Chain)?;
+        let chained_to = if built.chained {
+            previous_id(&built.body)
+        } else {
+            None
+        };
+        match self.send(built.body, streaming, req).await {
+            Err(error) if built.chained && needs_the_whole(&error, built.previous_tools) => {
                 tracing::info!(
-                    reason = %message,
-                    "the provider does not know the previous response; sending the whole history once"
+                    reason = %error,
+                    "the provider cannot continue from the previous response; sending the whole history once"
                 );
-                let full = wire::build(req, streaming, self.options(), wire::State::Full)?;
-                let response = self.send(full.body, streaming, req).await?;
+                self.send_full(req, streaming).await
+            }
+            Err(error) => Err(error),
+            Ok(response) => {
+                let keeps = self.keeps_responses(&response);
+                if built.previous_tools && !keeps {
+                    // An older gateway is back. It may read the word as no tools at all.
+                    tracing::info!(
+                        "the provider no longer takes the previous tools; sending the whole request once"
+                    );
+                    return self.send_full(req, streaming).await;
+                }
                 Ok(Sent {
                     response,
-                    prefix: Some(full.prefix),
-                    chained_to: None,
+                    link: Some(Link {
+                        prefix: built.prefix,
+                        tools: built.tools.filter(|_| keeps),
+                    }),
+                    chained_to: chained_to.filter(|_| !keeps),
                 })
             }
-            other => Ok(Sent {
-                response: other?,
-                prefix: Some(prefix),
-                chained_to,
-            }),
         }
+    }
+
+    /// The call with the whole history and its tools, kept at the provider: the start of a new chain.
+    async fn send_full(&self, req: &ModelRequest, streaming: bool) -> Result<Sent, ModelError> {
+        let full = wire::build(req, streaming, self.options(), wire::State::Full)?;
+        let response = self.send(full.body, streaming, req).await?;
+        let keeps = self.keeps_responses(&response);
+        Ok(Sent {
+            response,
+            link: Some(Link {
+                prefix: full.prefix,
+                tools: full.tools.filter(|_| keeps),
+            }),
+            chained_to: None,
+        })
     }
 
     /// The call with the whole history, `store: false`, no link: what `with_chaining(false)` sends.
@@ -538,10 +593,30 @@ impl adam_model_http::SseDecoder for wire::Assembler {
 /// An interactive call that was accepted.
 struct Sent {
     response: reqwest::Response,
-    /// The fingerprint to link the answer with; `None` when the call is not chained to.
-    prefix: Option<wire::Prefix>,
-    /// The `previous_response_id` the request carried, which the answer must echo.
+    /// What to link the answer with; `None` when the call is not chained to.
+    link: Option<Link>,
+    /// The `previous_response_id` the request carried, which the answer must echo; `None` when the provider vouched for it.
     chained_to: Option<String>,
+}
+
+/// What a request was, for the link of its answer.
+struct Link {
+    prefix: wire::Prefix,
+    tools: Option<String>,
+}
+
+/// Whether a chained call that failed with `error` is worth sending whole: the provider does not know the response or could not
+/// read it, or (`previous_tools`) refused a request that named the tools instead of listing them.
+fn needs_the_whole(error: &ModelError, previous_tools: bool) -> bool {
+    match error {
+        ModelError::NotFound { .. } => true,
+        ModelError::Transient {
+            source: Some(source),
+            ..
+        } => source.is::<StoreUnavailable>(),
+        ModelError::InvalidRequest { .. } => previous_tools,
+        _ => false,
+    }
 }
 
 /// What reading the start of a chained stream found.
@@ -632,7 +707,7 @@ impl ModelClient for ResponsesClient {
         }
         let Sent {
             response,
-            mut prefix,
+            mut link,
             chained_to,
         } = self.send_interactive(&req, false).await?;
         let mut bytes = read_body(response).await?;
@@ -645,11 +720,11 @@ impl ModelClient for ResponsesClient {
             if echoed == Some(false) {
                 self.stop_chaining();
                 bytes = read_body(self.send_stateless(&req, false).await?).await?;
-                prefix = None;
+                link = None;
             }
         }
-        let parsed = wire::parse_completion(&bytes).map(|r| match prefix {
-            Some(prefix) => self.linked(r, &req.model, prefix),
+        let parsed = wire::parse_completion(&bytes).map(|r| match link {
+            Some(link) => self.linked(r, &req.model, link),
             None => self.stamped(r, &req.model),
         });
         match &parsed {
@@ -676,7 +751,7 @@ impl ModelClient for ResponsesClient {
         }
         let Sent {
             response,
-            mut prefix,
+            mut link,
             chained_to,
         } = self.send_interactive(&req, true).await?;
         let bytes = match chained_to {
@@ -685,7 +760,7 @@ impl ModelClient for ResponsesClient {
                 Peek::Replay(bytes) => bytes,
                 Peek::Ignored => {
                     self.stop_chaining();
-                    prefix = None;
+                    link = None;
                     self.send_stateless(&req, true)
                         .await?
                         .bytes_stream()
@@ -699,12 +774,10 @@ impl ModelClient for ResponsesClient {
             adam_model_http::sse::deltas(bytes, self.timeout, wire::Assembler::default())
                 .map(move |item| {
                     item.map(|delta| match delta {
-                        ModelDelta::Finished(response) => {
-                            ModelDelta::Finished(match prefix.take() {
-                                Some(prefix) => this.linked(response, &model, prefix),
-                                None => this.stamped(response, &model),
-                            })
-                        }
+                        ModelDelta::Finished(response) => ModelDelta::Finished(match link.take() {
+                            Some(link) => this.linked(response, &model, link),
+                            None => this.stamped(response, &model),
+                        }),
                         other => other,
                     })
                 })

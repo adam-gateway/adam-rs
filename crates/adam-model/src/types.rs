@@ -330,6 +330,10 @@ pub struct ResponseLink {
     /// The fingerprint of the history the provider read to make it, and its output (hex SHA-256).
     /// Empty until the client that made the request has set it, and then never matches.
     pub prefix: String,
+    /// The fingerprint of the tools of the request that made it (hex SHA-256), when the provider said a later request may name
+    /// them instead of listing them again (`"tools": "previous"`, adam-gateway).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tools: Option<String>,
 }
 
 impl ResponseLink {
@@ -338,6 +342,7 @@ impl ResponseLink {
         Self {
             id: id.into(),
             prefix: prefix.into(),
+            tools: None,
         }
     }
 }

@@ -115,6 +115,8 @@ base64 = "0.22"
 bytes = "1"
 # The signed wire's refusal is CBOR (adam-model-http reads its code); already in the tree under adam-cose-stream.
 ciborium = "0.2"
+# A model request body as gzip (adam-model-http): already in the tree under zip.
+flate2 = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 clap = { version = "4", default-features = false, features = ["std", "derive"] }
 # The turn signature of ADR 0068 (adam-core): pure Rust, so the engine's tree, which may hold no `ring`

@@ -32,6 +32,7 @@ tracing.workspace = true
 [dev-dependencies]
 adam-core.workspace = true
 adam-model-testkit.workspace = true
+flate2.workspace = true
 jiff.workspace = true
 wiremock.workspace = true
 

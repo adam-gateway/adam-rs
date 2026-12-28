@@ -2,6 +2,9 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
+use std::io::Write as _;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, SystemTime};
 
 use adam_model::{
@@ -9,10 +12,21 @@ use adam_model::{
     ModelError, OVER_LIMIT_SLUG, Park, PromptStatement, Refusal, Rejection,
 };
 use bytes::Bytes;
-use reqwest::header::{ACCEPT, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue};
+use reqwest::header::{
+    ACCEPT, ACCEPT_ENCODING, CONTENT_ENCODING, CONTENT_TYPE, HeaderMap, HeaderName, HeaderValue,
+};
 use secrecy::ExposeSecret;
 
 use crate::{ExtraRoots, HttpConfigError, ca_error, endpoint_for_logs, endpoint_id, errors};
+
+/// The media type of a request body.
+const JSON: &str = "application/json";
+
+/// The one encoding a body is sent in.
+const GZIP: &str = "gzip";
+
+/// A smaller body is sent as it is: gzip would gain nothing worth the work.
+const MIN_GZIP_BYTES: usize = 1024;
 
 /// What a wire says of its endpoint when it builds one ([`HttpEndpoint::new`]).
 #[derive(Debug, Clone, Copy)]
@@ -49,6 +63,10 @@ pub struct HttpEndpoint {
     endpoint: String,
     credentials: DynCredentials,
     timeout: Duration,
+    /// Whether a body may be sent as gzip ([`with_gzip`](Self::with_gzip)).
+    gzip: bool,
+    /// Whether the endpoint said it reads gzip (`Accept-Encoding: gzip` on an answer). Shared by the clones.
+    reads_gzip: Arc<AtomicBool>,
 }
 
 impl fmt::Debug for HttpEndpoint {
@@ -158,6 +176,8 @@ impl HttpEndpoint {
             endpoint: endpoint_id(settings.endpoint_prefix, base),
             credentials,
             timeout: settings.timeout,
+            gzip: false,
+            reads_gzip: Arc::default(),
         })
     }
 
@@ -189,6 +209,46 @@ impl HttpEndpoint {
     pub fn with_credentials(mut self, credentials: DynCredentials) -> Self {
         self.credentials = credentials;
         self
+    }
+
+    /// Send a JSON body as gzip once an answer of the endpoint said it reads it (`Accept-Encoding: gzip`, RFC 7694). **Off by
+    /// default.** Until then, and again after a refusal that does not say it, bodies go as they are; a body refused for its
+    /// encoding is sent once more as it is. Only for credentials that do not sign the body: they are asked about the plain bytes.
+    #[must_use]
+    pub fn with_gzip(mut self, on: bool) -> Self {
+        self.gzip = on;
+        self
+    }
+
+    /// `body` as gzip, when the endpoint reads it and the body is large enough to gain.
+    fn pack(&self, body: &[u8], content_type: &str) -> Option<Bytes> {
+        if !self.gzip
+            || body.len() < MIN_GZIP_BYTES
+            || content_type != JSON
+            || !self.reads_gzip.load(Ordering::Relaxed)
+        {
+            return None;
+        }
+        let mut encoder = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+        // Writing to a `Vec` does not fail; if it ever did, the plain body is as good.
+        encoder.write_all(body).ok()?;
+        encoder.finish().ok().map(Bytes::from)
+    }
+
+    /// Whether `response` says the endpoint reads gzip; remembered for the next bodies. A refusal that says nothing may come from
+    /// something in front of the endpoint, so it changes nothing here.
+    fn note_encodings(&self, response: &reqwest::Response) -> bool {
+        let reads = response
+            .headers()
+            .get_all(ACCEPT_ENCODING)
+            .iter()
+            .filter_map(|value| value.to_str().ok())
+            .flat_map(|value| value.split(','))
+            .any(|coding| coding.trim().eq_ignore_ascii_case(GZIP));
+        if reads || response.status().is_success() {
+            self.reads_gzip.store(reads, Ordering::Relaxed);
+        }
+        reads
     }
 
     /// Trust `roots` for the endpoint, beside the default roots (`MODEL_CA_FILE`, ADR 0067). The
@@ -234,8 +294,7 @@ impl HttpEndpoint {
     /// A classed [`ModelError`].
     pub async fn post_tier(&self, post: Post<'_>) -> Result<reqwest::Response, ModelError> {
         let url = self.url.clone();
-        self.send_to(url, Method::Post, "application/json", post, true)
-            .await
+        self.send_to(url, Method::Post, JSON, post, true).await
     }
 
     /// [`post`](Self::post) for another call on the same endpoint: `method` on the endpoint's URL
@@ -254,8 +313,7 @@ impl HttpEndpoint {
         post: Post<'_>,
     ) -> Result<reqwest::Response, ModelError> {
         let url = format!("{}{suffix}", self.url);
-        self.send_to(url, method, "application/json", post, false)
-            .await
+        self.send_to(url, method, JSON, post, false).await
     }
 
     /// [`request`](Self::request) for another resource of the same API: `method` on the base URL
@@ -302,7 +360,7 @@ impl HttpEndpoint {
         let call = CredentialRequest {
             method: method.as_str(),
             url: &url,
-            content_type: "application/json",
+            content_type: JSON,
             attempt: 0,
             run: post.run,
             prompt_statement: post.prompt_statement,
@@ -336,8 +394,13 @@ impl HttpEndpoint {
             Method::Post => Bytes::copy_from_slice(post.body),
         };
         let call_headers = request_headers(post.headers)?;
+        let mut packed = match method {
+            Method::Get => None,
+            Method::Post => self.pack(&body, content_type),
+        };
         let mut attempt = 0;
         let response = loop {
+            let mut sent_packed = false;
             let call = CredentialRequest {
                 method: method.as_str(),
                 url: &url,
@@ -367,9 +430,13 @@ impl HttpEndpoint {
                     .header(CONTENT_TYPE, signed.content_type())
                     .body(Bytes::copy_from_slice(signed.bytes()));
             } else if method == Method::Post {
-                request = request
-                    .header(CONTENT_TYPE, content_type)
-                    .body(body.clone());
+                request = request.header(CONTENT_TYPE, content_type);
+                request = if let Some(packed) = &packed {
+                    sent_packed = true;
+                    request.header(CONTENT_ENCODING, GZIP).body(packed.clone())
+                } else {
+                    request.body(body.clone())
+                };
             }
             if post.streaming {
                 request = request.header(ACCEPT, "text/event-stream");
@@ -384,6 +451,18 @@ impl HttpEndpoint {
                     ModelError::transient(format!("no response within {:?}", self.timeout))
                 })?
                 .map_err(transport_error)?;
+            let reads_gzip = self.note_encodings(&response);
+            // The endpoint stopped reading gzip (an older version is back), or the body unpacks to more than it takes that way.
+            if sent_packed
+                && matches!(response.status().as_u16(), 400 | 413 | 415)
+                && (!reads_gzip || response.status() == reqwest::StatusCode::PAYLOAD_TOO_LARGE)
+            {
+                if !reads_gzip {
+                    self.reads_gzip.store(false, Ordering::Relaxed);
+                }
+                packed = None;
+                continue;
+            }
             if response.status() != reqwest::StatusCode::UNAUTHORIZED || attempt > 0 {
                 break response;
             }
@@ -490,9 +569,20 @@ impl HttpEndpoint {
                 }
             }
         }
-        Err(errors::from_http(status, retry_after, &text))
+        let error = errors::from_http(status, retry_after, &text);
+        Err(if errors::is_store_unavailable(&text) {
+            error.with_source(StoreUnavailable)
+        } else {
+            error
+        })
     }
 }
+
+/// The source of a [`ModelError::Transient`] whose endpoint could not read its stored responses (adam-gateway's
+/// `response_store_unavailable`): a call that names no stored response does not need them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+#[error("the endpoint could not read its stored responses")]
+pub struct StoreUnavailable;
 
 /// The HTTP client of the model endpoint: `headers` on every request, no redirect, and `roots`
 /// trusted beside the default roots.

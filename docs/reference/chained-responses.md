@@ -6,4 +6,5 @@ keeps each response at the provider and chains the next request to it. So a turn
 
 - [What a request sends](chained-responses/request.md)
 - [When the provider forgot or stores nothing](chained-responses/recovery.md), [or ignores the id](chained-responses/ignored-id.md)
+- [The same tools, once](chained-responses/same-tools.md)
 - [Signed prompts, what is not chained, savings](chained-responses/notes.md)
