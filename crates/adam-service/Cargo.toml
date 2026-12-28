@@ -86,7 +86,7 @@ url.workspace = true
 
 [dev-dependencies]
 # The leaf's tests: a key and a certificate, and a gateway that keeps what it was sent.
-ring.workspace = true
+aws-lc-rs.workspace = true
 wiremock.workspace = true
 adam-person = { workspace = true, features = ["testkit"] }
 opentelemetry_sdk = { workspace = true, features = ["testing"] }

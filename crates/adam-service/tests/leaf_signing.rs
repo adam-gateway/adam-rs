@@ -327,10 +327,11 @@ impl LeafSource for InMemory {
     fn leaf(&self) -> LeafFuture<'_> {
         Box::pin(async {
             let key = SigningKey::generate().unwrap();
-            let signer =
-                ring::signature::Ed25519KeyPair::generate_pkcs8(&ring::rand::SystemRandom::new())
-                    .unwrap();
-            let signer = ring::signature::Ed25519KeyPair::from_pkcs8(signer.as_ref()).unwrap();
+            let signer = aws_lc_rs::signature::Ed25519KeyPair::generate_pkcs8(
+                &aws_lc_rs::rand::SystemRandom::new(),
+            )
+            .unwrap();
+            let signer = aws_lc_rs::signature::Ed25519KeyPair::from_pkcs8(signer.as_ref()).unwrap();
             let now = jiff::Timestamp::now();
             let cert = certificate(
                 &signer,
@@ -457,8 +458,11 @@ const MEDIA: &str = "application/vnd.another.cose+cbor-seq; v=1";
 fn expect<'a>() -> Expect<'a> {
     Expect {
         media_type: MEDIA,
+        audience: "",
         method: "POST",
         path: "/openai/v1/responses",
+        query: None,
+        contract: None,
         now: jiff::Timestamp::now().as_second(),
         max_lifetime: 900,
         max_total: 1 << 20,

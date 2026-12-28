@@ -305,6 +305,54 @@ async fn in_envelope_mode_the_user_is_the_envelope_owner() {
     assert!(!read(&bob, &id).await, "bob does not see alice's task");
 }
 
+/// What a person does for an account is kept apart from their own, and a stamp must say the same as the envelope.
+#[tokio::test]
+async fn an_envelope_that_names_an_account_is_the_person_in_that_account() {
+    let w = world(IdentityMode::Envelope).await;
+    let alice = w.idp.person("alice", "phone").await;
+    let agent = w.client(w.idp.leaf("agent", "agent-x", "chat").await);
+    let envelope = |message: &str, text: &str| {
+        alice.envelope_for(
+            Some("acc_1"),
+            AUDIENCE,
+            AGENT,
+            "t",
+            message,
+            &parts(text),
+            &json!({}),
+            now(),
+        )
+    };
+    let send = |stamp: &str, message: &str| {
+        send_input(
+            stamp,
+            "t",
+            now(),
+            message,
+            "hello",
+            Some(envelope(message, "hello")),
+        )
+    };
+    let id = sent(&agent, send("", "m1")).await.unwrap();
+    sent(&agent, send("account:acc_1:alice", "m2"))
+        .await
+        .unwrap();
+    for wrong in ["alice", "account:acc_2:alice", "account:acc_1:bob"] {
+        assert!(sent(&agent, send(wrong, "m3")).await.is_err(), "{wrong}");
+    }
+    assert_eq!(w.tasks(), 2);
+    let read = |envelope| {
+        let args = get_args("", "t", now(), &id, Some(envelope));
+        let agent = agent.clone();
+        async move { agent.procedures().get_task(&args).await.is_ok() }
+    };
+    assert!(read(envelope("m", "x")).await);
+    assert!(
+        !read(envelope_of(&alice, "t", "m", "x")).await,
+        "alice's own calls do not find what she did in the account"
+    );
+}
+
 #[tokio::test]
 async fn every_app_a_person_uses_signs_an_envelope() {
     let w = world(IdentityMode::Envelope).await;

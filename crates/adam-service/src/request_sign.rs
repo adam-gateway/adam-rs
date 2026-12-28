@@ -115,8 +115,8 @@ mod tests {
     use adam_request_verify::sign::{Signer, seal};
     use adam_request_verify::testkit::{FixedClock, MemoryStore};
     use adam_request_verify::verify::{Limits, Plan, Policy, ReqView, Verifier};
-    use ring::rand::SystemRandom;
-    use ring::signature::{Ed25519KeyPair, KeyPair};
+    use aws_lc_rs::rand::SystemRandom;
+    use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 
     const NOW: i64 = 1_800_000_000;
     const KID: [u8; 8] = *b"\x01\x02\x03\x04\x05\x06\x07\x08";
@@ -174,6 +174,7 @@ mod tests {
             request_signature: Some(signature),
             stream_header: None,
             content_type: None,
+            contract: None,
             has_body: true,
             content_length: None,
         };

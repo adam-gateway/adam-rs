@@ -10,8 +10,8 @@ use adam_request_verify::cose::Key;
 use adam_request_verify::sign::{Signer, seal};
 use adam_request_verify::testkit::{FixedClock, MemoryStore};
 use adam_request_verify::verify::{Limits, Plan, Policy, ReqView, Verifier};
-use ring::rand::SystemRandom;
-use ring::signature::{Ed25519KeyPair, KeyPair};
+use aws_lc_rs::rand::SystemRandom;
+use aws_lc_rs::signature::{Ed25519KeyPair, KeyPair};
 use secrecy::SecretString;
 
 const NOW: i64 = 1_800_000_000;
@@ -95,6 +95,7 @@ async fn every_request_of_a_signed_endpoint_verifies_for_the_request_as_sent() {
     let origin = origin.split("/thread-tools").next().unwrap();
     for request in &seen {
         let view = ReqView {
+            contract: None,
             method: &request.method,
             addr: None,
             path: &request.path,
@@ -145,6 +146,7 @@ async fn a_signature_does_not_verify_for_another_body() {
     let origin = server.url("thread-1");
     let origin = origin.split("/thread-tools").next().unwrap();
     let view = ReqView {
+        contract: None,
         method: "POST",
         addr: None,
         path: &post.path,

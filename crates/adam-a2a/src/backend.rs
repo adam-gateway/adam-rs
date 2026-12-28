@@ -42,6 +42,11 @@ pub const PROJECT_WAITS: [&str; 4] = [
     "project_pledge_required",
 ];
 
+/// The values of [`WAIT_METADATA_KEY`] for a run that a limit of the account that pays for it stopped (HTTP 402),
+/// `input-required` like the ones of [`PROJECT_WAITS`]: the member's cap of the month is reached, or the account has
+/// nothing left. They are the gateway's own slugs (`adam_model::ACCOUNT_STOP_SLUGS`).
+pub const ACCOUNT_WAITS: [&str; 2] = ["account_member_limit_reached", "account_exhausted"];
+
 /// The key of the same metadata that holds the wait the gateway asked for, in whole seconds.
 pub const RETRY_AFTER_METADATA_KEY: &str = "adam.retry_after_secs";
 
