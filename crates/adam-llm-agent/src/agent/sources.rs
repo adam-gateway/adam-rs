@@ -567,4 +567,24 @@ mod late_tools_tests {
         let names: Vec<&str> = kept.array.iter().map(|t| t.name.as_str()).collect();
         assert_eq!(names, ["a", "b"], "a declared model keeps the array whole");
     }
+
+    /// A conversation that goes on after a new release: a tool that only reads differently is still the same tool, so nothing
+    /// is narrowed. A tool that is gone narrows the choice to the others.
+    #[test]
+    fn a_new_description_narrows_nothing_and_a_tool_that_is_gone_does() {
+        let fixed = [tool("a"), tool("b")];
+        let mut reworded = tool("b");
+        reworded.description = "says it better".into();
+        let settled = settle_tools(
+            &[tool("a"), reworded],
+            &[],
+            &fixed,
+            &[],
+            true,
+            &ToolChoice::Auto,
+        );
+        assert_eq!(settled.choice, ToolChoice::Auto);
+        let settled = settle_tools(&[tool("a")], &[], &fixed, &[], true, &ToolChoice::Auto);
+        assert_eq!(settled.choice, ToolChoice::Allowed(vec!["a".into()]));
+    }
 }

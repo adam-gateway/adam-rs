@@ -320,7 +320,9 @@ pub struct ModelProfile {
     /// loop uses to give a run a tool after its first call without changing the `tools` array.
     /// Only `true` sends it: absent or `false`, the tool is a suffix of the array, as on chat
     /// completions. An endpoint that does not know the item refuses the whole request (llama.cpp:
-    /// "Cannot determine type of 'item'"), so it is never assumed from the endpoint's name.
+    /// "Cannot determine type of 'item'"), so it is never assumed from the endpoint's name. The same answer decides
+    /// the `allowed_tools` choice, which llama.cpp refuses too: without `true` a narrowed request lists the allowed
+    /// tools alone.
     pub additional_tools: Option<bool>,
     /// Members merged into this model's requests only; never one the runtime owns
     /// ([`RESERVED_EXTRA_BODY_KEYS`]).
