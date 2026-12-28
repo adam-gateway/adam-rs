@@ -7,6 +7,9 @@
 </picture>
 </h1>
 
+[![Security scan](https://github.com/vymalo/another-adam-rs/actions/workflows/security.yml/badge.svg?branch=main)](https://github.com/vymalo/another-adam-rs/actions/workflows/security.yml)
+[![ISO/IEC 27001: in preparation](https://img.shields.io/badge/ISO%2FIEC%2027001-in%20preparation-lightgrey)](SECURITY.md#how-we-check-this-repository)
+
 adam-rs is a Rust framework for **durable AI agents**. Every step is saved, so a dead worker loses nothing and another resumes the run. Agents are **Markdown folders**, speak **A2A 1.0** and use any OpenAI-compatible model.
 
 ```sh
