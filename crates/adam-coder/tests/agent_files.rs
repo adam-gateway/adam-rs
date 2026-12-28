@@ -905,6 +905,33 @@ async fn a_persons_additions_are_said_as_they_were_written() {
     assert!(own < added);
 }
 
+/// The person's `compaction:` (ADR 0119) is the coder's: it is the only key of the additions' front
+/// matter that is used.
+#[tokio::test]
+async fn a_persons_additions_say_when_the_history_is_summarised() {
+    let folder = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(folder.path().join("agent")).unwrap();
+    std::fs::write(
+        folder.path().join("agent/instructions.md"),
+        "---\nname: k-1\ndescription: x\ncompaction: {when: early, keep: dates}\n---\n\nHi.\n",
+    )
+    .unwrap();
+    let files = AgentFiles::load(None).unwrap();
+    assert_eq!(
+        files.def().unwrap().compaction(),
+        adam_model::CompactionPoint::Normal
+    );
+    let def = files
+        .with_additions(Some(folder.path()))
+        .unwrap()
+        .def()
+        .unwrap();
+    assert_eq!(def.compaction(), adam_model::CompactionPoint::Early);
+    let key = def.manifest().frontmatter.compaction.as_ref().unwrap();
+    assert_eq!(key.keep(), Some("dates"));
+    assert_ne!(def.name(), "k-1");
+}
+
 #[tokio::test]
 async fn editing_the_folder_changes_what_the_model_is_sent() {
     let fx = Fixture::with(|s| {

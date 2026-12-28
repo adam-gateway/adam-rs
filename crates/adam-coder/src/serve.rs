@@ -791,6 +791,8 @@ pub async fn serve(
     let sessions = helpers.child_sessions();
     // The files' schedules (ADR 0060), run by the roles that run workers.
     let schedules = helpers.manifest().schedules.clone();
+    // When the files say the history is summarised (`compaction/v1`): the card's default.
+    let compaction = helpers.compaction();
 
     // What the person may do on a repository, asked before a clone or a push: with a lease key, a
     // process that runs workers refuses the work of a person GitHub does not allow it for, and
@@ -920,6 +922,7 @@ pub async fn serve(
         // The card lists `access-tier/v1` with all four tiers: the backend reads the tier a message
         // names, refuses a bad one and says the tier a task works under.
         .access_tiers(crate::tier::honoured_up_to(config.max_access_tier))
+        .compaction(compaction)
         // The card lists the commands of the files and the prompts of the MCP servers (`commands/v1`);
         // the backend expands a message that names one before it is stored.
         .commands(commands);

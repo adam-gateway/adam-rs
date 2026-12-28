@@ -375,6 +375,9 @@ pub async fn agents(
     // with the effective limits, so every role that serves A2A lists and serves the same.
     let sessions = def.child_sessions();
     let schedules = def.manifest().schedules.clone();
+    // When the folder says its history is summarised (`compaction/v1`): the card's default, from the
+    // files alone.
+    let compaction = def.compaction();
     // The largest upload the card lists (`uploads/v1`): the folder's `limits.max_inline_upload_bytes`;
     // without it the environment's and then the default are used by `serve`.
     let uploads_inline_max_bytes = def
@@ -498,6 +501,7 @@ pub async fn agents(
     let agents = agents
         .card_if(card)
         .inbound(adam_a2a_runtime::vymalo_inbound)
+        .compaction(compaction)
         .commands(commands);
     let agents = match uploads_inline_max_bytes {
         Some(bytes) => agents.uploads_inline_max_bytes(bytes),

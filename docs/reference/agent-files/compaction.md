@@ -24,5 +24,8 @@ It is a prompt, not a subagent: `subagent_start` does not offer it, and it does 
 | Other keys, `skills/`, `subagents/`, `mcp.json` | ignored, with a warning. `description` is optional |
 | `a2a:`, or an empty body | an error: the agent does not start |
 
+To move the moment, or to add words and keep the built-in prompt, use the
+[`compaction:` key](compaction-key.md).
+
 The loop still limits a summary to 4,096 tokens and 16 KiB. Code, not the prompt, adds the plan, the pinned
 results and the skills and tools the run loaded.

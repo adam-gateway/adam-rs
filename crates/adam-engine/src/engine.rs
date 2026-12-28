@@ -2397,6 +2397,10 @@ fn refuse_level_in_session(say: &Say) -> Result<(), EngineError> {
 /// to clear the level an earlier message asked for.
 const REASONING_KEY: &str = adam_llm_agent::REASONING_EFFORT_CONTEXT_KEY;
 
+/// The metadata key a [`Say::compaction`] travels under, and the context key the agent reads
+/// ([`adam_llm_agent::COMPACTION_CONTEXT_KEY`]): `{"when": "<point>"}`, or `null` for the agent's own.
+const COMPACTION_KEY: &str = adam_llm_agent::COMPACTION_CONTEXT_KEY;
+
 /// How the engine's backend reads a message: as [`default_inbound`] does, and the model the message
 /// names (its metadata under [`MODEL_KEY`]) goes into the run's context. Only this engine reads it
 /// there: a served agent's front does not, so a remote caller cannot pick a run's model.
@@ -2461,6 +2465,13 @@ fn inbound(message: &Message) -> Result<adam_runtime::Inbound, String> {
             }
         }
         None => {}
+    }
+    if let Some(entry) = message
+        .metadata
+        .as_ref()
+        .and_then(|metadata| metadata.get(COMPACTION_KEY))
+    {
+        context.insert(COMPACTION_KEY.to_owned(), entry.clone());
     }
     if let (false, Some(payload)) = (context.is_empty(), inbound.payload.as_object_mut()) {
         // `vymalo_inbound` has put its own context in: add to it.
@@ -2543,6 +2554,15 @@ fn message(say: &Say) -> Message {
         }
         (None, None) => {}
     }
+    if let Some(ask) = say.compaction {
+        metadata.insert(
+            COMPACTION_KEY.to_owned(),
+            ask.point().map_or(
+                serde_json::Value::Null,
+                |point| serde_json::json!({ "when": point.as_str() }),
+            ),
+        );
+    }
     if let Some(prompt) = &say.prompt_statement
         && let Ok(entry) = serde_json::to_value(prompt)
     {
@@ -2587,6 +2607,24 @@ mod tests {
                 .get("context")
                 .is_none_or(|c| c.get(REASONING_KEY).is_none())
         );
+    }
+
+    /// A `Say` that says when its conversation is summarised carries it under the key the agent
+    /// reads, and the agent's own as the `null` that deletes an earlier choice.
+    #[test]
+    fn a_say_carries_when_its_conversation_is_summarised() {
+        use adam_model::{CompactionAsk, CompactionPoint};
+        for (ask, expected) in [
+            (
+                CompactionAsk::At(CompactionPoint::Early),
+                json!({"when": "early"}),
+            ),
+            (CompactionAsk::AgentDefault, Value::Null),
+        ] {
+            let got = inbound(&message(&Say::new("hi").with_compaction(ask))).expect("an inbound");
+            let context = got.payload["context"].as_object().expect("a context");
+            assert_eq!(context.get(COMPACTION_KEY), Some(&expected));
+        }
     }
 
     /// A `Say` that names an access tier carries it into the run's context under the key the agent

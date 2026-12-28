@@ -10,6 +10,7 @@ Goal: agents, skills and more in plain Markdown, tools in code through macros. W
 - [Layout](agent-files/layout.md) and [discovery rules](agent-files/discovery.md)
 - [The `general` subagent](agent-files/general-subagent.md)
 - [The `compaction` subagent](agent-files/compaction.md): how the history is summarised
+- [The `compaction:` key](agent-files/compaction-key.md): when it is, and what the summary must keep
 - [Build time: `build.rs` and `include_agent!`](agent-files/build-time.md)
 - [Run-time folders](agent-files/run-time-folders.md)
 

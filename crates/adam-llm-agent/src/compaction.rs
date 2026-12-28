@@ -9,7 +9,7 @@
 //! line of the loop's own: text that is copied has every line that starts with `[` escaped
 //! ([`escape_lines`]), so it cannot forge a marker, a truncation marker or a pointer line.
 
-use adam_model::{ContentPart, Message};
+use adam_model::{CompactionPoint, ContentPart, Message};
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 
@@ -272,6 +272,42 @@ pub(crate) fn budget(
     match (from_window, from_limit) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (a, b) => a.or(b),
+    }
+}
+
+/// The history limit of a run that summarises at `point`: [`CompactionPoint::Late`] doubles
+/// [`Limits::max_history_tokens`](crate::Limits), and only when the model's window is known, because
+/// the window is then what still bounds the history. With no window the limit is all there is, and
+/// `late` is `normal`.
+pub(crate) fn history_limit(point: CompactionPoint, max_history_tokens: u32, window: bool) -> u32 {
+    match point {
+        CompactionPoint::Late if window => max_history_tokens.saturating_mul(2),
+        CompactionPoint::Early | CompactionPoint::Normal | CompactionPoint::Late => {
+            max_history_tokens
+        }
+    }
+}
+
+/// The fewest tokens an early budget is: below that a summary costs more than it saves.
+pub(crate) const EARLY_MIN_TOKENS: usize = 20_000;
+
+/// The budget of [`CompactionPoint::Early`]: half of what `normal` leaves to the history once the
+/// instructions and the tools (`fixed_chars`) are paid, at least [`EARLY_MIN_TOKENS`] and never
+/// more than `normal`. The fixed part is left out of the halving because no summary shrinks it.
+pub(crate) fn early_budget(normal: usize, fixed_chars: usize) -> usize {
+    let fixed = fixed_chars.div_ceil(4).min(normal);
+    (fixed + (normal - fixed) / 2)
+        .max(EARLY_MIN_TOKENS)
+        .min(normal)
+}
+
+/// The words a summary request ends with: the agent's own words for what the summary must keep, when
+/// it has some, then `prompt`. The prompt stays last, so a summary request is still recognised by
+/// what it ends with ([`COMPACTION_TURN`]).
+pub(crate) fn request_words(keep: Option<&str>, prompt: &str) -> String {
+    match keep {
+        Some(keep) => format!("The summary must also keep: {keep}\n\n{prompt}"),
+        None => prompt.to_owned(),
     }
 }
 
@@ -1195,6 +1231,27 @@ mod tests {
             m.push(Message::tool_result(format!("c{i}"), "x".repeat(size)));
         }
         m
+    }
+
+    #[test]
+    fn an_early_budget_halves_the_history_and_not_the_fixed_part() {
+        assert_eq!(early_budget(200_000, 0), 100_000);
+        // 10,000 tokens of instructions and tools are paid in full: half of the other 190,000.
+        assert_eq!(early_budget(200_000, 40_000), 105_000);
+        // Never under the floor, never over the budget it is made from.
+        assert_eq!(early_budget(30_000, 0), EARLY_MIN_TOKENS);
+        assert_eq!(early_budget(15_000, 0), 15_000);
+        assert_eq!(early_budget(1, 400_000), 1);
+    }
+
+    #[test]
+    fn a_late_limit_is_double_only_under_a_known_window() {
+        use CompactionPoint::{Early, Late, Normal};
+        assert_eq!(history_limit(Late, 200_000, true), 400_000);
+        assert_eq!(history_limit(Late, 200_000, false), 200_000);
+        assert_eq!(history_limit(Late, 0, true), 0, "no limit stays none");
+        assert_eq!(history_limit(Early, 200_000, true), 200_000);
+        assert_eq!(history_limit(Normal, 200_000, true), 200_000);
     }
 
     #[test]

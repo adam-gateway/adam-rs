@@ -7,15 +7,18 @@ use crate::diagnostic::Sink;
 use crate::frontmatter::{Split, clean_body, key_line};
 use crate::manifest::{COMPACTION_SUBAGENT, RemoteAuth};
 use crate::schema::{
-    AgentFrontmatter, DEFAULT_RETRY_BACKOFF, MAX_INLINE_UPLOAD_BYTES_LIMIT, MAX_MINUTES_LIMIT,
-    MAX_OPEN_SESSIONS_LIMIT, MAX_PARALLEL_LIMIT, MAX_PROCESSES_LIMIT, MAX_RETRY_ATTEMPTS,
-    MAX_RETRY_BACKOFF, MAX_SESSION_ROUNDS_LIMIT, MAX_WORKING_SESSIONS_LIMIT, ModelRef,
-    RETRY_CLASS_NAMES, SiMemoryKey, ToolList, ToolsLoading, check_references, is_agent_name,
-    is_env_name, is_retry_tool_name, is_tool_name, retry_duration,
+    AgentFrontmatter, CompactionKey, DEFAULT_RETRY_BACKOFF, MAX_COMPACTION_KEEP_CHARS,
+    MAX_INLINE_UPLOAD_BYTES_LIMIT, MAX_MINUTES_LIMIT, MAX_OPEN_SESSIONS_LIMIT, MAX_PARALLEL_LIMIT,
+    MAX_PROCESSES_LIMIT, MAX_RETRY_ATTEMPTS, MAX_RETRY_BACKOFF, MAX_SESSION_ROUNDS_LIMIT,
+    MAX_WORKING_SESSIONS_LIMIT, ModelRef, RETRY_CLASS_NAMES, SiMemoryKey, ToolList, ToolsLoading,
+    check_references, is_agent_name, is_env_name, is_retry_tool_name, is_tool_name, retry_duration,
 };
 
 /// The words `urgency:` takes: `adam_model::Urgency::as_str` (a unit test keeps the two equal).
 pub(crate) const URGENCY_WORDS: &[&str] = &["interactive", "deferred", "bulk"];
+
+/// The words of `compaction:` (ADR 0119): `adam_model::CompactionPoint`'s, which a test keeps equal.
+pub(crate) const COMPACTION_WORDS: &[&str] = &["early", "normal", "late"];
 
 /// The most characters GitHub Copilot accepts in an agent prompt. Verified 2026-09-29,
 /// <https://docs.github.com/en/copilot/reference/custom-agents-configuration>.
@@ -231,6 +234,40 @@ pub(crate) fn parse_agent_file(
         body,
         remote,
     })
+}
+
+/// `compaction:` (ADR 0119): one of the three words, known options only, and words of its own that
+/// fit a request. Every fault is an error: a setting that was misread would cost money or memory
+/// with nobody told.
+fn check_compaction_key(sink: &mut Sink<'_>, line: Option<u32>, key: &CompactionKey) {
+    if let Some(word) = key.when()
+        && !COMPACTION_WORDS.contains(&word)
+    {
+        sink.error(
+            line,
+            format!(
+                "`compaction` is `early`, `normal` or `late` (when the history is summarised); it is `{word}`"
+            ),
+        );
+    }
+    if let Some(chars) = key.keep().map(|text| text.chars().count())
+        && chars > MAX_COMPACTION_KEEP_CHARS
+    {
+        sink.error(
+            line,
+            format!(
+                "`compaction.keep` is at most {MAX_COMPACTION_KEEP_CHARS} characters; it has {chars}"
+            ),
+        );
+    }
+    if let CompactionKey::Options(options) = key {
+        for name in options.extra.keys() {
+            sink.error(
+                line,
+                format!("unknown key `compaction.{name}`; expected one of: when, keep"),
+            );
+        }
+    }
 }
 
 /// The `compaction` subagent is only a prompt, asked of the agent's own model with the agent's own
@@ -717,6 +754,9 @@ fn check_values(sink: &mut Sink<'_>, split: &Split<'_>, fm: &AgentFrontmatter, k
             ),
         );
     }
+    if let Some(compaction) = &fm.compaction {
+        check_compaction_key(sink, key_line(split, "compaction"), compaction);
+    }
     if let Some(n) = fm.limits.as_ref().and_then(|limits| limits.max_parallel)
         && !(1..=MAX_PARALLEL_LIMIT).contains(&n)
     {
@@ -921,6 +961,7 @@ fn remote_spec(
         ("limits", fm.limits.is_some()),
         ("vars", !fm.vars.is_empty()),
         ("si_memory", fm.si_memory.is_some()),
+        ("compaction", fm.compaction.is_some()),
     ]
     .into_iter()
     .filter_map(|(k, set)| set.then_some(k))
@@ -940,7 +981,7 @@ fn remote_spec(
 
 #[cfg(test)]
 mod tests {
-    use super::URGENCY_WORDS;
+    use super::{COMPACTION_WORDS, URGENCY_WORDS};
 
     /// The loader's words are the model crate's: a fourth urgency must be a decision here too.
     #[test]
@@ -950,5 +991,15 @@ mod tests {
             .map(|u| u.as_str())
             .collect();
         assert_eq!(URGENCY_WORDS, model.as_slice());
+    }
+
+    /// The same for when a history is summarised.
+    #[test]
+    fn the_compaction_words_are_the_models() {
+        let model: Vec<&str> = adam_model::CompactionPoint::ALL
+            .iter()
+            .map(|point| point.as_str())
+            .collect();
+        assert_eq!(COMPACTION_WORDS, model.as_slice());
     }
 }

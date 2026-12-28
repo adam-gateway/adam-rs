@@ -13,9 +13,9 @@ use adam_core::turn::DynTurnKeys;
 use adam_core::{RunId, RunStatus};
 use adam_error::report;
 use adam_model::{
-    Classify, DynModel, FinishReason, JobKey, JobPoll, JobScope, Mechanism, Message, ModelError,
-    ModelRequest, ModelResponse, PeakHours, PromptStatement, ReasoningEffort, ToolCall, ToolChoice,
-    ToolSpec, Urgency, UrgencyNote, UrgencyPolicy,
+    Classify, CompactionPoint, DynModel, FinishReason, JobKey, JobPoll, JobScope, Mechanism,
+    Message, ModelError, ModelRequest, ModelResponse, PeakHours, PromptStatement, ReasoningEffort,
+    ToolCall, ToolChoice, ToolSpec, Urgency, UrgencyNote, UrgencyPolicy,
 };
 use adam_plugin::{
     Decision, DeclarationError, EventSpec, HookSet, HookedCall, HookedCompaction, HookedEnd,
@@ -45,11 +45,12 @@ use crate::compaction::{
     RETRY_AFTER_TURNS,
 };
 use crate::conversation::{
-    ArtifactRef, ChildQuestion, Conversation, FixedSystem, LOCALE_CONTEXT_KEY, LimitHit, LimitKind,
-    Loaded, Loader, MODEL_CONTEXT_KEY, ModelSwitch, PendingQuestion, PendingRemote, PendingRun,
-    PendingSession, PendingWait, REASONING_EFFORT_CONTEXT_KEY, Repeats, asks_to_close,
-    asks_to_edit, parse_context, parse_model_run, parse_prompt_statement, parse_root_run,
-    parse_root_step, parse_session, parse_user_text,
+    ArtifactRef, COMPACTION_CONTEXT_KEY, ChildQuestion, Conversation, FixedSystem,
+    LOCALE_CONTEXT_KEY, LimitHit, LimitKind, Loaded, Loader, MODEL_CONTEXT_KEY, ModelSwitch,
+    PendingQuestion, PendingRemote, PendingRun, PendingSession, PendingWait,
+    REASONING_EFFORT_CONTEXT_KEY, Repeats, asks_to_close, asks_to_edit, parse_context,
+    parse_model_run, parse_prompt_statement, parse_root_run, parse_root_step, parse_session,
+    parse_user_text,
 };
 use crate::events::EventRegistry;
 use crate::history::{RunChars, record_shortenings_from};
@@ -326,6 +327,11 @@ pub struct LlmAgent {
     /// What a summary request ends with: [`COMPACTION_TURN`], or the agent's own
     /// ([`LlmAgentBuilder::compaction_prompt`]).
     compaction_prompt: Arc<str>,
+    /// When the history is summarised unless a message says otherwise
+    /// ([`LlmAgentBuilder::compaction`]).
+    compaction: CompactionPoint,
+    /// The agent's own words for what a summary must keep ([`LlmAgentBuilder::compaction_keep`]).
+    compaction_keep: Option<Arc<str>>,
     tools: Vec<DynTool>,
     sources: Vec<DynToolSource>,
     index: HashMap<String, usize>,
@@ -523,6 +529,8 @@ impl LlmAgent {
             catalog: None,
             tail: None,
             compaction_prompt: Arc::from(COMPACTION_TURN),
+            compaction: CompactionPoint::default(),
+            compaction_keep: None,
             tools: Vec::new(),
             sources: Vec::new(),
             limits: Limits::default(),

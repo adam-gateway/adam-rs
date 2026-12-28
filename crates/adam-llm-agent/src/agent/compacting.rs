@@ -3,18 +3,49 @@
 use super::*;
 
 impl LlmAgent {
-    /// The budget of the history, in tokens (see [`compaction::budget`]).
-    pub(super) fn history_budget(&self, state: &Conversation) -> Option<usize> {
+    /// When the history of `state` is summarised: what the conversation's newest choice says
+    /// (`compaction/v1`), else the agent's own (ADR 0119).
+    pub(super) fn compaction_point(&self, state: &Conversation) -> CompactionPoint {
+        context_compaction(&state.context).unwrap_or(self.compaction)
+    }
+
+    /// The window that bounds the history of `state`, when one is known.
+    fn history_window(&self, state: &Conversation) -> Option<u64> {
         let live = self.live_model(state);
-        compaction::budget(
-            compaction::effective_window(
-                self.model.context_window(live.alias),
-                self.session_config(state).and_then(|c| c.context_window),
-                live.max_output_tokens,
-            ),
+        compaction::effective_window(
+            self.model.context_window(live.alias),
+            self.session_config(state).and_then(|c| c.context_window),
             live.max_output_tokens,
-            self.limits.max_history_tokens,
         )
+    }
+
+    /// The history limit of `state` at its compaction point ([`compaction::history_limit`]): what
+    /// old tool results are shortened at, too, so that `late` keeps them as long as the rest.
+    pub(super) fn history_limit(&self, state: &Conversation) -> u32 {
+        compaction::history_limit(
+            self.compaction_point(state),
+            self.limits.max_history_tokens,
+            self.history_window(state).is_some(),
+        )
+    }
+
+    /// The budget the history may never pass, in tokens (see [`compaction::budget`]): the window's
+    /// and the limit's, before an early point brings it forward.
+    fn full_budget(&self, state: &Conversation) -> Option<usize> {
+        compaction::budget(
+            self.history_window(state),
+            self.live_model(state).max_output_tokens,
+            self.history_limit(state),
+        )
+    }
+
+    /// The budget of the history, in tokens: where it is summarised.
+    pub(super) fn history_budget(&self, state: &Conversation) -> Option<usize> {
+        let full = self.full_budget(state)?;
+        Some(match self.compaction_point(state) {
+            CompactionPoint::Early => compaction::early_budget(full, self.fixed_chars()),
+            CompactionPoint::Normal | CompactionPoint::Late => full,
+        })
     }
 
     /// Characters a request holds besides the history: the instructions and the tools.
@@ -64,9 +95,11 @@ impl LlmAgent {
     /// Whether the committed state is due for a compaction: the estimate has reached the budget, and
     /// nothing says otherwise (a compaction at this very turn, a summary that failed a few turns ago).
     pub(super) fn compaction_due(&self, state: &Conversation) -> bool {
-        let Some(budget) = self.history_budget(state) else {
+        let (Some(budget), Some(full)) = (self.history_budget(state), self.full_budget(state))
+        else {
             return false;
         };
+        let estimate = self.estimated_tokens(state);
         state
             .compactions
             .last()
@@ -74,12 +107,17 @@ impl LlmAgent {
             && state
                 .compact_failed
                 .is_none_or(|at| state.turns >= at.saturating_add(RETRY_AFTER_TURNS))
-            && self.estimated_tokens(state) >= budget
+            && estimate >= budget
             // A compaction that leaves the request over the budget even with no summary would be
             // made again at once: the history is shortened instead.
             && self
                 .cut_for(state, CompactionReason::Budget)
-                .is_some_and(|cut| self.projected_tokens(state, cut.index) < budget)
+                .is_some_and(|cut| {
+                    let left = self.projected_tokens(state, cut.index);
+                    // An early budget that the newest turns fill on their own waits for the full
+                    // one, which an early history must respect like any other.
+                    left < budget || (estimate >= full && left < full)
+                })
     }
 
     /// The least the request holds after a cut at `at`: the instructions, the tools, the task and
@@ -185,7 +223,10 @@ impl LlmAgent {
                 described(&shortened_for_overflow(&state.messages[..cut.index])).into()
             }
         };
-        Arc::make_mut(&mut request.messages).push(Message::user_text(&*self.compaction_prompt));
+        Arc::make_mut(&mut request.messages).push(Message::user_text(compaction::request_words(
+            self.compaction_keep.as_deref(),
+            &self.compaction_prompt,
+        )));
         request.tools = self.specs.clone();
         request.tool_choice = ToolChoice::None;
         request.prompt_cache_key = ctx.conversation_id().map(prompt_cache_key);

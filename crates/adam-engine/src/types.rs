@@ -133,6 +133,10 @@ pub struct Say {
     /// ([`with_mode`](Self::with_mode), `agent-mode/v1`, ADR 0039); `None`: the folder's default, or
     /// the one an earlier message of the run named.
     pub mode: Option<String>,
+    /// When the history of this message's conversation is summarised
+    /// ([`with_compaction`](Self::with_compaction), `compaction/v1`, ADR 0119); `None`: as an
+    /// earlier message said, or the agent's own.
+    pub compaction: Option<adam_model::CompactionAsk>,
 }
 
 impl Say {
@@ -152,6 +156,7 @@ impl Say {
             tier: None,
             reasoning_effort: None,
             mode: None,
+            compaction: None,
         }
     }
 
@@ -216,6 +221,17 @@ impl Say {
     #[must_use]
     pub fn with_reasoning_effort(mut self, effort: adam_model::ReasoningEffort) -> Self {
         self.reasoning_effort = Some(effort);
+        self
+    }
+
+    /// Summarise the conversation's history as `ask` says (ADR 0119): early, normal or late, or back
+    /// at the agent's own point (`compaction:` of its folder). It holds for the conversation, its
+    /// next runs included, until a later message says otherwise. It never makes a message fail: no
+    /// model takes or refuses it, and in a child session it is the session's own history that it
+    /// speaks of.
+    #[must_use]
+    pub fn with_compaction(mut self, ask: adam_model::CompactionAsk) -> Self {
+        self.compaction = Some(ask);
         self
     }
 

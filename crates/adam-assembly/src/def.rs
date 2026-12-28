@@ -389,6 +389,8 @@ impl AgentDef {
     ///   placeholder, so no text a person writes can fail the bind or read a var.
     /// * A skill comes with the files it bundles. A name the agent already has keeps the agent's own
     ///   skill, and the answer names it, for the caller to log.
+    /// * Its `compaction:` (when the history is summarised, what the summary must keep, ADR 0119)
+    ///   replaces the agent's own.
     /// * Nothing else of `additions` is used: no name, card, tool, server, command or subagent.
     #[must_use]
     pub fn with_additions(mut self, additions: &Self, heading: &str) -> (Self, Vec<String>) {
@@ -398,6 +400,9 @@ impl AgentDef {
                 file: "additions".to_owned(),
                 body: format!("{heading}\n\n{}", text.trim()).replace("{{", "{{{{"),
             });
+        }
+        if let Some(compaction) = &additions.manifest.frontmatter.compaction {
+            self.manifest.frontmatter.compaction = Some(compaction.clone());
         }
         let mut kept = Vec::new();
         for skill in &additions.manifest.skills {
@@ -415,6 +420,19 @@ impl AgentDef {
         }
         self.manifest.skills.sort_by(|a, b| a.name.cmp(&b.name));
         (self, kept)
+    }
+
+    /// When the root agent's history is summarised (`compaction:` of its file, ADR 0119), `normal`
+    /// when it says nothing: the default a card lists (`compaction/v1`). A word the loader would
+    /// have refused, in a definition made in code, reads as `normal` here and fails the assembly.
+    pub fn compaction(&self) -> adam_model::CompactionPoint {
+        self.manifest
+            .frontmatter
+            .compaction
+            .as_ref()
+            .and_then(adam_agent_fs::CompactionKey::when)
+            .and_then(|word| word.parse().ok())
+            .unwrap_or_default()
     }
 
     /// Leave the server `name` out of the root agent's own (`mcp.json`), so that `connect_mcp` does not connect it and the model
@@ -1104,6 +1122,9 @@ pub(crate) struct Node {
     /// `urgency` of the agent's file (ADR 0098), as written, or its parent's when it says none: how
     /// long its model calls may wait when nobody waits for the run. The assembly checks the word.
     pub(crate) urgency: Option<String>,
+    /// `compaction:` of the agent's file (ADR 0119): when its history is summarised, as written,
+    /// and what the summary must keep. Its own only: a subagent does not take its parent's.
+    pub(crate) compaction_key: Option<adam_agent_fs::CompactionKey>,
     /// `model_fallback` of the agent's file (ADR 0064, amended 2026-11-23): the alias its run
     /// continues on, once, when its model is locked.
     pub(crate) model_fallback: Option<String>,
@@ -1658,6 +1679,7 @@ impl Walk<'_> {
                     .and_then(|p| self.nodes.get(p))
                     .and_then(|p| p.urgency.clone())
             }),
+            compaction_key: manifest.frontmatter.compaction.clone(),
             model_fallback: manifest.frontmatter.model_fallback.clone(),
             current_date: manifest.frontmatter.current_date.unwrap_or_else(|| {
                 parent

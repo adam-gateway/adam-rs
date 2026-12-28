@@ -165,3 +165,50 @@ fn a_folder_without_one_does_not_name_it_in_its_json() {
     let json = serde_json::to_value(&report.package.agents[0]).unwrap();
     assert!(json.get("compaction").is_none(), "the digest is unchanged");
 }
+
+/// The `compaction:` key (ADR 0119): a word or a map, and nothing in the manifest without it, so the
+/// digest of a folder that says nothing does not move.
+#[test]
+fn the_key_is_a_word_or_a_map_and_absent_by_default() {
+    let read = |front: &str| {
+        let root = format!("---\nname: root\n{front}---\nYou are root.\n");
+        let dir = write(&[("agent/instructions.md", root.as_str())]);
+        let report = load(dir.path());
+        assert!(report.diagnostics.is_empty(), "{:#?}", report.diagnostics);
+        report.package.agents[0].frontmatter.clone()
+    };
+    let key = |front: &str| read(front).compaction.expect("the key");
+    let word = key("compaction: early\n");
+    assert_eq!((word.when(), word.keep()), (Some("early"), None));
+    let map = key("compaction:\n  when: late\n  keep: |\n    Every {{date}}.\n");
+    assert_eq!(
+        (map.when(), map.keep()),
+        (Some("late"), Some("Every {{date}}."))
+    );
+    let words = key("compaction: { keep: \" \" }\n");
+    assert_eq!((words.when(), words.keep()), (None, None));
+    let json = serde_json::to_value(read("")).unwrap();
+    assert!(json.get("compaction").is_none(), "{json}");
+}
+
+/// Words of its own ride every summary request, so they are bounded; the bound counts characters.
+#[test]
+fn the_words_to_keep_are_bounded() {
+    let max = adam_agent_fs::MAX_COMPACTION_KEEP_CHARS;
+    for (chars, faults) in [(max, 0), (max + 1, 1)] {
+        let root = format!(
+            "---\nname: root\ncompaction: {{ keep: \"{}\" }}\n---\nYou are root.\n",
+            "é".repeat(chars)
+        );
+        let dir = write(&[("agent/instructions.md", root.as_str())]);
+        let report = Dir::new(dir.path()).default_name("root").load();
+        let errors = match &report {
+            Ok(report) => messages(report, Severity::Error).len(),
+            Err(error) => {
+                assert!(error.to_string().contains("`compaction.keep` is at most"));
+                1
+            }
+        };
+        assert_eq!(errors, faults, "{chars}");
+    }
+}

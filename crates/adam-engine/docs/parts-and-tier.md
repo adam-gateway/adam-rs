@@ -38,3 +38,6 @@ name when it has no `modes/`, is `Invalid` with a sentence that begins `mode_not
 written. A message to a child session cannot name a mode.
 
 `Say::with_reasoning_effort` (ADR 0063): a level the model does not list is `Invalid`.
+
+`Say::with_compaction` (ADR 0119): early, normal or late, or the folder's own again; it holds for the conversation
+and never makes a message fail.

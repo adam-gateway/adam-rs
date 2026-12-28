@@ -427,6 +427,15 @@ pub enum Error {
         /// The word as written.
         word: String,
     },
+    /// The agent's `compaction` is not `early`, `normal` or `late` (ADR 0119). The loader refuses a
+    /// file with another word; this is the check for a definition made in code.
+    #[error("{origin}: `compaction` is one of `early`, `normal` or `late`; it is `{word}`")]
+    InvalidCompaction {
+        /// The agent and file that set it.
+        origin: Origin,
+        /// The word as written.
+        word: String,
+    },
     /// The agent's `model_preset` names a preset the deployment's model profiles do not declare
     /// (ADR 0064).
     #[error(

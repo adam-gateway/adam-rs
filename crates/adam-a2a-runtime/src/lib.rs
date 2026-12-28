@@ -37,6 +37,7 @@ mod caller;
 mod child_sessions;
 mod cited;
 mod commands;
+mod compaction;
 mod context_erase;
 mod convert;
 mod files_in;
@@ -78,6 +79,7 @@ pub use child_sessions::{
 pub use commands::{
     CommandRefusal, Commands, MAX_COMMAND_ARGUMENTS, MAX_COMMAND_EXPANSION, RemoteCommand,
 };
+pub use compaction::CONTEXT_COMPACTION;
 pub use convert::{
     InboundFn, PromptFn, artifact_id, artifact_of, conversation_subject, default_inbound,
     default_prompt, task_state,
