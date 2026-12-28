@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.52.1](https://github.com/vymalo/another-adam-rs/compare/v0.52.0...v0.52.1) (2026-12-28)
+
+
+### Bug Fixes
+
+* **llm-agent:** send the date before the history, so the model answers the person ([#1140](https://github.com/vymalo/another-adam-rs/issues/1140)) ([022f143](https://github.com/vymalo/another-adam-rs/commit/022f14331fbb09f5e5439240f4ab0411d1c47059))
+* **model-responses:** a narrowed choice no longer fails at an endpoint without allowed_tools ([#1142](https://github.com/vymalo/another-adam-rs/issues/1142)) ([5443d90](https://github.com/vymalo/another-adam-rs/commit/5443d9075ddd233c1d28a7ed1be938c518d9bc5d))
+
+
+### Chores
+
+* **deploy:** bump coder to sha-2e918e1 ([c09fdb3](https://github.com/vymalo/another-adam-rs/commit/c09fdb3759e39e3a7a324047c4328f310faaa015))
+* **deploy:** bump coder to sha-84a57fc ([bfc0439](https://github.com/vymalo/another-adam-rs/commit/bfc04399628cfaa306d18d5e71b81b7dfc101081))
+
 ## [0.52.0](https://github.com/vymalo/another-adam-rs/compare/v0.51.1...v0.52.0) (2026-12-28)
 
 
