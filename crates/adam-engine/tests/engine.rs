@@ -3145,13 +3145,11 @@ async fn a_model_picked_with_no_level_starts_at_its_own() {
     timeout(WAIT, engine.shutdown()).await.unwrap().unwrap();
 }
 
-/// A stream opened on a run that already waits for the person's yes (here to a switch of model, which
-/// has no question set and no approval to say) starts with a `Snapshot` of the run. A fast run parks
-/// before its host has subscribed (the agent's default `general` is enough to change the timing),
-/// and a stream that said nothing would leave a host that stops at the first sign of a wait
-/// without one for ever.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_model_switch_parks_for_the_person_when_the_agent_has_general() {
+/// What a stream says first that is opened on a run which already waits for the person's yes to a
+/// switch from the model `m` to `other`. A fast run parks before its host has subscribed (the
+/// agent's default `general` is enough to change the timing), and a stream that said nothing would
+/// leave a host that stops at the first sign of a wait without one for ever.
+async fn first_event_of_a_switch_to(other: &str) -> EngineEvent {
     let dir = tempfile::tempdir().unwrap();
     let store: DynStore =
         Arc::new(adam_store_sqlite::SqliteStore::open(dir.path().join("a.sqlite")).unwrap());
@@ -3159,11 +3157,12 @@ async fn a_model_switch_parks_for_the_person_when_the_agent_has_general() {
     mock.push_text("first").push_text("second");
     let model: DynModel = mock.clone();
     let profiles = ModelProfiles::parse_json(
-        r#"{ "profiles": {
+        &json!({ "profiles": {
             "m": { "reasoningEfforts": ["low", "high"], "reasoningWire": "reasoning_effort",
                    "reasoningEffort": "low" },
-            "fast": { "reasoningEfforts": ["low"], "reasoningWire": "reasoning_effort" }
-        } }"#,
+            other: { "reasoningEfforts": ["low"], "reasoningWire": "reasoning_effort" }
+        } })
+        .to_string(),
     )
     .expect("the profiles parse");
     let engine = Engine::builder(store, chat(), model, "m")
@@ -3183,7 +3182,7 @@ async fn a_model_switch_parks_for_the_person_when_the_agent_has_general() {
     let turn = engine
         .send(
             Some(&first.conversation),
-            Say::new("now fast").with_model("fast"),
+            Say::new("now fast").with_model(other),
         )
         .await
         .expect("the pick is taken");
@@ -3201,12 +3200,37 @@ async fn a_model_switch_parks_for_the_person_when_the_agent_has_general() {
         .expect("a stream opened on a waiting run says so, it does not stay silent")
         .expect("the stream goes on")
         .unwrap();
+    let info = engine.get(turn.run).await.unwrap().expect("the run");
+    assert_eq!(info.state, RunState::Waiting, "{info:?}");
+    assert_eq!(
+        mock.requests().len(),
+        1,
+        "no call on `{other}` before the yes"
+    );
+    timeout(WAIT, engine.shutdown()).await.unwrap().unwrap();
+    event
+}
+
+/// The question of a switch is a set with a yes and a no, and the stream says it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_model_switch_parks_for_the_person_when_the_agent_has_general() {
+    let event = first_event_of_a_switch_to("fast").await;
+    let EngineEvent::QuestionsAsked(set) = event else {
+        panic!("expected the set of the switch, got {event:?}");
+    };
+    let ids: Vec<_> = set.questions[0].options().iter().map(|o| &o.id).collect();
+    assert_eq!(ids, ["yes", "no"]);
+}
+
+/// A wait with no set and no approval to say (a model whose name is too long for a set is asked
+/// about in words) starts with a `Snapshot` of the run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_stream_opened_on_a_question_in_words_starts_with_a_snapshot() {
+    let event = first_event_of_a_switch_to(&"m".repeat(200)).await;
     let EngineEvent::Snapshot(info) = event else {
         panic!("expected a Snapshot of the waiting run, got {event:?}");
     };
     assert_eq!(info.state, RunState::Waiting, "{info:?}");
-    assert_eq!(mock.requests().len(), 1, "no call on `fast` before the yes");
-    timeout(WAIT, engine.shutdown()).await.unwrap().unwrap();
 }
 
 /// ADR 0065 slice 6: an engine with no pools reports every pool as unlimited, not as zero: an

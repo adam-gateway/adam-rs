@@ -321,7 +321,7 @@ impl LlmAgent {
                 call_id: record.id.clone(),
                 tool: MODEL_SWITCH_TOOL.into(),
                 question: crate::switch::question(&record),
-                ui: None,
+                ui: crate::switch::question_set(&record),
                 stream: None,
             }));
             state.pending_switch = Some(PendingSwitch { record });

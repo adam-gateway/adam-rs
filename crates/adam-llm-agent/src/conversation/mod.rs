@@ -276,6 +276,10 @@ pub const RENDERER_OFFER_CONTEXT_KEY: &str = "vymalo.a2ui.renderer";
 /// version of `questions/v1`: `{"optionCode": true}`.
 pub const QUESTIONS_OFFER_CONTEXT_KEY: &str = "vymalo.questions";
 
+/// The member of an inbound payload that holds the answer to a question set (`questions/v1`), as the A2A layer
+/// writes it (`adam_a2a_runtime::PAYLOAD_QUESTIONS_ANSWER`).
+pub const QUESTIONS_ANSWER_KEY: &str = "questionsAnswer";
+
 /// The context keys that speak for **one message only**: a message sets them or, by saying nothing,
 /// clears them. When a message's context is over [`MAX_CONTEXT_BYTES`] and dropped, these are
 /// **deleted** (neither the earlier value nor the update stays), so a run never acts on what an

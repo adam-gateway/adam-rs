@@ -9,7 +9,9 @@
 //! replay after a crash neither asks twice nor calls the model before the decision.
 
 use adam_model::Wire;
+use adam_questions::{Answers, FileLookup, QuestionSet, validate_answers_with};
 use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
 
 /// The tool name a switch's question carries in [`PendingQuestion::tool`](crate::PendingQuestion):
 /// there is no tool, and no tool's step is ended when the person answers.
@@ -200,7 +202,71 @@ pub fn warning(record: &SwitchRecord) -> String {
     words
 }
 
-/// The question a person reads when the run asks: the warning, then what each answer does.
+/// The id of the one question of a switch's set ([`question_set`]).
+const QUESTION_ID: &str = "switch";
+/// The ids of its two options, the ones every yes or no of this workspace has.
+const YES: &str = "yes";
+const NO: &str = "no";
+
+/// The question as a set of `questions/v1`: a yes or a no, under the warning, so that a client draws two choices and not a
+/// box to type in. `None` when the names in it break a limit of the contract: the question then goes out in words alone.
+#[must_use]
+pub fn question_set(record: &SwitchRecord) -> Option<Value> {
+    let no = match &record.keep {
+        Some(keep) => format!("No, keep {keep}"),
+        None => "No, end this run".to_owned(),
+    };
+    let set: QuestionSet = serde_json::from_value(json!({
+        "v": adam_questions::limits::VERSION,
+        "askId": format!("ask-{}", record.id),
+        "intro": warning(record),
+        "questions": [{
+            "id": QUESTION_ID,
+            "kind": "single",
+            "prompt": format!("Switch to {}?", record.to.model),
+            "options": [{"id": YES, "label": "Yes, switch"}, {"id": NO, "label": no}],
+        }],
+    }))
+    .ok()?;
+    set.validate().ok()?;
+    serde_json::to_value(set).ok()
+}
+
+/// What an inbound `payload` answers to the switch's set `ui`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SetAnswer {
+    /// It holds no answer to a set: its words are the answer.
+    Words,
+    /// Yes.
+    Yes,
+    /// No, Not now, or an answer of the person's own.
+    No,
+    /// An answer to another set, or one that breaks a rule: it decides nothing.
+    Stranger,
+}
+
+/// Read the answer in `payload` against the set `ui`, with the checks of the contract.
+pub(crate) fn read_answer(ui: Option<&Value>, payload: &Value) -> SetAnswer {
+    let Some(raw) = payload.get(crate::QUESTIONS_ANSWER_KEY) else {
+        return SetAnswer::Words;
+    };
+    let set = ui.and_then(|ui| QuestionSet::deserialize(ui).ok());
+    let (Some(set), Ok(answers)) = (set, Answers::deserialize(raw)) else {
+        return SetAnswer::Stranger;
+    };
+    if validate_answers_with(&set, &answers, |_| FileLookup::NotInThread).is_err() {
+        return SetAnswer::Stranger;
+    }
+    let yes = answers.answers.iter().any(|answer| {
+        answer.id == QUESTION_ID
+            && answer.other.is_none()
+            && answer.choices.as_deref() == Some(&[YES.to_owned()])
+    });
+    if yes { SetAnswer::Yes } else { SetAnswer::No }
+}
+
+/// The question a person reads when the run asks: the warning, then what each answer does. A client that draws the set
+/// ([`question_set`]) shows that in its place.
 #[must_use]
 pub fn question(record: &SwitchRecord) -> String {
     let refusal = match &record.keep {
@@ -219,6 +285,8 @@ pub fn question(record: &SwitchRecord) -> String {
 
 #[cfg(test)]
 mod tests {
+    #![allow(clippy::unwrap_used)] // a test asserts by unwrapping
+
     use super::*;
 
     fn at(model: &str, wire: Wire, endpoint: Option<&str>) -> CallBinding {
@@ -300,6 +368,62 @@ mod tests {
         );
         assert!(
             question(&record(SwitchKind::Model, None)).contains("any other answer ends this run")
+        );
+    }
+
+    #[test]
+    fn the_set_is_a_yes_or_a_no_that_says_what_a_no_does() {
+        let set = question_set(&record(SwitchKind::Model, Some("old-model"))).unwrap();
+        assert_eq!(set["askId"], "ask-switch:3:0");
+        assert!(set["intro"].as_str().unwrap().contains("12000 tokens"));
+        assert!(!set.to_string().contains("Answer yes"), "{set}");
+        let question = &set["questions"][0];
+        assert_eq!(question["kind"], "single");
+        assert_eq!(question["prompt"], "Switch to new-model?");
+        assert_eq!(
+            question["options"],
+            json!([{"id": "yes", "label": "Yes, switch"}, {"id": "no", "label": "No, keep old-model"}])
+        );
+        let ends = question_set(&record(SwitchKind::Wire, None)).unwrap();
+        assert_eq!(
+            ends["questions"][0]["options"][1]["label"],
+            "No, end this run"
+        );
+    }
+
+    #[test]
+    fn a_name_too_long_for_a_set_is_asked_in_words() {
+        let mut long = record(SwitchKind::Model, None);
+        long.to.model = "m".repeat(300);
+        assert_eq!(question_set(&long), None);
+    }
+
+    #[test]
+    fn only_a_yes_to_this_very_set_is_a_yes() {
+        let set = question_set(&record(SwitchKind::Model, Some("old-model")));
+        let read = |answer: Value| {
+            read_answer(
+                set.as_ref(),
+                &json!({"text": "yes", "questionsAnswer": answer}),
+            )
+        };
+        let chose = |ask: &str, option: &str| json!({"askId": ask, "answers": [{"id": "switch", "choices": [option]}]});
+        assert_eq!(read(chose("ask-switch:3:0", "yes")), SetAnswer::Yes);
+        assert_eq!(read(chose("ask-switch:3:0", "no")), SetAnswer::No);
+        assert_eq!(
+            read(json!({"askId": "ask-switch:3:0", "skipped": true})),
+            SetAnswer::No
+        );
+        assert_eq!(
+            read(json!({"askId": "ask-switch:3:0", "answers": [{"id": "switch", "other": "yes"}]})),
+            SetAnswer::No
+        );
+        assert_eq!(read(chose("ask-c1", "yes")), SetAnswer::Stranger);
+        assert_eq!(read(chose("ask-switch:3:0", "maybe")), SetAnswer::Stranger);
+        assert_eq!(read(json!("yes")), SetAnswer::Stranger);
+        assert_eq!(
+            read_answer(set.as_ref(), &json!({"text": "yes"})),
+            SetAnswer::Words
         );
     }
 }

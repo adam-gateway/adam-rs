@@ -179,11 +179,28 @@ impl LlmAgent {
             }
             // The question is a switch of model, gateway or wire (ADR 0097): a clear yes lets the
             // call go to the new binding; any other answer keeps the old one when the deployment
-            // still serves it. No tool is asked, and no call is owed.
-            if let Some(pending) = state.pending_switch.take_if(|p| p.record.id == call_id) {
+            // still serves it. No tool is asked, and no call is owed. An answer to the switch's set
+            // is read by its option; one to another set decides nothing, and the run goes on waiting.
+            if state
+                .pending_switch
+                .as_ref()
+                .is_some_and(|p| p.record.id == call_id)
+            {
+                let yes = match crate::switch::read_answer(ui.as_ref(), &payload) {
+                    SetAnswer::Words => approves(&answer),
+                    SetAnswer::Yes => true,
+                    SetAnswer::No => false,
+                    SetAnswer::Stranger => {
+                        tracing::warn!(%inbound, "ignoring an answer that is not one to the question of the switch");
+                        continue;
+                    }
+                };
+                let Some(pending) = state.pending_switch.take() else {
+                    continue;
+                };
                 let mut record = pending.record;
                 state.pending_wait = None;
-                if approves(&answer) {
+                if yes {
                     record.decision = SwitchDecision::Confirmed;
                 } else {
                     record.decision = SwitchDecision::Declined;
