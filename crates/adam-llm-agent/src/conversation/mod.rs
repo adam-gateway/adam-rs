@@ -1361,15 +1361,17 @@ fn has_expired(value: &Value, now: Timestamp) -> bool {
 }
 
 /// The most serialized JSON, in bytes, of messages that a continued conversation carries from the
-/// conversation it continues ([`Conversation::continued`]): 256 KiB.
+/// conversation it continues ([`Conversation::continued`]): 2 MiB.
 ///
 /// Why a cap at all: every continuation copies the carried history into the new run's state, which
 /// is one JSON value in the store, so without a bound each task in a long-lived context would
-/// store, and each model call would re-read, everything said before. Why this size: it was about
-/// what `Limits::max_history_tokens` let through to the model at its first default (100 000 tokens
-/// of about 4 characters); the default is [`DEFAULT_MAX_HISTORY_TOKENS`](crate::DEFAULT_MAX_HISTORY_TOKENS)
-/// since ADR 0088, and the cap was not raised with it. Bytes of JSON, not tokens: the cap has to be checkable without a tokenizer, and it
-/// over-counts the JSON's own punctuation, which only makes it stricter.
+/// store, and each model call would re-read, everything said before. Why this size: **compaction bounds a
+/// long conversation, and this cap is the net under it.** A continued run whose history is near
+/// [`DEFAULT_MAX_HISTORY_TOKENS`](crate::DEFAULT_MAX_HISTORY_TOKENS) is summarised at its first step, so
+/// the cap has to lie above that history as JSON (200 000 tokens of about 4 characters are about 800 KB,
+/// more with escapes and other scripts). Below it, the cap drops old turns with no summary, and it does so
+/// at every message: the head changes each time, and with it the prompt cache and the stored response
+/// chain. Bytes of JSON, not tokens: the cap has to be checkable without a tokenizer.
 ///
 /// What is given up to meet it, in this order, and only as far as needed:
 ///
@@ -1391,7 +1393,7 @@ fn has_expired(value: &Value, now: Timestamp) -> bool {
 /// newest prior turn** (only step 3 shortens its tool outputs). A newest turn whose own assistant
 /// text and tool-call arguments are larger than the cap is therefore carried over the cap: one
 /// run's own limits bound it, and the next continuation shortens or drops it.
-pub const MAX_CARRIED_BYTES: usize = 256 * 1024;
+pub const MAX_CARRIED_BYTES: usize = 2 * 1024 * 1024;
 
 /// How the text of the marker that stands in for dropped turns begins. The marker is the second
 /// text part of the first user message ([`Conversation::omitted_turns`] says it is there), so a

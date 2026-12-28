@@ -1201,7 +1201,7 @@ fn whole_turns_go_only_when_shortening_is_not_enough() {
 
 #[test]
 fn a_huge_single_turn_keeps_the_task_through_two_continuations() {
-    // One coding run: a task, forty tool exchanges of 100 KB each, an answer. Far over the
+    // One coding run: a task, forty tool exchanges of 800 KB each, an answer. Far over the
     // cap, and the old rule would have dropped the whole turn (the task with it) at the
     // second rework.
     let big_run = |task: &str, tag: &str| {
@@ -1209,7 +1209,7 @@ fn a_huge_single_turn_keeps_the_task_through_two_continuations() {
         for i in 0..40 {
             let id = format!("{tag}-{i}");
             m.push(calls(&[&id]));
-            m.push(Message::tool_result(id, "o".repeat(100_000)));
+            m.push(Message::tool_result(id, "o".repeat(800_000)));
         }
         m.push(Message::assistant_text(format!("done {tag}")));
         m
@@ -1753,9 +1753,9 @@ fn the_newest_turns_outputs_are_shortened_only_after_old_turns_are_dropped() {
 }
 
 #[test]
-fn the_default_cap_is_256_kib_of_json() {
-    assert_eq!(MAX_CARRIED_BYTES, 262_144);
-    let prior = convo(turns(3, 100_000));
+fn the_default_cap_is_2_mib_of_json() {
+    assert_eq!(MAX_CARRIED_BYTES, 2_097_152);
+    let prior = convo(turns(3, 800_000));
     assert!(total_len(&prior.messages) > MAX_CARRIED_BYTES);
     let next = prior.continued("next", RunId::new());
     // Shortening the oldest outputs is enough: nothing is dropped, nothing marked.
@@ -1765,4 +1765,23 @@ fn the_default_cap_is_256_kib_of_json() {
     assert!(total_len(&next.messages) <= MAX_CARRIED_BYTES);
     assert!(shortened(&next.messages[2]));
     assert!(!shortened(&next.messages[10]));
+}
+
+/// The cap is the net under compaction: a history that compaction would summarise is carried whole,
+/// so no turn is dropped without a summary and the head stays what the last call sent.
+#[test]
+fn a_history_at_the_compaction_budget_is_carried_whole() {
+    let budget_chars = crate::DEFAULT_MAX_HISTORY_TOKENS as usize * 4;
+    let messages: Vec<Message> = (0..budget_chars / 5_000 + 1)
+        .flat_map(|i| {
+            [
+                Message::user_text(format!("task {i} {}", "\"q\"\n".repeat(200))),
+                Message::assistant_text("y".repeat(4_000)),
+            ]
+        })
+        .collect();
+    let prior = convo(messages);
+    let next = prior.continued("next", RunId::new());
+    assert_eq!(next.omitted_turns, 0);
+    assert_eq!(next.messages[..prior.messages.len()], prior.messages[..]);
 }

@@ -3539,7 +3539,7 @@ async fn a_run_cancelled_on_a_question_continues_without_the_stale_wait() {
     assert_calls_are_answered(&requests.last().unwrap().messages);
 }
 
-/// The bound on what is carried, seen through the starter the A2A front uses: over 256 KiB old
+/// The bound on what is carried, seen through the starter the A2A front uses: over 2 MiB old
 /// tool outputs are shortened first, the oldest whole turns go only after that (with one marker),
 /// and the first user message is never given up.
 #[test]
@@ -3569,7 +3569,7 @@ fn the_carried_history_is_bounded_shortening_first_and_the_task_is_kept() {
     // Tool output is the bulk: shortening the oldest covers it, no turn is given up.
     let prior = Conversation {
         messages: (0..3)
-            .flat_map(|i| turn(i, 100_000, 10))
+            .flat_map(|i| turn(i, 800_000, 10))
             .collect::<Vec<_>>()
             .into(),
         ..Conversation::default()
@@ -3595,7 +3595,7 @@ fn the_carried_history_is_bounded_shortening_first_and_the_task_is_kept() {
     // stays as the first part of the first message, and the marker says how many.
     let prior = Conversation {
         messages: (0..3)
-            .flat_map(|i| turn(i, 10, 100_000))
+            .flat_map(|i| turn(i, 10, 800_000))
             .collect::<Vec<_>>()
             .into(),
         ..Conversation::default()
