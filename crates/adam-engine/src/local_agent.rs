@@ -380,7 +380,8 @@ pub async fn write_file(
 }
 
 /// Apply a unified diff to the person's directory: one or several files, `--- a/<path>` and
-/// `+++ b/<path>` then hunks (`@@ -12,3 +12,4 @@`, with context lines), as `git diff` writes them.
+/// `+++ b/<path>` then hunks (`@@ -12,3 +12,4 @@`, with context lines), as `git diff` writes them. A
+/// header may be a bare `@@`, or `@@` and a line above the change: the hunk's own lines then place it.
 /// Every path is checked first (inside the directory, not `.git`, not a symlink); a patch that
 /// creates a symlink is refused; and it is all or nothing: if a hunk does not match the file,
 /// nothing is changed and you are told why. Read the file first, so the context lines match it
@@ -469,7 +470,7 @@ pub async fn run(
     cwd: Option<String>,
     /// Seconds before the command is killed. Leave it out for the default time; the most a call may ask for is written at the end of this tool's description. Example: {"command":"npm install","timeout":120}
     timeout: Option<i64>,
-    /// What the result shows of the output: `on_error` (the default: the exit code and the changed files alone when it succeeds) or `full`
+    /// What the result shows of the output: `full` (the default) or `on_error`, the exit code and the changed files alone when it succeeds
     output: Option<String>,
 ) -> Result<ToolOutput, ToolError> {
     make::run(&*person, ctx, command, cwd, None, timeout, output).await

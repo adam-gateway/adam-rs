@@ -8241,7 +8241,7 @@ async fn edit_file_tolerates_line_endings_and_trailing_blanks() {
     );
     assert_eq!(
         std::fs::read_to_string(dir.join("a.txt")).unwrap(),
-        "one\r\n2\n3\r\n"
+        "one\r\n2\r\n3\r\n"
     );
 
     let before = std::fs::read_to_string(dir.join("a.txt")).unwrap();

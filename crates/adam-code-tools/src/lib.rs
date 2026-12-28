@@ -22,6 +22,7 @@ pub mod files;
 pub mod find;
 pub mod git;
 pub mod governor;
+mod hunks;
 pub mod inspect;
 pub mod instructions;
 pub mod make;
