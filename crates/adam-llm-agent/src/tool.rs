@@ -227,6 +227,18 @@ pub trait Tool: Send + Sync + 'static {
         AnswerCheck::Accept
     }
 
+    /// Whether several calls of this tool that park the run ([`ToolError::AwaitSession`]) may start
+    /// next to each other in one turn, and how many: `None` (the default) when a call with `args`
+    /// parks alone or does not park.
+    ///
+    /// The loop starts up to that many neighbouring calls, then waits for each in call order, so their
+    /// work overlaps. Nothing else of the turn runs before all of them are answered. A tool that wraps
+    /// another must forward it, or the calls run one after the other.
+    fn waits_together(&self, args: &Value) -> Option<usize> {
+        let _ = args;
+        None
+    }
+
     /// How a task this tool started on another system stands. Only a tool that returns
     /// [`ToolError::AwaitRemote`] implements it.
     ///

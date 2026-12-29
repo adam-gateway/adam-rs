@@ -548,6 +548,10 @@ impl LlmAgent {
         if parallel <= 1 || calls.len() < 2 {
             return 1;
         }
+        let waiting = self.waiting_together(state, parallel);
+        if waiting > 1 {
+            return waiting;
+        }
         let mut before = state.repeats.as_ref().map(|r| r.key.clone());
         let entries: Vec<Entry> = calls
             .iter()
@@ -567,6 +571,34 @@ impl LlmAgent {
             Some(Segment::Together(range)) if range.start == 0 => range.end,
             _ => 1,
         }
+    }
+
+    /// How many of the owed calls, from the first, are starts that wait and may start together
+    /// ([`Tool::waits_together`]): `0` when the first is none. Nothing else joins them, since a call
+    /// after a start that waits may read what the subagent wrote.
+    fn waiting_together(&self, state: &Conversation, parallel: usize) -> usize {
+        let mut most = parallel;
+        let mut before = state.repeats.as_ref().map(|r| r.key.clone());
+        let mut n = 0;
+        for call in &state.pending_calls {
+            let key = call_key(call);
+            let barrier = before.as_deref() == Some(key.as_str())
+                || (n > 0 && state.ordered_calls.contains(&call.id));
+            let room = self
+                .tool(&call.name)
+                .filter(|_| call.invalid_arguments.is_none() && !self.hooks.asks_about(&call.name))
+                .and_then(|tool| tool.waits_together(&call.arguments));
+            let Some(room) = room.filter(|_| !barrier) else {
+                break;
+            };
+            most = most.min(room);
+            if n >= most {
+                break;
+            }
+            before = Some(key);
+            n += 1;
+        }
+        n
     }
 
     /// Run the first `n` owed calls at the same time ([`schedule`]): reserve their journal steps in
@@ -760,6 +792,8 @@ impl LlmAgent {
             AgentError::permanent("a call of a segment did not finish".to_owned())
         })?;
 
+        // The calls whose session the run now waits for: they stay owed until their round ends.
+        let mut waits: Vec<PendingSession> = Vec::new();
         // The results are applied in the order of the calls, whatever order they finished in.
         for (call, done) in calls.iter().zip(results) {
             let key = call_key(call);
@@ -790,9 +824,24 @@ impl LlmAgent {
                 }
             };
             state.sandbox_usage.merge(&reported);
-            // Only a start that does not wait runs in a segment; the rest of the session tools run
-            // alone, in the path above.
+            // Only starts run in a segment; the rest of the session tools run alone, in the path above.
             self.note_round_started(state, call);
+            if let ToolResult::AwaitSession(session) = result {
+                state.repeats = None;
+                ctx.emit(RunEvent::Custom {
+                    kind: "awaiting_session".into(),
+                    payload: json!({ "call_id": call.id, "session": session }),
+                })
+                .await;
+                waits.push(PendingSession {
+                    call_id: call.id.clone(),
+                    tool: call.name.clone(),
+                    session,
+                    model_wait: None,
+                    child_question: None,
+                });
+                continue;
+            }
             let ToolResult::Answered {
                 message,
                 artifacts,
@@ -832,9 +881,17 @@ impl LlmAgent {
             }
             Arc::make_mut(&mut state.messages).push(message);
             add_artifact_refs(&mut state.artifacts, artifacts);
-            state.pending_calls.remove(0);
+            // The calls before it that wait are still owed.
+            state.pending_calls.remove(waits.len());
         }
-        Ok(None)
+        if waits.is_empty() {
+            return Ok(None);
+        }
+        // What was started is committed first. The next transition looks at the first round, which may
+        // have ended meanwhile, and parks on it while it works.
+        state.pending_wait = Some(PendingWait::Session(waits.remove(0)));
+        state.next_waits = waits;
+        Ok(Some(Flow::Next))
     }
 
     /// A seat of the process's tool pool for `conversation` ([`Pool::ToolCalls`], ADR 0065).
@@ -1021,6 +1078,12 @@ impl LlmAgent {
             // A call that waits for a person's approval (slice H8) has no end to say yet: `conclude`
             // says it waits, or, beside other calls, that it was not run.
             Ok(hooked) if hooked.awaits_approval().is_some() => Live { said: None },
+            // One of several starts that wait: its end is said when its round has ended.
+            outcome if waited_session(call, outcome).is_some() => {
+                let waits = self.step_event(&call.name, &call.id, StepState::Waiting, notes);
+                say_with(emitter, silent, waits).await;
+                Live { said: None }
+            }
             // Rounds are reported only by a call that runs alone (the loop reads them in a step of
             // its own, which a segment cannot place between the calls).
             Ok(hooked) if reports_rounds(&hooked.output) => {
@@ -1596,6 +1659,11 @@ impl LlmAgent {
             Err(ToolError::Transient(_) | ToolError::Retryable { .. }) => SandboxUsage::new(),
             Err(_) => unjournaled.get(),
         };
+        if live.is_some()
+            && let Some(session) = waited_session(call, &outcome)
+        {
+            return Ok((ToolResult::AwaitSession(session), reported));
+        }
         let answered = match outcome {
             // A hook asked a person to approve the call (ADR 0050, decision 12, slice H8). A call
             // that ran beside others cannot wait: the model is told to call it alone. Alone, the run

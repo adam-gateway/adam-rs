@@ -531,8 +531,9 @@ impl LlmAgent {
 
         // A wait on a session ends when its round has: the round's report woke the run, or the timer
         // did, and either way the tool says whether the report is there (the same look as a remote
-        // task's, with the session as the task).
-        if let Some(PendingWait::Session(wait)) = state.pending_wait.clone() {
+        // task's, with the session as the task). Of several starts that wait, the next one is looked at
+        // as soon as this one is answered.
+        while let Some(PendingWait::Session(wait)) = state.pending_wait.clone() {
             let looking = PendingRemote {
                 call_id: wait.call_id.clone(),
                 tool: wait.tool.clone(),
@@ -551,6 +552,9 @@ impl LlmAgent {
                         outcome,
                     ))
                     .await;
+                    if state.pending_wait.is_none() && !state.next_waits.is_empty() {
+                        state.pending_wait = Some(PendingWait::Session(state.next_waits.remove(0)));
+                    }
                 }
                 None => {
                     // A start that waits waits on round 1, a child this call started: its park on

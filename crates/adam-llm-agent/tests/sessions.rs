@@ -3792,6 +3792,127 @@ mod cases {
         }
     }
 
+    /// ADR 0037 decision 4: starts that wait, side by side in one turn, work at the same time. While
+    /// the first round is held the second one ends, and each call still gets its own report.
+    pub async fn starts_that_wait_in_one_turn_work_at_the_same_time(store: DynStore) {
+        for held in [0, 1] {
+            let rig = Rig::new().holding(held);
+            rig.child_mock
+                .push_text("answer one")
+                .push_text("answer two");
+            let (parent_agent, child_agent) = (rig.parent(), rig.child());
+            let rt = rig.together(&store, &parent_agent, &child_agent);
+            let parent = rig.start(&rt, &conv_id()).await;
+            let waits =
+                |id: &str, prompt: &str| start_with(id, json!({"wait": true, "prompt": prompt}));
+            rig.parent_mock
+                .push_tool_calls(vec![waits("c1", "one"), waits("c2", "two")])
+                .push_text("both checked");
+            let worker = spawn_worker(&rt);
+            reached(&rig.child_gate.reached, "the held round").await;
+            let rounds = [child_run_id(parent, "c1"), child_run_id(parent, "c2")];
+            // One of the two is held, whichever asked its model first: the other ends beside it.
+            let ended = async {
+                loop {
+                    for round in rounds {
+                        if let Some(view) = rt.view(round).await.unwrap()
+                            && view.status == RunStatus::Done
+                        {
+                            return;
+                        }
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            };
+            tokio::time::timeout(Duration::from_secs(10), ended)
+                .await
+                .expect("the other round ends while one is held");
+            rig.child_gate.release.notify_one();
+            wait_done(&rt, parent).await;
+            worker.stop().await;
+            let state = state_of(&rt, parent).await;
+            assert!(state.next_waits.is_empty() && state.pending_wait.is_none());
+            let results = tool_results(&state);
+            for (call, round) in ["c1", "c2"].into_iter().zip(rounds) {
+                let said = rt.view(round).await.unwrap().unwrap().output.unwrap()["text"].clone();
+                let (_, report, is_error) = result_of(&results, call);
+                assert!(!is_error, "{call}: {report}");
+                assert!(
+                    report.starts_with(&format!("session {round} "))
+                        && report.contains(said.as_str().unwrap()),
+                    "{call}: {report}"
+                );
+            }
+            assert!(report_calls(&state.messages).is_empty());
+            assert_eq!(rig.parent_mock.requests().len(), 2);
+        }
+    }
+
+    /// One more start than may work at once is not refused: it starts when the first ones are answered.
+    pub async fn a_start_that_waits_past_the_limit_starts_after_the_others(store: DynStore) {
+        let mut rig = Rig::new();
+        rig.limits = Some(SessionLimits::new(8, 2, 9).unwrap());
+        rig.child_mock
+            .push_text("one")
+            .push_text("two")
+            .push_text("three");
+        let (parent_agent, child_agent) = (rig.parent(), rig.child());
+        let rt = rig.together(&store, &parent_agent, &child_agent);
+        let parent = rig.start(&rt, &conv_id()).await;
+        let calls = ["c1", "c2", "c3"]
+            .map(|id| start_with(id, json!({"wait": true, "prompt": format!("do {id}")})));
+        rig.parent_mock
+            .push_tool_calls(calls.to_vec())
+            .push_text("all three");
+        let worker = spawn_worker(&rt);
+        wait_done(&rt, parent).await;
+        worker.stop().await;
+        let results = tool_results(&state_of(&rt, parent).await);
+        for id in ["c1", "c2", "c3"] {
+            let (_, report, is_error) = result_of(&results, id);
+            assert!(
+                !is_error && report.contains("report: done"),
+                "{id}: {report}"
+            );
+        }
+    }
+
+    /// A helper that asks the person while the run waits for the one before it asks once it is its turn.
+    pub async fn the_second_of_two_waited_helpers_asks_through_the_parent_too(store: DynStore) {
+        let rig = Rig::new().asking();
+        rig.child_mock
+            .push_tool_calls(vec![ask_call("q1", "which branch?")])
+            .push_tool_calls(vec![ask_call("q1", "which branch?")])
+            .push_text("pushed")
+            .push_text("pushed");
+        rig.parent_mock
+            .push_tool_calls(vec![
+                start_with("c1", json!({"wait": true, "prompt": "one"})),
+                start_with("c2", json!({"wait": true, "prompt": "two"})),
+            ])
+            .push_text("all done");
+        let (parent_agent, child_agent) = (rig.parent(), rig.child());
+        let rt = rig.together(&store, &parent_agent, &child_agent);
+        let parent = rig.start(&rt, &conv_id()).await;
+        let worker = spawn_worker(&rt);
+        for (call, id) in [("c1", "m1"), ("c2", "m2")] {
+            wait_for(&rt, parent, call, |v| {
+                v.waiting
+                    && v.state["pending_wait"]["call_id"] == json!(call)
+                    && v.state.pointer("/pending_wait/child_question").is_some()
+            })
+            .await;
+            let answer = user_message("main").with_id(id);
+            rt.deliver(parent, answer).await.unwrap();
+        }
+        wait_done(&rt, parent).await;
+        for call in ["c1", "c2"] {
+            let said = tool_results(&state_of(&rt, child_run_id(parent, call)).await);
+            assert_eq!(result_of(&said, "q1").1, "main", "{call}");
+        }
+        worker.stop().await;
+    }
+
     /// A send that steered a working round is tried again: the message reached the child once, and
     /// no round is made for its text. The second try can find the round ended (it reads the id in
     /// the round's state) or still working (it steers again, and the child drops the copy without
@@ -7691,6 +7812,9 @@ macro_rules! session_suite {
                 the_turn_end_wait_is_for_this_tasks_rounds_only,
                 a_task_that_only_sends_waits_for_its_round,
                 two_waiting_reads_in_one_turn_each_get_their_own_report,
+                starts_that_wait_in_one_turn_work_at_the_same_time,
+                a_start_that_waits_past_the_limit_starts_after_the_others,
+                the_second_of_two_waited_helpers_asks_through_the_parent_too,
                 a_steer_retried_after_the_round_ended_reaches_the_child_once,
                 the_ids_the_loop_invents_are_ones_every_provider_accepts,
                 a_report_read_twice_counts_its_tokens_once,

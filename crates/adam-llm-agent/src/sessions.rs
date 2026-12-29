@@ -1219,7 +1219,8 @@ impl Tool for Start {
     /// subagent will see, so it still waits for a call before it that writes them, and it
     /// is ordered with every other session tool, which runs alone. A start that waits (`wait: true`,
     /// or a subagent file that sets it, or an argument the call is refused for) parks the run on
-    /// its round and runs alone.
+    /// its round and shares the turn with other starts that wait, and with nothing else
+    /// ([`waits_together`](Tool::waits_together)).
     fn access(&self, args: &serde_json::Value) -> ToolAccess {
         let default = text_arg(args, "agent")
             .and_then(|name| self.roster.agents.iter().find(|a| a.name == name))
@@ -1231,6 +1232,16 @@ impl Tool for Start {
             ]),
             Ok(true) | Err(_) => ToolAccess::Alone,
         }
+    }
+
+    /// Starts that wait work side by side, as many as may work at once: one more would be refused,
+    /// so it starts once these are answered.
+    fn waits_together(&self, args: &serde_json::Value) -> Option<usize> {
+        let default = text_arg(args, "agent")
+            .and_then(|name| self.roster.agents.iter().find(|a| a.name == name))
+            .is_some_and(|agent| agent.session.default_wait());
+        matches!(bool_arg(args, "wait", default), Ok(true))
+            .then(|| self.roster.limits.max_working() as usize)
     }
 
     fn spec(&self) -> ToolSpec {
