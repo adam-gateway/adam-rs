@@ -437,15 +437,7 @@ async fn owner_kind(
 async fn remember(env: &ToolEnv, run: &str, record: &CreatedRepo) -> Result<(), ToolError> {
     env.notes
         .update(run, |notes| {
-            if !notes
-                .created_repos
-                .iter()
-                .any(|c| c.full_name == record.full_name)
-            {
-                notes.created_repos.push(record.clone());
-            }
-            notes.name_repos([record.key.clone()]);
-            notes.settle_creating(&record.full_name);
+            notes.note_created(record.clone());
         })
         .await
         .map_err(|e| notes_error(&e))

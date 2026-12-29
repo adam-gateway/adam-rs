@@ -968,6 +968,17 @@ impl CreatingHost {
     }
 }
 
+impl CreatingHost {
+    /// The name of `repo` is free again: it was deleted, or it is called something else now.
+    fn free(&self, repo: &RepoRef) -> Result<(), WorkspaceError> {
+        let loc = repo.locate()?;
+        let full_name = format!("{}/{}", loc.owner, loc.name);
+        self.taken
+            .with(|state| state.retain(|taken| *taken != full_name));
+        Ok(())
+    }
+}
+
 #[async_trait]
 impl CodeHost for CreatingHost {
     async fn open_pull_request(&self, pr: NewPullRequest) -> Result<PullRequest, WorkspaceError> {
@@ -1043,6 +1054,21 @@ impl CodeHost for CreatingHost {
             clone_url,
             default_branch: "main".to_owned(),
         })
+    }
+
+    async fn rename_repository(
+        &self,
+        repo: &RepoRef,
+        new_name: &str,
+    ) -> Result<CreatedRepository, WorkspaceError> {
+        let renamed = self.inner.rename_repository(repo, new_name).await?;
+        self.free(repo)?;
+        Ok(renamed)
+    }
+
+    async fn delete_repository(&self, repo: &RepoRef) -> Result<(), WorkspaceError> {
+        self.inner.delete_repository(repo).await?;
+        self.free(repo)
     }
 
     async fn find_repository(

@@ -45,7 +45,8 @@
 //! ([`CodeHost::merge_pull_request`](adam_workspace::CodeHost)). A rename and a deletion are noted
 //! in the run's notes once the host answered, and a repeat after that is the same answer; a repeat
 //! of a call that died between the host's answer and the note meets the host's `404` (deleted) or
-//! `422` (the name is taken), which is reported as such.
+//! `422` (the name is taken), which is reported as such. A name that was taken or given up again
+//! since is a new repository, and the call reaches the host.
 //!
 //! `delete_repository` takes `confirm`, which must be `owner/name` exactly as the repository is
 //! called: a guard against a slip of the model (a repository named by its URL in `repo` and another
@@ -67,7 +68,9 @@ use super::create::{valid_name, valid_owner};
 use super::named::{default_host_key, key_of_argument, split_key};
 use super::notes::{RenamedRepo, RunNotes};
 use super::prepare::not_named;
-use super::{Outcome, ToolEnv, cancelled, non_empty, notes_error, references, resolve_slot};
+use super::{
+    Outcome, ToolEnv, cancelled, non_empty, notes_error, references, resolve_slot, workspace_error,
+};
 
 /// The tool's name.
 pub const MERGE_PULL_REQUEST: &str = "merge_pull_request";
@@ -120,13 +123,22 @@ async fn target(
     notes: &RunNotes,
     repo: &str,
     using: Use,
-) -> Result<Target, ToolOutput> {
+) -> Result<Target, Outcome> {
+    let refuse = |why: String| Err(Ok(ToolOutput::error(why)));
     let host = &env.settings.default_repo_host;
+    // The slots say which repositories are only read here. Slots that cannot be read are no empty
+    // workspace: nothing is changed until they can be.
+    let unread = |e: WorkspaceError| Err(workspace_error(&e));
+    let slots = env
+        .workspaces
+        .run(&ctx.workspace_run_id().to_string())
+        .map_err(unread)?
+        .slots()
+        .await
+        .map_err(unread)?;
     let mut address = None;
     if using == Use::Merge
-        && let Ok(workspace) = env.workspaces.run(&ctx.workspace_run_id().to_string())
-        && let Ok(slots) = workspace.slots().await
-        && let Ok(slot) = resolve_slot(slots, non_empty(repo), host)
+        && let Ok(slot) = resolve_slot(slots.clone(), non_empty(repo), host)
         && let Some(wt) = slot.checkout()
     {
         // A reference's slot gives the repository's own address, never its name read as a
@@ -134,50 +146,42 @@ async fn target(
         address = Some(wt.repo().url.clone());
     }
     let Some(address) = address.or_else(|| address_of(repo, host)) else {
-        return Err(ToolOutput::error(format!(
+        return refuse(format!(
             "{repo:?} is not a repository: give its address (https://github.com/<owner>/<name>) \
              or `owner/name`"
-        )));
+        ));
     };
     let at = RepoRef::new(address.as_str(), "main");
     let Some(key) = key_of_argument(&address) else {
-        return Err(ToolOutput::error(format!(
-            "{repo:?} is not a repository address"
-        )));
+        return refuse(format!("{repo:?} is not a repository address"));
     };
     // A reference is read and never changed: not merged into, renamed or deleted. A repository the
     // person named is theirs to change, whatever else reads it.
-    let slots = match env.workspaces.run(&ctx.workspace_run_id().to_string()) {
-        Ok(workspace) => workspace.slots().await.unwrap_or_default(),
-        Err(_) => Vec::new(),
-    };
     if references::is_reference_key(env, &slots, &key) && !notes.named_repos.contains(&key) {
-        return Err(ToolOutput::error(references::refusal_by_address(&address)));
+        return refuse(references::refusal_by_address(&address));
     }
     if let Err(e) = env.workspaces.check_repository(&at) {
-        return Err(ToolOutput::error(format!(
-            "{address} cannot be used here: {e}"
-        )));
+        return refuse(format!("{address} cannot be used here: {e}"));
     }
     let loc = at
         .locate()
-        .map_err(|e| ToolOutput::error(format!("{address} cannot be read: {e}")))?;
+        .map_err(|e| Ok(ToolOutput::error(format!("{address} cannot be read: {e}"))))?;
     // The code host acts on its own host's repositories: an address on another host (a mirror, a
     // look-alike) is not one it can be told to merge, rename or delete.
     let host_key = default_host_key(host);
     if split_key(&key).is_none_or(|(on, _, _)| on != host_key) {
-        return Err(ToolOutput::error(format!(
+        return refuse(format!(
             "{address} is not on {host}, the host this coder's code host serves: nothing is merged, \
              renamed or deleted anywhere else"
-        )));
+        ));
     }
     if using == Use::Change && !notes.named_repos.contains(&key) {
-        return Err(ToolOutput::error(not_named(
+        return refuse(not_named(
             &address,
             &notes.named_repos,
             "act on (the full address, or `owner/name`) and call this tool again with it; a \
              repository you were not given is not one to merge, rename or delete.",
-        )));
+        ));
     }
     Ok(Target {
         full_name: format!("{}/{}", loc.owner, loc.name),
@@ -424,7 +428,7 @@ pub async fn merge_pull_request(
     }
     let target = match target(&env, ctx, &notes, &repo, Use::Merge).await {
         Ok(target) => target,
-        Err(refusal) => return Ok(refusal),
+        Err(outcome) => return outcome,
     };
     let what = format!(
         "merge pull request #{number} of {} ({})",
@@ -543,7 +547,7 @@ pub async fn rename_repository(
     }
     let target = match target(&env, ctx, &notes, &repo, Use::Change).await {
         Ok(target) => target,
-        Err(refusal) => return Ok(refusal),
+        Err(outcome) => return outcome,
     };
     if let Some(done) = notes.renamed_repos.iter().find(|r| r.from == target.key) {
         return Ok(ToolOutput::text(renamed_text(done)));
@@ -576,10 +580,7 @@ pub async fn rename_repository(
     let text = renamed_text(&record);
     env.notes
         .update(&run, |notes| {
-            if !record.to.is_empty() {
-                notes.name_repos([record.to.clone()]);
-            }
-            notes.renamed_repos.push(record);
+            notes.note_renamed(record);
         })
         .await
         .map_err(|e| notes_error(&e))?;
@@ -616,7 +617,7 @@ pub async fn delete_repository(
     }
     let target = match target(&env, ctx, &notes, &repo, Use::Change).await {
         Ok(target) => target,
-        Err(refusal) => return Ok(refusal),
+        Err(outcome) => return outcome,
     };
     if !confirm.trim().eq_ignore_ascii_case(&target.full_name) {
         return Ok(ToolOutput::error(format!(
@@ -638,7 +639,7 @@ pub async fn delete_repository(
         return refused(&what, ADMIN_PERMISSION, &e);
     }
     env.notes
-        .update(&run, |notes| notes.deleted_repos.push(lowered))
+        .update(&run, |notes| notes.note_deleted(lowered))
         .await
         .map_err(|e| notes_error(&e))?;
     Ok(ToolOutput::text(deleted_text(&target.full_name)))

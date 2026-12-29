@@ -363,6 +363,15 @@ pub struct RenamedRepo {
     pub html_url: String,
 }
 
+/// Whether `key`, a [`named`](super::named) key, is the repository `full_name` (`owner/name`,
+/// lowercase). The host is not compared: repositories are created, renamed and deleted on the code
+/// host's own host only.
+fn is_named(key: &str, full_name: &str) -> bool {
+    super::named::split_key(key)
+        .zip(full_name.split_once('/'))
+        .is_some_and(|((_, owner, name), of)| (owner, name) == of)
+}
+
 /// A pull request: its repository, as a [`named`](super::named) key, and its number.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PullRef {
@@ -514,10 +523,13 @@ pub struct RunNotes {
     /// ever checked. Written by `open_pull_request`; a run that continues another inherits them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub verified_shas: Vec<String>,
-    /// The repositories this run renamed, in order.
+    /// The repositories this run renamed, in order, as far as they still stand: a later creation,
+    /// rename or deletion of the same name replaces what is noted here (see
+    /// [`note_renamed`](Self::note_renamed)).
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub renamed_repos: Vec<RenamedRepo>,
-    /// The repositories this run deleted (`owner/name`, lowercase), in order.
+    /// The repositories this run deleted (`owner/name`, lowercase), in order, without a name that
+    /// was taken again since.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub deleted_repos: Vec<String>,
     /// The directories whose project instructions (`AGENTS.md`, `CLAUDE.md`, or the root's
@@ -975,6 +987,47 @@ impl RunNotes {
         let before = self.creating.len();
         self.creating.retain(|c| c.full_name != full_name);
         self.creating.len() != before
+    }
+
+    /// Note a repository this run created. What the run noted of an earlier repository of that name
+    /// (deleted, or called something else since) is not about this one and goes, so that a call that
+    /// deletes or renames this one reaches the host.
+    pub fn note_created(&mut self, record: CreatedRepo) {
+        self.name_repos([record.key.clone()]);
+        self.settle_creating(&record.full_name);
+        self.deleted_repos.retain(|name| *name != record.full_name);
+        self.renamed_repos
+            .retain(|r| !is_named(&r.from, &record.full_name));
+        self.created_repos
+            .retain(|c| c.full_name != record.full_name);
+        self.created_repos.push(record);
+    }
+
+    /// Note a repository this run renamed: its old name is free and its new one is taken, whatever
+    /// was noted of either before.
+    pub fn note_renamed(&mut self, record: RenamedRepo) {
+        if !record.to.is_empty() {
+            self.name_repos([record.to.clone()]);
+        }
+        let now = record.full_name.to_ascii_lowercase();
+        self.created_repos
+            .retain(|c| !is_named(&record.from, &c.full_name));
+        self.deleted_repos.retain(|name| *name != now);
+        self.renamed_repos
+            .retain(|r| r.from != record.from && !is_named(&r.from, &now));
+        self.renamed_repos.push(record);
+    }
+
+    /// Note that this run deleted `full_name` (`owner/name`, lowercase): the name is free, and
+    /// nothing the run created or renamed is there any more.
+    pub fn note_deleted(&mut self, full_name: String) {
+        self.created_repos.retain(|c| c.full_name != full_name);
+        self.renamed_repos.retain(|r| {
+            !is_named(&r.from, &full_name) && !r.full_name.eq_ignore_ascii_case(&full_name)
+        });
+        if !self.deleted_repos.contains(&full_name) {
+            self.deleted_repos.push(full_name);
+        }
     }
 
     /// Whether the person agreed to `subject` when `tool` asked: the latest answer decides.
