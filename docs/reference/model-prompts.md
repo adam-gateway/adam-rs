@@ -7,8 +7,8 @@ The prompts are Markdown files in [`crates/adam-model/prompts/`](../../crates/ad
 | File | Models |
 |---|---|
 | `deepseek-v4.1.md` | `deepseek-v4.1*`, `deepseek-flash` |
-| `kimi-k3.md` | `kimi-k3*` |
-| `qwen3.5.md` | `qwen3.5*` |
+
+A model gets a file only when the file wins on real tasks.
 
 A model that no file names reads the agent's own prompt, unchanged.
 
@@ -16,10 +16,10 @@ A model that no file names reads the agent's own prompt, unchanged.
 
 ```markdown
 ---
-models: kimi-k3*
+models: deepseek-v4.1*
 sections: headings
 checked: 2026-12-29
-source: https://platform.kimi.ai/docs/guide/prompt-best-practice
+source: https://api-docs.deepseek.com/guides/tool_calls
 ---
 {{instructions}}
 
