@@ -821,6 +821,30 @@ async fn run_checks_runs_in_the_worktree_and_never_outside_it() {
     }
 }
 
+/// Without the tree the gate refuses a pull request however often the checks pass, so the model is told.
+#[cfg(unix)]
+#[tokio::test]
+async fn run_checks_says_when_the_files_could_not_be_recorded() {
+    let rig = Rig::new().await;
+    rig.prepare().await;
+    let check = async || {
+        let out = RunChecks.call(&rig.ctx, json!({"command": "true"})).await;
+        out.unwrap().content
+    };
+    let said = check().await;
+    assert!(!said.contains("could not be read from git"), "{said}");
+
+    // An index that is a link is not read: no tree can be made of the worktree.
+    let git_dir = std::fs::read_to_string(rig.worktree().join(".git")).unwrap();
+    let index = std::path::Path::new(git_dir.trim().trim_start_matches("gitdir: ")).join("index");
+    let moved = index.with_extension("moved");
+    std::fs::rename(&index, &moved).unwrap();
+    std::os::unix::fs::symlink(&moved, &index).unwrap();
+    let said = check().await;
+    assert!(said.contains("could not be read from git"), "{said}");
+    assert!(said.contains("refused as unchecked"), "{said}");
+}
+
 #[tokio::test]
 async fn run_checks_times_out_and_caps_its_output() {
     let fx = Fixture::with(|s| {
