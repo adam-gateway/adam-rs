@@ -27,3 +27,6 @@ In the third case the waiting run copies the helper's question to `pending_wait.
 reads `input-required`. The next message the person sends to that task goes to the helper, not to the parent's model. A
 helper of a helper asks through both. The helper's time limit goes on while it waits. A host's own one-shot tool
 (`ToolCtx::start_one_shot_session`) does not carry questions, and no helper can wait for an approval.
+
+A helper's call that a hook asks to approve is refused, unless the host approves it in the person's place
+([`Plugin::approves_for_helper`](../../how-to/embed-in-an-app/approvals.md#a-helpers-call)).

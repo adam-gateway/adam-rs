@@ -1243,6 +1243,11 @@ impl LlmAgent {
             // call that ends in an error has no result to carry it, and leaves it here.
             unjournaled: Arc::new(Cell::new(SandboxUsage::new())),
             approvable,
+            helper_of: helper_of(
+                root.0,
+                ctx.conversation_id.as_deref(),
+                context.map(|context| &**context),
+            ),
         }
     }
 
@@ -1272,6 +1277,7 @@ impl LlmAgent {
             narrowing,
             unjournaled,
             approvable,
+            helper_of,
         } = prepared;
         let call = call.clone();
         let name = call.name.clone();
@@ -1315,7 +1321,7 @@ impl LlmAgent {
                         &call,
                         &mut args,
                         (own.as_ref(), &sources),
-                        approvable,
+                        (approvable, helper_of),
                         &mut hooks_run,
                         &mut step_action,
                     )?;

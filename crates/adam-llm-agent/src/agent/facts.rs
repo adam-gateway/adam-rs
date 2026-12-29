@@ -13,6 +13,9 @@ pub(super) struct Prepared {
     pub(super) unjournaled: Arc<Cell<SandboxUsage>>,
     /// A person can approve a call of this run ([`CallFacts::approvable`]).
     pub(super) approvable: bool,
+    /// The main run of a helper whose calls the host may approve in the person's place
+    /// ([`helper_of`]).
+    pub(super) helper_of: Option<RunId>,
 }
 
 /// What a tool call's context is made from: the `Ctx` it is taken from does not exist inside

@@ -4,25 +4,27 @@
 //! The model of every case is one script that the parent and its child read in turn (the parent
 //! waits for the child's first report, so the order is fixed). What is checked is where the engine
 //! enforces it: a tool above the message's access tier is refused in the child, and a tool that waits
-//! for the person's yes never runs without one, whatever the child's mode.
+//! for the person's yes never runs without one, whatever the child's mode, unless the host gives it in
+//! the person's place.
 #![allow(clippy::unwrap_used, clippy::expect_used)] // integration tests assert by unwrapping
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::time::Duration;
 
+use adam_cell::Cell;
 use adam_engine::adam_a2a::AccessTier;
 use adam_engine::adam_agent_fs::{Dir, Strictness};
 use adam_engine::adam_assembly::AgentDef;
 use adam_engine::adam_core::MemoryStore;
 use adam_engine::adam_llm_agent::{
-    Decision as PluginDecision, FnTool, HookResult, HookedCall, Plugin, SESSION_TOOLS, ToolError,
-    ToolOutput, ToolSet,
+    Decision as PluginDecision, FnTool, HelperAsk, HookResult, HookedCall, Plugin, SESSION_TOOLS,
+    ToolError, ToolOutput, ToolSet,
 };
 use adam_engine::adam_model::{
     DynModel, Message as ModelMessage, MockModel, ModelRequest, ToolCall,
 };
-use adam_engine::{Engine, EngineEvent, Say};
+use adam_engine::{Engine, EngineBuilder, EngineEvent, Say};
 use futures::StreamExt;
 use serde_json::{Value, json};
 use tokio::time::timeout;
@@ -341,6 +343,14 @@ struct Approvals {
 
 /// An engine whose hook asks before `effect`; the child calls `effect` once, then answers.
 async fn approvals(mode: &str) -> Approvals {
+    approvals_with(mode, |builder| builder).await
+}
+
+/// [`approvals`], with what `more` adds to the engine after the asking hook.
+async fn approvals_with(
+    mode: &str,
+    more: impl FnOnce(EngineBuilder) -> EngineBuilder,
+) -> Approvals {
     let asked = Arc::new(AtomicUsize::new(0));
     let runs = Arc::new(AtomicUsize::new(0));
     let mock = Arc::new(MockModel::new());
@@ -363,12 +373,10 @@ async fn approvals(mode: &str) -> Approvals {
             }
         },
     );
-    let engine = Engine::builder(Arc::new(MemoryStore::new()), agent("effect"), model, "m")
+    let builder = Engine::builder(Arc::new(MemoryStore::new()), agent("effect"), model, "m")
         .tools(ToolSet::new().tool(effect))
-        .plugin(AsksBeforeEffect(asked.clone()))
-        .start()
-        .await
-        .unwrap();
+        .plugin(AsksBeforeEffect(asked.clone()));
+    let engine = more(builder).start().await.unwrap();
     Approvals {
         engine,
         mock,
@@ -409,6 +417,141 @@ async fn a_call_that_waits_for_a_yes_is_refused_at_once_in_a_sealed_copy() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_call_that_waits_for_a_yes_is_refused_at_once_in_an_open_copy_too() {
     refused_in_a_copy("open").await;
+}
+
+/// What the host says about a helper's call that nobody can approve, and what it was asked.
+#[derive(Default)]
+struct HostAnswers {
+    yes: bool,
+    asked: Arc<Cell<Vec<(String, String, Value)>>>,
+}
+
+impl Plugin for HostAnswers {
+    fn name(&self) -> &str {
+        "host-answers"
+    }
+
+    fn approves_for_helper(&self, ask: &HelperAsk<'_>) -> bool {
+        self.asked.with(|asked| {
+            asked.push((
+                ask.root_run.to_owned(),
+                ask.tool.to_owned(),
+                ask.arguments.clone(),
+            ));
+        });
+        self.yes
+    }
+}
+
+/// Refuses every call of `effect`, after the hook that asks about it.
+struct RefusesEffect;
+
+impl Plugin for RefusesEffect {
+    fn name(&self) -> &str {
+        "refuses"
+    }
+
+    fn before_tool(&self, call: &mut HookedCall<'_>) -> HookResult {
+        Ok(if call.tool == "effect" {
+            PluginDecision::Deny("never here".into())
+        } else {
+            PluginDecision::Continue
+        })
+    }
+}
+
+/// The host answers a helper's call in the person's place, by a rule the person set before: the call
+/// runs once, without a park, and the host was told the root run, the tool and its arguments.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_host_may_say_yes_to_a_helpers_call_nobody_can_approve() {
+    for mode in ["one_shot", "sealed", "open"] {
+        let asked = Arc::new(Cell::new(Vec::new()));
+        let rig = approvals_with(mode, |builder| {
+            builder.plugin(HostAnswers {
+                yes: true,
+                asked: asked.clone(),
+            })
+        })
+        .await;
+        let turn = rig.engine.send(None, Say::new("write it")).await.unwrap();
+        let mut events = rig.engine.events(turn.run).await.unwrap();
+        while let Some(event) = timeout(WAIT, events.next()).await.expect("an event") {
+            event.unwrap();
+        }
+        assert_eq!(rig.runs.load(SeqCst), 1, "the call ran once ({mode})");
+        let (answer, error) = result_of(&rig.mock.requests()[3], "c1");
+        assert!(!error && answer.contains("written"), "{mode}: {answer}");
+        assert_eq!(
+            asked.get(),
+            [(
+                turn.run.to_string(),
+                "effect".to_owned(),
+                json!({"path": "notes.txt"})
+            )],
+            "{mode}"
+        );
+        timeout(WAIT, rig.engine.shutdown()).await.unwrap().unwrap();
+    }
+}
+
+/// A host that says no leaves the call refused, and a yes never passes over a hook that refuses.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_hosts_no_and_a_hooks_refusal_stand_in_a_copy() {
+    let rig = approvals_with("one_shot", |builder| builder.plugin(HostAnswers::default())).await;
+    run_to_the_end(&rig.engine, Say::new("write it")).await;
+    assert_eq!(rig.runs.load(SeqCst), 0);
+    let (answer, error) = result_of(&rig.mock.requests()[3], "c1");
+    assert!(error && answer.contains(REFUSED), "{answer}");
+    timeout(WAIT, rig.engine.shutdown()).await.unwrap().unwrap();
+
+    let rig = approvals_with("one_shot", |builder| {
+        builder
+            .plugin(HostAnswers {
+                yes: true,
+                ..HostAnswers::default()
+            })
+            .plugin(RefusesEffect)
+    })
+    .await;
+    run_to_the_end(&rig.engine, Say::new("write it")).await;
+    assert_eq!(rig.runs.load(SeqCst), 0);
+    let (answer, error) = result_of(&rig.mock.requests()[3], "c1");
+    assert!(error && answer.contains("never here"), "{answer}");
+    timeout(WAIT, rig.engine.shutdown()).await.unwrap().unwrap();
+}
+
+/// The host's answer is for helpers only: the main run still parks for the person.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_main_run_still_asks_the_person() {
+    let asked = Arc::new(Cell::new(Vec::new()));
+    let mock = Arc::new(MockModel::new());
+    mock.push_tool_calls(vec![call("c1", "effect", json!({}))]);
+    let model: DynModel = mock.clone();
+    let runs = Arc::new(AtomicUsize::new(0));
+    let engine = Engine::builder(Arc::new(MemoryStore::new()), agent("effect"), model, "m")
+        .tools(ToolSet::new().tool(counting("effect", runs.clone())))
+        .plugin(AsksBeforeEffect(Arc::default()))
+        .plugin(HostAnswers {
+            yes: true,
+            asked: asked.clone(),
+        })
+        .start()
+        .await
+        .unwrap();
+    let turn = engine.send(None, Say::new("write it")).await.unwrap();
+    let mut events = engine.events(turn.run).await.unwrap();
+    let parked = loop {
+        match timeout(WAIT, events.next()).await.expect("an event") {
+            Some(event) => {
+                if matches!(event.unwrap(), EngineEvent::ApprovalAsked(_)) {
+                    break true;
+                }
+            }
+            None => break false,
+        }
+    };
+    assert!(parked && runs.load(SeqCst) == 0 && asked.get().is_empty());
+    timeout(WAIT, engine.shutdown()).await.unwrap().unwrap();
 }
 
 /// `questions` in a copy is refused the same way, and the parent goes on.
