@@ -532,6 +532,32 @@ impl LlmAgent {
         serde_json::from_value(wait.clone()).ok()
     }
 
+    /// Whether the model reasoned in a turn that shows no words and no call. The reasoning itself is
+    /// in no journal, so this reads what is left of it: the block the message carries back, the
+    /// count of reasoning tokens, or, from a provider that does not count them apart, more output
+    /// tokens than an empty answer takes.
+    pub(super) fn thought(message: &Message, usage: &adam_model::Usage) -> bool {
+        const EMPTY_ANSWER_TOKENS: u64 = 16;
+        let carried = match message {
+            Message::Assistant {
+                reasoning,
+                provider,
+                ..
+            } => {
+                reasoning
+                    .as_ref()
+                    .is_some_and(|said| !said.trim().is_empty())
+                    || provider
+                        .as_ref()
+                        .is_some_and(|turn| turn.reasoning.is_some())
+            }
+            _ => false,
+        };
+        carried
+            || usage.reasoning_tokens.is_some_and(|n| n > 0)
+            || usage.output_tokens > EMPTY_ANSWER_TOKENS
+    }
+
     /// Whether a cut turn has nothing the model would see: no reasoning text, no raw reasoning
     /// block and no opaque members. A message with a carrier is not empty on the wire, so it stays.
     pub(super) fn cut_turn_has_nothing_to_send(message: &Message) -> bool {

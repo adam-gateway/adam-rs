@@ -18,8 +18,8 @@
 //! seen: when the count does not add up, every sample of the run is marked not exact.
 
 use adam_llm_agent::{
-    CLOSING_TURN, Conversation, SUBAGENT_READ, THINKING_CUT_TURN, current_date_turn,
-    interface_language,
+    CLOSING_TURN, Conversation, SUBAGENT_READ, THINKING_CUT_TURN, THINKING_ONLY_TURN,
+    current_date_turn, interface_language,
 };
 use adam_model::{ContentPart, Message};
 
@@ -126,10 +126,10 @@ fn is_answer(message: &Message) -> bool {
     }
 }
 
-/// Whether `message` is the instruction the loop writes after a turn cut while thinking.
+/// Whether `message` is the instruction the loop writes after a turn that held only thinking.
 fn is_thinking_cut(message: &Message) -> bool {
     matches!(message, Message::User { content }
-        if matches!(content.as_slice(), [ContentPart::Text { text }] if text == THINKING_CUT_TURN))
+        if matches!(content.as_slice(), [ContentPart::Text { text }] if text == THINKING_CUT_TURN || text == THINKING_ONLY_TURN))
 }
 
 /// The read the loop added to the answer of `turn` (`wait_<turn>`), when it did: `Some(true)`
