@@ -332,10 +332,12 @@ pub fn files_with_ext(dir: &str, ext: &str) -> Vec<String> {
     out
 }
 
-/// Downloads `url` to `path` with curl (`-sSfL`: quiet, show errors, fail on an HTTP error, follow redirects).
+/// Downloads `url` to `path` with curl (`-sSfL`: quiet, show errors, fail on an HTTP error, follow redirects), up to 3
+/// times more when the host is busy or out of reach for a moment (a 408, 429 or 5xx, or no answer in time).
 pub fn curl_to(url: &str, path: &Path) -> Result<()> {
     Cmd::new("curl")
         .arg("-sSfL")
+        .args(["--retry", "3"])
         .arg("-o")
         .arg(path)
         .arg(url)
@@ -521,6 +523,29 @@ impl Report {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A server that answers 503 once is asked again: one bad answer of a file host is no failed check.
+    #[test]
+    fn a_download_that_a_busy_server_refuses_once_is_tried_again() {
+        use std::io::{Read as _, Write as _};
+        let server = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/file", server.local_addr().unwrap());
+        let serving = std::thread::spawn(move || {
+            for answer in [
+                "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                "HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok",
+            ] {
+                let (mut stream, _) = server.accept().unwrap();
+                let _ = stream.read(&mut [0; 4096]).unwrap();
+                stream.write_all(answer.as_bytes()).unwrap();
+            }
+        });
+        let to = std::env::temp_dir().join(format!("xtask-download-{}", std::process::id()));
+        curl_to(&url, &to).unwrap();
+        serving.join().unwrap();
+        assert_eq!(std::fs::read_to_string(&to).unwrap(), "ok");
+        std::fs::remove_file(&to).unwrap();
+    }
 
     #[test]
     fn leaked_variables_are_the_ones_cargo_run_sets() {
