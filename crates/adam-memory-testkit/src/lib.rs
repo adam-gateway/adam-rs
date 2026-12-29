@@ -887,6 +887,74 @@ pub mod cases {
         );
     }
 
+    /// `forget_conversation` deletes what one conversation tried and nothing else: another
+    /// conversation's attempts at the same problem stay with their outcomes, a problem only it met
+    /// is gone, another scope's is not touched, and a second call finds nothing.
+    ///
+    /// # Panics
+    ///
+    /// When an attempt of the conversation is still there, or another one is not.
+    pub async fn forget_conversation_deletes_what_it_tried_and_no_more(
+        store: DynSiMemory,
+        _plan: Plan,
+    ) {
+        let (first, second) = (scope("forget-chat"), scope("forget-chat-other"));
+        let of = |root: &str, id: &str, conversation: &str| {
+            let mut draft = draft(root, id);
+            draft.provenance.conversation = conversation.to_owned();
+            draft
+        };
+        for (scope, root, id, conversation) in [
+            (&first, "both met it", "k/tool:1", "server:ctx1"),
+            (&first, "both met it", "k/tool:2", "server:ctx10"),
+            (&first, "only it met it", "k/tool:3", "server:ctx1"),
+            (&first, "it never met it", "k/tool:4", "server:ctx10"),
+            (&first, "nobody's", "k/tool:5", Provenance::UNNAMED),
+            (&second, "both met it", "k/tool:6", "server:ctx1"),
+        ] {
+            store
+                .record(scope, of(root, id, conversation))
+                .await
+                .expect("a valid attempt");
+        }
+        let kept = AttemptId::new("k/tool:2");
+        store
+            .observe(&first, &kept, Observation::new(Outcome::Success, "it held"))
+            .await
+            .expect("the attempt is there");
+        assert_eq!(
+            store
+                .forget_conversation(&first, "server:ctx1")
+                .await
+                .unwrap(),
+            2,
+            "both attempts of the conversation go"
+        );
+        let mut left: Vec<(String, Vec<adam_memory::Attempt>)> = store
+            .recall(&first)
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|problem| (problem.root_cause, problem.attempts))
+            .collect();
+        left.sort_by(|a, b| a.0.cmp(&b.0));
+        let roots: Vec<&str> = left.iter().map(|(root, _)| root.as_str()).collect();
+        assert_eq!(roots, ["both met it", "it never met it", "nobody's"]);
+        assert_eq!(left[0].1.len(), 1);
+        assert_eq!(left[0].1[0].id, kept);
+        assert!(left[0].1[0].observed.is_some(), "its outcome stays");
+        assert_eq!(store.recall(&second).await.unwrap().len(), 1);
+        for nothing in ["server:ctx1", "server:ctx", Provenance::UNNAMED] {
+            assert_eq!(
+                store.forget_conversation(&first, nothing).await.unwrap(),
+                0,
+                "{nothing}"
+            );
+        }
+        let again = record(&store, &first, "only it met it", "k/tool:7").await;
+        assert_eq!(again.attempts.len(), 1, "a later record is a new problem");
+    }
+
     /// `scopes` lists each scope that holds a problem once, whoever holds it, and no longer lists
     /// one whose last problem is gone.
     ///
@@ -1943,6 +2011,15 @@ macro_rules! si_memory_conformance {
             }
 
             #[::tokio::test(flavor = "multi_thread")]
+            async fn forget_conversation_deletes_what_it_tried_and_no_more() {
+                $(if !$available() { return; })?
+                $crate::cases::forget_conversation_deletes_what_it_tried_and_no_more(
+                    make(&Plan::default()).await,
+                    Plan::default(),
+                ).await;
+            }
+
+            #[::tokio::test(flavor = "multi_thread")]
             async fn scopes_lists_every_scope_that_holds_a_problem() {
                 $(if !$available() { return; })?
                 $crate::cases::scopes_lists_every_scope_that_holds_a_problem(
@@ -1976,6 +2053,13 @@ macro_rules! si_memory_conformance {
                 $(if !$available() { return; })?
                 let plan = Plan::default();
                 $crate::copy_cases::a_forget_on_one_copy_hides_it_on_every_other(copies(&plan).await, plan).await;
+            }
+
+            #[::tokio::test(flavor = "multi_thread")]
+            async fn a_forgotten_conversation_goes_from_every_copy() {
+                $(if !$available() { return; })?
+                let plan = Plan::default();
+                $crate::copy_cases::a_forgotten_conversation_goes_from_every_copy(copies(&plan).await, plan).await;
             }
 
             #[::tokio::test(flavor = "multi_thread")]

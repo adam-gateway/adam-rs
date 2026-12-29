@@ -9,7 +9,7 @@ use crate::copies::next_after;
 use crate::validate::{Prepared, prepare_received};
 use crate::{
     Attempt, AttemptId, Change, Changes, Cursor, Forgotten, Limits, MemoryError, MemoryResult,
-    Observation, Origin, Problem, Scope, Settings,
+    Observation, Origin, Problem, Provenance, Scope, Settings,
 };
 
 /// The most a [`Change::epoch`](Change) may say: what a JSON number holds exactly. Nobody forgets one
@@ -240,6 +240,78 @@ impl Shelf {
         }
     }
 
+    /// Delete what `conversation` tried, whoever wrote it, and tell the other copies.
+    ///
+    /// Where only this copy's own entry holds such attempts and others beside them, a newer version
+    /// of the entry says it all. Everywhere else a tombstone does, because only an entry's own copy
+    /// may write it: what the other conversations tried is then written again, as this copy's.
+    pub fn forget_conversation(
+        &mut self,
+        conversation: &str,
+        limits: &Limits,
+        now: Timestamp,
+    ) -> Done<u64> {
+        let mut done = Done::unchanged(0);
+        if conversation == Provenance::UNNAMED {
+            return done;
+        }
+        let theirs = |attempt: &Attempt| attempt.provenance.conversation == conversation;
+        let causes: BTreeSet<String> = self
+            .entries
+            .iter()
+            .filter(|(_, entry)| entry.problem.attempts.iter().any(theirs))
+            .map(|((cause, _), _)| cause.clone())
+            .collect();
+        for cause in causes {
+            // No bound here: the view drops the oldest attempts over it, and they may be theirs.
+            let mut problem = self.view_all(&cause);
+            let held = problem.attempts.len();
+            problem.attempts.retain(|attempt| !theirs(attempt));
+            done.answer += (held - problem.attempts.len()) as u64;
+            // Another copy would refuse more.
+            let over = problem
+                .attempts
+                .len()
+                .saturating_sub(limits.attempts_per_problem);
+            problem.attempts.drain(..over);
+            problem.updated = now;
+
+            let key = (cause, self.own.clone());
+            let in_another = self.of(&key.0).any(|((_, origin), entry)| {
+                *origin != self.own && entry.problem.attempts.iter().any(theirs)
+            });
+            let own = self.entries.get_mut(&key).filter(|_| !in_another);
+            if let Some(own) = own.filter(|own| !own.problem.attempts.iter().all(theirs)) {
+                own.problem.attempts.retain(|attempt| !theirs(attempt));
+                own.problem.updated = now;
+                own.version = next_after(own.version, now);
+            } else {
+                let epoch = self.epoch(&key.0).saturating_add(1);
+                done.touched
+                    .extend(self.bury(Forgotten::of(&key.0), epoch, now));
+                if problem.attempts.is_empty() {
+                    continue;
+                }
+                let entry = Entry {
+                    epoch,
+                    version: next_after(0, now),
+                    seq: 0,
+                    problem,
+                };
+                self.entries.insert(key.clone(), entry);
+            }
+            let seq = self.next_seq(now);
+            if let Some(own) = self.entries.get_mut(&key) {
+                own.seq = seq;
+            }
+            let touched = Touched::Entry(key);
+            if !done.touched.contains(&touched) {
+                done.touched.push(touched);
+            }
+        }
+        done
+    }
+
     /// What this copy learned after `since`, oldest first.
     pub fn changes(&self, since: Option<&Cursor>) -> Changes {
         let after = since
@@ -387,6 +459,17 @@ impl Shelf {
     /// The problem as every origin's attempts tell it, oldest first, the newest of them when they
     /// are over the bound. The same entries give the same answer in every copy.
     fn view(&self, root_cause: &str, limits: &Limits) -> Problem {
+        let mut problem = self.view_all(root_cause);
+        let over = problem
+            .attempts
+            .len()
+            .saturating_sub(limits.attempts_per_problem);
+        problem.attempts.drain(..over);
+        problem
+    }
+
+    /// [`view`](Self::view) without its bound.
+    fn view_all(&self, root_cause: &str) -> Problem {
         let mut attempts: BTreeMap<&AttemptId, &Attempt> = BTreeMap::new();
         let (mut created, mut updated) = (Timestamp::MAX, Timestamp::MIN);
         for (_, entry) in self.of(root_cause) {
@@ -408,8 +491,6 @@ impl Shelf {
         let mut attempts: Vec<Attempt> = attempts.into_values().cloned().collect();
         // Stable, and an origin's attempts are in the order they were written only by time.
         attempts.sort_by(|a, b| (a.recorded, &a.id).cmp(&(b.recorded, &b.id)));
-        let over = attempts.len().saturating_sub(limits.attempts_per_problem);
-        attempts.drain(..over);
         Problem {
             root_cause: root_cause.to_owned(),
             attempts,

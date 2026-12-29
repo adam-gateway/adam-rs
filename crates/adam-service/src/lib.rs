@@ -14,6 +14,7 @@ pub mod harden;
 pub mod hooks;
 mod keys;
 pub mod leaf;
+mod lessons;
 pub mod logging;
 pub mod memory_catalog;
 mod memory_scope;
@@ -51,6 +52,7 @@ pub use exit::{
 pub use hooks::{HOOKS_ALLOW, HOOKS_FILE, HooksSettings, Program};
 pub use keys::{DEPRECATED_ALIASES, KEYS, RETIRED_PREFIXES};
 pub use leaf::{LeafConfig, LeafSigned, LeafSource, Signing};
+pub use lessons::with_lessons_erased;
 pub use memory_catalog::{MemoryStores, memory_catalog};
 pub use memory_scope::memory_scopes_of;
 pub use person::{HttpKeys, HttpLeases, LeaseKey, PersonCa, PersonSettings};

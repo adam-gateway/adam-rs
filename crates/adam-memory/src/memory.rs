@@ -98,6 +98,16 @@ impl SiMemory for InProcessSiMemory {
         })
     }
 
+    async fn forget_conversation(&self, scope: &Scope, conversation: &str) -> MemoryResult<u64> {
+        scope.validate()?;
+        self.on(scope, |shelf| {
+            let now = Timestamp::now();
+            Ok(shelf
+                .forget_conversation(conversation, &self.settings.limits, now)
+                .answer)
+        })
+    }
+
     async fn scopes(&self) -> MemoryResult<Vec<Scope>> {
         Ok(self.scopes.read(|scopes| {
             scopes

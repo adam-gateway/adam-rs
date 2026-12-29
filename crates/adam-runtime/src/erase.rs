@@ -35,6 +35,21 @@ pub trait ConversationFiles: Send + Sync + 'static {
     async fn erase(&self, conversation: &str, runs: &[RunId]) -> Result<(), BoxError>;
 }
 
+/// What an agent **remembers** of its conversations, kept outside the run store and longer than the
+/// runs: asked to forget one when it is erased.
+/// [`RuntimeBuilder::conversation_memory`](crate::RuntimeBuilder::conversation_memory).
+#[async_trait]
+pub trait ConversationMemory: Send + Sync + 'static {
+    /// Forget what was learned in `conversation`, its helpers' runs included. It is asked after the
+    /// runs have gone, and also when none was left, because a memory outlives the runs.
+    /// **Idempotent**: a call that failed is made again.
+    ///
+    /// # Errors
+    ///
+    /// Anything: the erase answers [`RuntimeError::Contended`], and the caller tries again.
+    async fn forget(&self, conversation: &str) -> Result<(), BoxError>;
+}
+
 /// Whether a caller may erase a run of the conversation; see [`Runtime::erase_conversation`].
 pub type MayErase<'a> = &'a (dyn Fn(&RunView) -> bool + Send + Sync);
 
@@ -54,9 +69,11 @@ impl Runtime {
     /// * A run a helper of this conversation started **in another conversation** stays: it belongs to
     ///   that one.
     ///
-    /// What is not in the run store is not reached (what the agent remembers, a schedule, an export,
-    /// a backup), but for the files the agent gave this process an eraser of ([`ConversationFiles`]):
-    /// those go first, while the store still says whose they are.
+    /// What is not in the run store is not reached (a schedule, an export, a backup), but for two
+    /// things the agent gave this process an eraser of. The files ([`ConversationFiles`]) go first,
+    /// while the store still says whose they are. What it remembers ([`ConversationMemory`]) goes
+    /// last, when no worker can add to it, and also when no run was left. `may` has nothing to be
+    /// asked about then, so the conversation's name, which holds the caller, is what says whose it is.
     ///
     /// # Errors
     ///
@@ -79,6 +96,14 @@ impl Runtime {
                 return Ok(None);
             };
             if levels.is_empty() {
+                if let Some(memory) = &self.inner.memory
+                    && let Err(e) = memory.forget(conversation).await
+                {
+                    tracing::warn!(error = %adam_error::report(&*e), "cannot forget what was learned in a conversation; the next try does");
+                    return Err(RuntimeError::Contended(
+                        "the memory of a conversation that is being erased".to_owned(),
+                    ));
+                }
                 return Ok(Some(erased));
             }
             let now = self.now();

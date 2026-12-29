@@ -384,6 +384,8 @@ pub(crate) struct Inner {
     pub sealer: Option<Sealer>,
     /// Erases what is kept of a conversation outside the store; `None`: nothing is.
     pub files: Option<Arc<dyn crate::ConversationFiles>>,
+    /// What forgets a conversation that is erased.
+    pub memory: Option<Arc<dyn crate::ConversationMemory>>,
 }
 
 impl Inner {
@@ -1127,6 +1129,7 @@ pub struct RuntimeBuilder {
     notifier: Option<DynNotifier>,
     observers: Option<Arc<adam_plugin::HookSet>>,
     files: Option<Arc<dyn crate::ConversationFiles>>,
+    memory: Option<Arc<dyn crate::ConversationMemory>>,
     turn_keys: Option<DynTurnKeys>,
     cfg: Config,
 }
@@ -1163,6 +1166,15 @@ impl RuntimeBuilder {
     #[must_use]
     pub fn conversation_files(mut self, files: Arc<dyn crate::ConversationFiles>) -> Self {
         self.files = Some(files);
+        self
+    }
+
+    /// What forgets a conversation when [`Runtime::erase_conversation`] erases it, after its runs
+    /// left the store. Without one, what the agent remembers of it stays. Like
+    /// [`conversation_files`](Self::conversation_files), it belongs in the process that answers.
+    #[must_use]
+    pub fn conversation_memory(mut self, memory: Arc<dyn crate::ConversationMemory>) -> Self {
+        self.memory = Some(memory);
         self
     }
 
@@ -1354,6 +1366,7 @@ impl RuntimeBuilder {
                 notifier: self.notifier,
                 observers: self.observers,
                 files: self.files,
+                memory: self.memory,
                 sealer: self.turn_keys.map(Sealer::new),
                 cfg: self.cfg,
                 wake: watch::channel(0).0,
@@ -1387,6 +1400,7 @@ impl Runtime {
             notifier: None,
             observers: None,
             files: None,
+            memory: None,
             turn_keys: None,
             cfg: Config {
                 worker_id: format!("worker-{}", uuid::Uuid::new_v4()),
