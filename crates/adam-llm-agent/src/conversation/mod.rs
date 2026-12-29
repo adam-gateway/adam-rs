@@ -955,6 +955,16 @@ pub struct Conversation {
     /// only a question; state stored under that name still loads.
     #[serde(default, alias = "pending_question")]
     pub pending_wait: Option<PendingWait>,
+    /// The other sessions the run waits for, in call order, when several `subagent_start` calls of one
+    /// turn wait: their rounds work at the same time, and each wait takes the place of
+    /// [`pending_wait`](Self::pending_wait) once the one before it is answered. Absent from state
+    /// written before it existed, and not written while empty.
+    ///
+    /// **Breaking:** a new public field of a struct that is not `#[non_exhaustive]`: a
+    /// `Conversation` built with a struct literal outside the workspace needs it (or
+    /// `..Default::default()`).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub next_waits: Vec<PendingSession>,
     /// Set while the run is parked on the model (ADR 0067 decision 4): the model call the endpoint
     /// refused (or could not reach) is made again when the run wakes, from the conversation as it
     /// was before it. Beside [`pending_wait`](Self::pending_wait), not one of its kinds: it is tied
@@ -1712,6 +1722,7 @@ impl Conversation {
             pending_calls: self.pending_calls.clone(),
             ordered_calls: self.ordered_calls.clone(),
             pending_wait: self.pending_wait.clone(),
+            next_waits: self.next_waits.clone(),
             model_wait: self.model_wait.clone(),
             model_job: self.model_job.clone(),
             deferred: self.deferred.clone(),

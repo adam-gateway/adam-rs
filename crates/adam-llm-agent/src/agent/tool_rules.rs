@@ -139,6 +139,25 @@ pub(super) fn reports_rounds(output: &ToolOutput) -> bool {
     !output.is_error && !output.reported.is_empty()
 }
 
+/// The session a `subagent_start` that ran beside others waits for: the one it started, or, when it
+/// runs again after a lost commit and the round has ended, the one whose report it brings (the wait
+/// reads it again, in a step of its own).
+pub(super) fn waited_session(
+    call: &ToolCall,
+    outcome: &Result<HookedOutput, ToolError>,
+) -> Option<RunId> {
+    if call.name != SUBAGENT_START {
+        return None;
+    }
+    match outcome {
+        Err(ToolError::AwaitSession { session }) => Some(*session),
+        Ok(hooked) if hooked.awaits_approval().is_none() && reports_rounds(&hooked.output) => {
+            hooked.output.reported.first().copied()
+        }
+        _ => None,
+    }
+}
+
 /// Whether `name` is one of the session tools, which run alone, except a `subagent_start` that
 /// does not wait: that one says what it shares ([`Tool::access`]).
 pub(super) fn is_session_tool(name: &str) -> bool {

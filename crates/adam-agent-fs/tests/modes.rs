@@ -352,8 +352,7 @@ fn a_tools_list_that_names_a_subagent_is_refused_naming_subagent_start() {
     let refusal = |name: &str| {
         format!(
             "`tools` names the subagent `{name}`, and it is not a tool: a subagent is started \
-             with `subagent_start` (`agent: {name}`; `mode: one_shot` and `wait: true` to wait for \
-             its answer), which an agent with subagents always has. Remove it from `tools`"
+             with `subagent_start` (`agent: {name}`; its report comes by itself), which an agent with subagents always has. Remove it from `tools`"
         )
     };
     let reviewer = "---\ndescription: Reviews.\n---\nYou review.\n";

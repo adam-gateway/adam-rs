@@ -125,6 +125,10 @@ impl Tool for Scrubbed {
         self.inner.access(args)
     }
 
+    fn waits_together(&self, args: &Value) -> Option<usize> {
+        self.inner.waits_together(args)
+    }
+
     fn schema_is_foreign(&self) -> bool {
         self.inner.schema_is_foreign()
     }

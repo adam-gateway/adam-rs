@@ -1,7 +1,7 @@
 [
   {
     "name": "subagent_start",
-    "description": "Start a subagent and get its session id at once; you keep working while it works. With wait true the call waits for the first report and returns it, as subagent_read with wait: true does: use it when you need the answer before you go on. The subagent does not see this conversation: put everything it needs in `prompt`. Read its report with subagent_read (pass wait: true to wait for it; never poll), and send it more with subagent_send. `mode` says who may send the session more after its first round: nobody with one_shot (the default: it closes when its round has ended), only you with sealed, you and the person with open; keep it open only when another message will follow, and close what you kept open with subagent_close. Subagents:\n- explorer: Reads the repository and answers where and how.\n- reviewer: Reviews a diff.",
+    "description": "Start a subagent. It works in the background: you get its session id at once and keep working. Its report comes to you by itself when it is done, so never poll for it. Start independent pieces in one reply, so that they run side by side. When only reports are left to wait for, end your turn: you are called again with each one. The subagent does not see this conversation: put everything it needs in `prompt`. Send it more with subagent_send. `mode` says who may send the session more after its first round: nobody with one_shot (the default: it closes when its round has ended), only you with sealed, you and the person with open; keep it open only when another message will follow, and close what you kept open with subagent_close. Subagents:\n- explorer: Reads the repository and answers where and how.\n- reviewer: Reviews a diff.",
     "parameters": {
       "type": "object",
       "properties": {
@@ -32,11 +32,6 @@
           ],
           "default": "one_shot",
           "description": "Who may send the session more after its first round: nobody (one_shot: it closes), only you (sealed), or you and the person (open)."
-        },
-        "wait": {
-          "type": "boolean",
-          "default": false,
-          "description": "Wait for the first report and return it as this call's result, instead of the session id at once."
         },
         "config": {
           "type": "object",
@@ -144,18 +139,13 @@
   },
   {
     "name": "subagent_read",
-    "description": "Read the report of a session's latest round: its state, its round number and, once the round has ended, the subagent's answer (paged: `offset` and `limit` are lines). While the round works the result says so. To wait for it, call again with wait: true, which returns when the round has ended: never poll by calling again and again, which gets the same answer and is refused after two. A wait returns the first page. Closing is subagent_close.",
+    "description": "Read the report of a session's latest round: its state, its round number and, once the round has ended, the subagent's answer (paged: `offset` and `limit` are lines). You need it only for a later page or to read a report again: the report of a working round comes to you by itself, and calling again and again while it works is refused after two. Closing is subagent_close.",
     "parameters": {
       "type": "object",
       "properties": {
         "session": {
           "type": "string",
           "description": "The session id."
-        },
-        "wait": {
-          "type": "boolean",
-          "default": false,
-          "description": "Wait for a working round to end instead of answering at once."
         },
         "offset": {
           "type": "integer",

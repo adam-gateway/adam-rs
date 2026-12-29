@@ -447,8 +447,8 @@ struct GuideTool {
 const GUIDE: [GuideTool; 6] = [
     GuideTool {
         name: SUBAGENT_START,
-        purpose: "start a session on a helper and get its session id at once, or its first \
-                  report with `wait`. `mode` says who may send it more after its first round: \
+        purpose: "start a session on a helper and get its session id at once; its report comes \
+                  to you by itself. `mode` says who may send it more after its first round: \
                   nobody (`one_shot`), only you (`sealed`), or you and the person (`open`). Give \
                   it a `config` to narrow its limits.",
         args: &[
@@ -456,7 +456,6 @@ const GUIDE: [GuideTool; 6] = [
             ("description", true),
             ("prompt", true),
             ("mode", false),
-            ("wait", false),
             ("config", false),
         ],
     },
@@ -468,14 +467,9 @@ const GUIDE: [GuideTool; 6] = [
     },
     GuideTool {
         name: SUBAGENT_READ,
-        purpose: "read the report of a session's latest round, paged by lines. Pass `wait` to \
-                  wait for a working round to end; never poll.",
-        args: &[
-            ("session", true),
-            ("wait", false),
-            ("offset", false),
-            ("limit", false),
-        ],
+        purpose: "read the report of a session's latest round again, paged by lines. The report \
+                  of a working round comes by itself: never poll.",
+        args: &[("session", true), ("offset", false), ("limit", false)],
     },
     GuideTool {
         name: SUBAGENT_EDIT,
@@ -807,8 +801,8 @@ fn state_word(view: &SessionView) -> &'static str {
 
 fn working_words(limits: SessionLimits) -> String {
     format!(
-        "{} subagent rounds are already working: read a report with `{SUBAGENT_READ}` \
-         (wait: true) before starting another",
+        "{} subagent rounds are already working: start another when a report has come in, which \
+         it does by itself",
         limits.max_working()
     )
 }
@@ -1061,8 +1055,8 @@ fn read_output(
     let blocked = view.state == SessionState::Working && view.waiting;
     if view.state == SessionState::Working && !blocked {
         return ToolOutput::text(format!(
-            "{head}\nreport: none yet; the round is still working. Call {SUBAGENT_READ} with \
-             wait: true to wait for it; do not poll.\n{}",
+            "{head}\nreport: none yet; the round is still working. Its report comes to you by \
+             itself: do other work or end your turn, and do not poll.\n{}",
             end_line(0, "lines", &[])
         ));
     }
@@ -1219,7 +1213,8 @@ impl Tool for Start {
     /// subagent will see, so it still waits for a call before it that writes them, and it
     /// is ordered with every other session tool, which runs alone. A start that waits (`wait: true`,
     /// or a subagent file that sets it, or an argument the call is refused for) parks the run on
-    /// its round and runs alone.
+    /// its round and shares the turn with other starts that wait, and with nothing else
+    /// ([`waits_together`](Tool::waits_together)).
     fn access(&self, args: &serde_json::Value) -> ToolAccess {
         let default = text_arg(args, "agent")
             .and_then(|name| self.roster.agents.iter().find(|a| a.name == name))
@@ -1233,13 +1228,23 @@ impl Tool for Start {
         }
     }
 
+    /// Starts that wait work side by side, as many as may work at once: one more would be refused,
+    /// so it starts once these are answered.
+    fn waits_together(&self, args: &serde_json::Value) -> Option<usize> {
+        let default = text_arg(args, "agent")
+            .and_then(|name| self.roster.agents.iter().find(|a| a.name == name))
+            .is_some_and(|agent| agent.session.default_wait());
+        matches!(bool_arg(args, "wait", default), Ok(true))
+            .then(|| self.roster.limits.max_working() as usize)
+    }
+
     fn spec(&self) -> ToolSpec {
         let mut description = format!(
-            "Start a subagent and get its session id at once; you keep working while it works. With \
-             wait true the call waits for the first report and returns it, as {SUBAGENT_READ} with \
-             wait: true does: use it when you need the answer before you go on. The subagent does \
-             not see this conversation: put everything it needs in `prompt`. Read its report with \
-             {SUBAGENT_READ} (pass wait: true to wait for it; never poll), and send it more with \
+            "Start a subagent. It works in the background: you get its session id at once and keep \
+             working. Its report comes to you by itself when it is done, so never poll for it. Start \
+             independent pieces in one reply, so that they run side by side. When only reports are \
+             left to wait for, end your turn: you are called again with each one. The subagent does \
+             not see this conversation: put everything it needs in `prompt`. Send it more with \
              {SUBAGENT_SEND}. `mode` says who may send the session more after its first round: \
              nobody with one_shot (the default: it closes when its round has ended), only you with \
              sealed, you and the person with open; keep it open only when another message will \
@@ -1291,12 +1296,6 @@ impl Tool for Start {
                         "description": "Who may send the session more after its first round: \
                                         nobody (one_shot: it closes), only you (sealed), or you \
                                         and the person (open).",
-                    },
-                    "wait": {
-                        "type": "boolean",
-                        "default": false,
-                        "description": "Wait for the first report and return it as this call's \
-                                        result, instead of the session id at once.",
                     },
                     "config": {
                         "type": "object",
@@ -1795,10 +1794,9 @@ impl Tool for Read {
             description: format!(
                 "Read the report of a session's latest round: its state, its round number and, \
                  once the round has ended, the subagent's answer (paged: `offset` and `limit` are \
-                 lines). While the round works the result says so. To wait for it, call again with \
-                 wait: true, which returns when the round has ended: never poll by calling again \
-                 and again, which gets the same answer and is refused after two. A wait returns \
-                 the first page. Closing is {SUBAGENT_CLOSE}."
+                 lines). You need it only for a later page or to read a report again: the report of a \
+                 working round comes to you by itself, and calling again and again while it works is \
+                 refused after two. Closing is {SUBAGENT_CLOSE}."
             ),
             parameters: json!({
                 "type": "object",
@@ -1806,11 +1804,6 @@ impl Tool for Read {
                     "session": {
                         "type": "string",
                         "description": "The session id.",
-                    },
-                    "wait": {
-                        "type": "boolean",
-                        "default": false,
-                        "description": "Wait for a working round to end instead of answering at once.",
                     },
                     "offset": {
                         "type": "integer",

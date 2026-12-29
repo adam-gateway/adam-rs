@@ -38,8 +38,8 @@ stop_command	566	141
 subagent_close	935	233
 subagent_edit	2281	570
 subagent_list	686	171
-subagent_read	1017	254
+subagent_read	828	207
 subagent_send	671	167
-subagent_start	3877	969
+subagent_start	3727	931
 ui_catalog	376	94
 write_file	868	217

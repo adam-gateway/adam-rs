@@ -960,7 +960,7 @@ fn names_a_subagent(tools: Option<&ToolList>, subagents: &[Subagent]) -> Option<
     };
     Some(format!(
         "`tools` names {which}, and {are}: a subagent is started with `subagent_start` \
-         (`agent: {first}`; `mode: one_shot` and `wait: true` to wait for its answer), which an \
+         (`agent: {first}`; its report comes by itself), which an \
          agent with subagents always has. Remove {them} from `tools`"
     ))
 }
