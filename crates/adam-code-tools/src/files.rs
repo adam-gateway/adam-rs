@@ -3088,6 +3088,32 @@ mod apply_sandbox_tests {
     }
 
     /// Models leave out the lines after a change. Git alone takes such a hunk only at a file's end.
+    /// Models close a unified diff with the marks of another agent's patch format.
+    #[tokio::test]
+    async fn the_closing_marks_of_another_patch_format_are_passed_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("a");
+        let at = GitAt::plain(dir.path());
+        for end in [
+            "*** End of File\n",
+            "*** End of file",
+            "*** End of File\n*** End Patch\n",
+        ] {
+            for header in ["@@", "@@ -1,2 +1,2 @@"] {
+                fs::write(&file, "1\n2\n").unwrap();
+                let patch = format!("--- a/a\n+++ b/a\n{header}\n 1\n-2\n+two\n{end}");
+                assert!(apply_in(&at, &patch).await.is_ok(), "{patch}");
+                assert_eq!(fs::read_to_string(&file).unwrap(), "1\ntwo\n", "{patch}");
+            }
+        }
+        // Text of the file that reads like a mark has its sign, and stays.
+        fs::write(&file, "1\n").unwrap();
+        let patch = "--- a/a\n+++ b/a\n@@\n 1\n+*** End of File\n";
+        assert!(apply_in(&at, patch).await.is_ok());
+        assert_eq!(fs::read_to_string(&file).unwrap(), "1\n*** End of File\n");
+    }
+
+    /// Models leave out the lines after a change. Git alone takes such a hunk only at a file's end.
     #[tokio::test]
     async fn a_hunk_with_no_line_after_its_change_is_applied_where_its_lines_are() {
         let dir = tempfile::tempdir().unwrap();

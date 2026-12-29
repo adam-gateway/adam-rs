@@ -42,6 +42,13 @@ fn header(line: &str) -> Option<Header<'_>> {
     Some(Header::Bare(rest.trim_end_matches("@@").trim()))
 }
 
+/// A mark that closes a file or a patch in the format of other coding agents. Models end a unified
+/// diff with it. A line of a hunk's body starts with its sign, so it is never one.
+fn closes(line: &str) -> bool {
+    let line = line.trim_end();
+    line.eq_ignore_ascii_case("*** End of File") || line.eq_ignore_ascii_case("*** End Patch")
+}
+
 /// The path of a `--- ` or `+++ ` line as `git apply` takes it (`-p1`), or `None` for `/dev/null`.
 fn path_of(rest: &str) -> Option<&str> {
     let path = rest.split('\t').next().unwrap_or("").trim();
@@ -274,7 +281,7 @@ pub(crate) fn placed(root: &SlotDir, patch: &str, always: bool) -> Result<Option
         }
         // Empty lines at the end part the hunk from the next: they are no context.
         let mut end = at;
-        while end > start && lines[end - 1].is_empty() {
+        while end > start && (lines[end - 1].is_empty() || closes(lines[end - 1])) {
             end -= 1;
         }
         // A header with nothing under it is no hunk: git says so.
