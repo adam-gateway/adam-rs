@@ -164,42 +164,46 @@ pub fn classify(from: &CallBinding, to: &CallBinding) -> Option<SwitchKind> {
     (from.model != to.model).then_some(SwitchKind::Model)
 }
 
-/// What the switch costs, in plain words: what the person reads in the step and, when the run
-/// asks, at the head of the question.
+/// What the switch is and costs, in few plain words: what the person reads in the step and, when the run asks in words, at
+/// the head of the question.
 #[must_use]
 pub fn warning(record: &SwitchRecord) -> String {
     let from = &record.from.model;
     let to = &record.to.model;
-    let mut words = match record.kind {
-        SwitchKind::Model => {
-            format!("This conversation is moving from the model `{from}` to `{to}`.")
+    let moved = match record.kind {
+        SwitchKind::Model => format!("This chat moves from `{from}` to `{to}`."),
+        SwitchKind::Gateway => {
+            format!("This chat moves to another gateway, to call `{to}` (it was `{from}`).")
         }
-        SwitchKind::Gateway => format!(
-            "This conversation is moving to another gateway, to call `{to}` (it was `{from}`)."
-        ),
         SwitchKind::Wire => format!(
-            "This conversation is moving from the `{}` protocol to `{}`, to call `{to}` (it was `{from}`).",
+            "This chat moves from the `{}` protocol to `{}`, to call `{to}` (it was `{from}`).",
             record.from.wire, record.to.wire
         ),
     };
-    words.push_str(" The provider's cache of the conversation is lost, so the next call reads the whole conversation again at full price");
-    if record.prompt_tokens > 0 {
-        words.push_str(&format!(" (about {} tokens", record.prompt_tokens));
-        if let Some(cached) = record.cached_input_tokens.filter(|c| *c > 0) {
-            words.push_str(&format!(
-                ", {cached} of which the last call read from the cache"
-            ));
+    format!("{moved} {}", cost(record))
+}
+
+/// What a yes costs. The rest (the lost cache, what the provider kept for the old model) is in the docs and in the record.
+fn cost(record: &SwitchRecord) -> String {
+    let size = match record.prompt_tokens {
+        0 => String::new(),
+        tokens => format!(", about {} tokens", rounded(tokens)),
+    };
+    format!("The next answer reads the whole chat again at full price{size}.")
+}
+
+/// `16288` as `16,000`: two figures that count, and commas between the thousands.
+fn rounded(tokens: u64) -> String {
+    let unit = 10u64.pow(tokens.checked_ilog10().unwrap_or(0).saturating_sub(1));
+    let digits = (tokens.saturating_add(unit / 2) / unit * unit).to_string();
+    let mut out = String::new();
+    for (i, digit) in digits.chars().enumerate() {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
+            out.push(',');
         }
-        words.push(')');
+        out.push(digit);
     }
-    words.push('.');
-    if record.kind == SwitchKind::Wire {
-        words.push_str(" The conversation is written again for the other protocol.");
-    }
-    words.push_str(
-        " What the provider kept for the old model, such as encrypted reasoning, is dropped; your messages and the results of the work are not.",
-    );
-    words
+    out
 }
 
 /// The id of the one question of a switch's set ([`question_set`]).
@@ -219,7 +223,11 @@ pub fn question_set(record: &SwitchRecord) -> Option<Value> {
     let set: QuestionSet = serde_json::from_value(json!({
         "v": adam_questions::limits::VERSION,
         "askId": format!("ask-{}", record.id),
-        "intro": warning(record),
+        // The question and its answers name both models already.
+        "intro": match record.kind {
+            SwitchKind::Model => cost(record),
+            SwitchKind::Gateway | SwitchKind::Wire => warning(record),
+        },
         "questions": [{
             "id": QUESTION_ID,
             "kind": "single",
@@ -348,16 +356,31 @@ mod tests {
         for part in [
             "`old-model`",
             "`new-model`",
-            "cache",
-            "12000 tokens",
-            "11000 of which",
-            "written again",
-            "encrypted reasoning",
+            "protocol",
+            "at full price, about 12,000 tokens.",
         ] {
             assert!(words.contains(part), "{part}: {words}");
         }
-        let model = warning(&record(SwitchKind::Model, None));
-        assert!(!model.contains("written again"), "{model}");
+        let mut unknown = record(SwitchKind::Model, None);
+        unknown.prompt_tokens = 0;
+        assert_eq!(
+            warning(&unknown),
+            "This chat moves from `old-model` to `new-model`. The next answer reads the whole chat again at full price."
+        );
+    }
+
+    #[test]
+    fn a_count_is_rounded_to_what_a_person_reads() {
+        for (tokens, words) in [
+            (7, "7"),
+            (94, "94"),
+            (999, "1,000"),
+            (16_288, "16,000"),
+            (1_250_000, "1,300,000"),
+        ] {
+            assert_eq!(rounded(tokens), words);
+        }
+        assert!(!rounded(u64::MAX).is_empty());
     }
 
     #[test]
@@ -375,7 +398,10 @@ mod tests {
     fn the_set_is_a_yes_or_a_no_that_says_what_a_no_does() {
         let set = question_set(&record(SwitchKind::Model, Some("old-model"))).unwrap();
         assert_eq!(set["askId"], "ask-switch:3:0");
-        assert!(set["intro"].as_str().unwrap().contains("12000 tokens"));
+        assert_eq!(
+            set["intro"],
+            "The next answer reads the whole chat again at full price, about 12,000 tokens."
+        );
         assert!(!set.to_string().contains("Answer yes"), "{set}");
         let question = &set["questions"][0];
         assert_eq!(question["kind"], "single");

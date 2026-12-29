@@ -325,7 +325,7 @@ async fn another_model_waits_for_a_yes_and_the_warning_precedes_the_call() {
     let Some(PendingWait::Question(q)) = &state.pending_wait else {
         panic!("{:?}", state.pending_wait);
     };
-    for part in [BASE, LITE, "cache", "encrypted reasoning", "Answer yes"] {
+    for part in [BASE, LITE, "full price", "Answer yes"] {
         assert!(q.question.contains(part), "{part}: {}", q.question);
     }
     assert_eq!(
@@ -501,7 +501,7 @@ async fn another_wire_asks_and_a_no_ends_a_run_that_cannot_stay() {
     let pending = state.pending_switch.unwrap();
     assert_eq!(pending.record.kind, SwitchKind::Wire);
     assert!(matches!(&state.pending_wait, Some(PendingWait::Question(q))
-            if q.question.contains("written again") && q.question.contains("ends this run")));
+            if q.question.contains("protocol") && q.question.contains("ends this run")));
     rig.say(run, "no", "no").await;
     let view = rig.status(run, RunStatus::Failed).await;
     assert!(
