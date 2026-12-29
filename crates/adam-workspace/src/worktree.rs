@@ -407,7 +407,8 @@ impl Worktree {
 
     /// Whether removing this worktree would lose work: it has changes that are not committed, or
     /// the run's branch has commits that no `origin` ref has (it was never pushed, or was moved
-    /// on after the push). A reference never does: it is read and never written.
+    /// on after the push), or what is checked out has (a command of the run committed on another
+    /// branch, or on none). A reference never does: it is read and never written.
     ///
     /// The remote-tracking refs are the ones [`push`](Self::push) records, so "pushed" means "the
     /// remote took it", not "a branch of this name exists".
@@ -427,6 +428,8 @@ impl Worktree {
             .git()
             .args(["rev-list", "-n", "1"])
             .arg(format!("refs/heads/{}", self.local))
+            // What a command committed on another branch, or on none.
+            .arg("HEAD")
             .args(["--not", "--remotes=origin"])
             .run()
             .await?

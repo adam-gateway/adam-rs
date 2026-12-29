@@ -2597,6 +2597,35 @@ async fn a_take_over_that_stopped_before_the_files_moved_is_finished() {
     assert!(first.slot("site").await.unwrap().is_none());
 }
 
+/// A command of a run may commit on a branch of its own, or on none: those commits are unpushed work too.
+#[tokio::test]
+async fn commits_outside_the_runs_branch_are_unpushed_work() {
+    let tmp = tempfile::tempdir().unwrap();
+    let (_, repo) = remote_with(tmp.path(), "acme", "site", &[("README.md", "hi\n")]);
+    let ws = workspaces(tmp.path());
+    let run = ws.run("run-1").unwrap();
+    let slot = run.add_repository(&repo).await.unwrap();
+    assert!(!run.holds_unpushed_work().await.unwrap());
+    git(slot.path(), &["checkout", "--quiet", "--detach"]);
+    std::fs::write(slot.path().join("new.rs"), "work\n").unwrap();
+    git(slot.path(), &["add", "-A"]);
+    git(
+        slot.path(),
+        &[
+            "-c",
+            "user.name=a",
+            "-c",
+            "user.email=a@example.test",
+            "commit",
+            "--quiet",
+            "-m",
+            "work",
+        ],
+    );
+    assert!(!run.remove_if_pushed().await.unwrap());
+    assert!(slot.path().join("new.rs").is_file());
+}
+
 /// A command of a run may break the git data of its own directory. The files are still there, and nobody can say
 /// that a remote has them: the clean-up keeps them.
 #[tokio::test]
