@@ -372,6 +372,25 @@ pub trait SiMemory: Send + Sync + 'static {
     /// or a backend failure.
     async fn forget(&self, scope: &Scope, root_cause: &str) -> MemoryResult<bool>;
 
+    /// Delete the attempts of `scope` that were made in `conversation`, and the problems they leave
+    /// empty; return how many attempts went.
+    ///
+    /// For the erase of a conversation: `conversation` is the whole
+    /// [`Provenance::conversation`](Provenance), compared as it is. What other conversations tried
+    /// at the same problem stays, with its outcomes. Unlike a [`sweep`](Self::sweep) it is a change
+    /// to tell: a copy that hears of it holds the attempts no more. An attempt of another copy at
+    /// such a problem that this copy has not heard of may go with them, as in a
+    /// [`forget`](Self::forget). Nothing to delete is `Ok(0)`, so a repeated call is harmless, and
+    /// [`Provenance::UNNAMED`] names no conversation: it deletes nothing.
+    ///
+    /// New required method (CLAUDE.md rule 2): every implementer must add it.
+    ///
+    /// # Errors
+    ///
+    /// [`MemoryError::Corrupt`] when a stored problem does not parse, because nobody can tell whose
+    /// it is; an adapter that can still delete the others does so first. Or a backend failure.
+    async fn forget_conversation(&self, scope: &Scope, conversation: &str) -> MemoryResult<u64>;
+
     /// Every scope that holds a problem, in a stable order.
     ///
     /// For the machinery that works through one memory scope by scope, such as the promotion pass.
@@ -445,6 +464,10 @@ impl<T: SiMemory + ?Sized> SiMemory for Arc<T> {
 
     async fn forget(&self, scope: &Scope, root_cause: &str) -> MemoryResult<bool> {
         (**self).forget(scope, root_cause).await
+    }
+
+    async fn forget_conversation(&self, scope: &Scope, conversation: &str) -> MemoryResult<u64> {
+        (**self).forget_conversation(scope, conversation).await
     }
 
     async fn scopes(&self) -> MemoryResult<Vec<Scope>> {

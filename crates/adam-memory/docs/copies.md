@@ -6,6 +6,7 @@ A person can have several devices, each with a folder of its own. The copies of 
 
 - **One writer.** Each copy has an `Origin`, an id made by chance on its first open. It writes its own attempts and nobody else's, so no two copies edit one entry. A recall serves the attempts of all of them together.
 - **A forget reaches every copy.** It leaves a tombstone: a digest of the root cause and an `epoch`, the number of times it was forgotten. What was written before is dropped at once, also where it arrives after the tombstone. An attempt recorded later has the new epoch, and opens a new problem everywhere.
+- **A forgotten conversation reaches every copy too**, by a newer version of the entry or by a tombstone ([forgetting](forgetting.md)).
 - **No clock decides.** An entry has a `version` that only its own copy raises. A device with a wrong clock loses nothing.
 - **Twice is once.** A change may come again, in any order and through any copy.
 - **A sweep is local.** It is housekeeping, not a change to tell. Each copy sweeps itself.

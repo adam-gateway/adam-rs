@@ -82,6 +82,7 @@ pub async fn serve(
         );
     }
     let mut memories = None;
+    let mut lessons = Lessons::None;
     if config.worker.is_some() {
         // A remote subagent that lists the compact signed wire is called on it with the process's own leaf, passing on the
         // person's envelope the run kept (ADR 0108, ADR 0110 decision 3). A process with no leaf calls as before.
@@ -94,6 +95,7 @@ pub async fn serve(
             .map_err(AgentError::Memory)?;
         folder.def = workers.def;
         memories = workers.memories;
+        lessons = workers.lessons;
     }
     let agent_name = folder.def.name().to_owned();
     let named_vars = folder.def.mcp_env_references();
@@ -257,6 +259,11 @@ pub async fn serve(
         Some(run) => adam_service::with_promotion(agents, run),
         None => agents,
     };
+    let agents = match lessons {
+        Lessons::None => agents,
+        Lessons::Held(l1) => adam_service::with_lessons_erased(agents, Some(l1)),
+        Lessons::Unopened => adam_service::with_lessons_erased(agents, None),
+    };
     adam_service::serve(&config.service, agents, shutdown).await?;
     Ok(())
 }
@@ -350,15 +357,27 @@ struct Workers {
     def: AgentDef,
     /// `None` when the run holds no L1: memory off, or a folder that did not open.
     memories: Option<Memories>,
+    lessons: Lessons,
 }
 
 impl Workers {
-    fn without_memory(def: AgentDef) -> Self {
+    fn without_memory(def: AgentDef, lessons: Lessons) -> Self {
         Self {
             def,
             memories: None,
+            lessons,
         }
     }
+}
+
+/// The L1 an erased conversation must leave (`context-erase/v1`). It is not only the one the runs
+/// use: a table keeps the lessons of before, when the memory was switched off since.
+#[derive(Clone)]
+enum Lessons {
+    None,
+    Held(adam_memory::DynSiMemory),
+    /// The table could not be used at start, and may hold some.
+    Unopened,
 }
 
 /// This process's L1 and, when `MEMORY_URL` named one that connected, its L2.
@@ -376,7 +395,7 @@ async fn for_workers_in(
     env: &impl Fn(&str) -> Option<String>,
 ) -> Result<Workers, adam_memory::MemoryError> {
     let Some(worker) = &config.worker else {
-        return Ok(Workers::without_memory(def));
+        return Ok(Workers::without_memory(def, Lessons::None));
     };
     let def = def
         .allow_insecure_remotes(worker.allow_insecure_remotes)
@@ -385,8 +404,9 @@ async fn for_workers_in(
     // deployment names or else the state directory's own. A ceiling of `off` or a folder whose
     // `si_memory:` key is `off` (a chat agent's) means the run holds none and is offered neither
     // tool, and no directory is created.
-    if !def.si_memory().is_on() {
-        return Ok(Workers::without_memory(def));
+    let on = def.si_memory().is_on();
+    if !on && worker.si_memory_store == SiMemoryStore::Folder {
+        return Ok(Workers::without_memory(def, Lessons::None));
     }
     let secrets = crate::redact::secret_values(config, crate::redact::process_vars());
     let scrub = {
@@ -394,13 +414,21 @@ async fn for_workers_in(
         adam_memory::Scrubber::new(move |text: &str| crate::redact::scrub(&secrets, text))
     };
     let settings = adam_memory::Settings::new(scrub);
-    let l1 = match worker.si_memory_store {
-        SiMemoryStore::Folder => folder_l1(worker, &config.agent_dir, env, settings)?,
-        SiMemoryStore::Database => database_l1(config, settings).await,
+    let (l1, unopened) = match worker.si_memory_store {
+        // A folder that does not open was never written to by this process.
+        SiMemoryStore::Folder => (
+            folder_l1(worker, &config.agent_dir, env, settings)?,
+            Lessons::None,
+        ),
+        SiMemoryStore::Database => (database_l1(config, settings).await, Lessons::Unopened),
     };
     let Some(l1) = l1 else {
-        return Ok(Workers::without_memory(def));
+        return Ok(Workers::without_memory(def, unopened));
     };
+    let lessons = Lessons::Held(l1.clone());
+    if !on {
+        return Ok(Workers::without_memory(def, lessons));
+    }
     // One L1 holds every run's memory: `memory_scopes_of` says whose part of it a run works in,
     // the verified person's or, where no person is verified, the calling server's.
     let name = def.name().to_owned();
@@ -474,6 +502,7 @@ async fn for_workers_in(
             l2,
             lesson_settings,
         }),
+        lessons,
     })
 }
 
@@ -799,12 +828,25 @@ mod tests {
             assert_eq!(two.recall(&scope).await.expect("recalls").len(), 1);
             assert!(two.forget(&scope, "a root cause").await.expect("forgets"));
             assert!(one.recall(&scope).await.expect("recalls").is_empty());
+            // Switched off since, the table is still there for the conversations that are erased.
+            let off = [store, ("DATABASE_URL", &url), ("SI_MEMORY", "off")];
+            let config = worker_config(agent.path(), &off);
+            let def = crate::folder::load(agent.path()).expect("the folder").def;
+            let served = for_workers_in(def, &config, &|_| None).await;
+            let served = served.expect("serves");
+            assert!(served.memories.is_none(), "no run holds one");
+            assert!(matches!(served.lessons, Lessons::Held(_)));
         }
         let nowhere = "postgres://u:p@127.0.0.1:1/adam";
         let config = worker_config(agent.path(), &[store, ("DATABASE_URL", nowhere)]);
         let def = crate::folder::load(agent.path()).expect("the folder").def;
         let served = for_workers_in(def, &config, &|_| None).await;
-        assert!(served.expect("serves without a memory").memories.is_none());
+        let served = served.expect("serves without a memory");
+        assert!(served.memories.is_none());
+        assert!(
+            matches!(served.lessons, Lessons::Unopened),
+            "an erase is not told that nothing was learned"
+        );
         assert!(!agent.path().join(".adam").exists());
     }
 

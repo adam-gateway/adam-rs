@@ -9,4 +9,11 @@
 
 A person's forget takes all of it, L1 included: [the catalog](catalog.md).
 
-All three are **new required methods**: every implementer must add one.
+`SiMemory::forget_conversation(scope, conversation)` deletes the attempts made in one conversation, for `context-erase/v1`:
+
+- What other conversations tried at the same problem stays, with its outcomes. A problem left empty goes.
+- Every copy hears of it. Where another copy wrote one of the attempts, a tombstone takes the problem, and the attempts that stay are written again as this copy's. One the other copy has not told yet is then lost.
+- It compares the whole conversation id, so one is never taken for another that starts like it.
+- L2 lessons and evidence are not reached.
+
+All four are **new required methods**: every implementer must add them.

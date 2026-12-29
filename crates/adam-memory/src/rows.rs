@@ -276,6 +276,14 @@ impl<R: ShelfRows> SiMemory for RowSiMemory<R> {
             .await
     }
 
+    async fn forget_conversation(&self, scope: &Scope, conversation: &str) -> MemoryResult<u64> {
+        let now = Timestamp::now();
+        self.on(scope, |shelf| {
+            Ok(shelf.forget_conversation(conversation, &self.settings.limits, now))
+        })
+        .await
+    }
+
     async fn scopes(&self) -> MemoryResult<Vec<Scope>> {
         let rows = self.rows.one_of_each(PROBLEM).await?;
         let mut scopes: Vec<Scope> = rows

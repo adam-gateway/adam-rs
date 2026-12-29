@@ -19,7 +19,7 @@ The two memories of adam-rs.
 ADR 0081 (decisions 2 to 5, 10) and ADR 0093 (`Evidence`, promotion rule, `Reviewer`).
 
 - [Bounds](docs/bounds.md) and [forgetting](docs/forgetting.md): what each store holds, and what deletion means.
-- [Several copies of one L1](docs/copies.md): `SiMemory::changes` and `SiMemory::apply`, one forget for all of them. **Both are new required methods.**
+- [Several copies of one L1](docs/copies.md): `SiMemory::changes` and `SiMemory::apply`, one forget for all of them. **Both are new required methods**, as is `SiMemory::forget_conversation`.
 - [Scrubbing and refusal](docs/scrubbing.md): what a text may say.
 - [Tests](docs/tests.md) and [the stronger suites](docs/stronger.md).
 

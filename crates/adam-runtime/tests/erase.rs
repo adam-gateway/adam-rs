@@ -10,8 +10,8 @@ use std::time::Duration;
 use adam_core::store::now;
 use adam_core::{ClaimScope, DynStore, MemoryStore, NewRun, RunId, RunStatus};
 use adam_runtime::{
-    Agent, AgentError, ConversationFiles, Ctx, Inbound, Runtime, RuntimeError, Transition,
-    session_conversation_id,
+    Agent, AgentError, ConversationFiles, ConversationMemory, Ctx, Inbound, Runtime, RuntimeError,
+    Transition, session_conversation_id,
 };
 use async_trait::async_trait;
 use serde_json::{Value, json};
@@ -413,4 +413,56 @@ async fn the_files_of_a_conversation_go_before_its_runs() {
     assert_eq!(*files.asked.lock().await, [(chat.clone(), runs)]);
     assert_eq!(rig.erase(&chat).await.unwrap(), Some(0));
     assert_eq!(files.asked.lock().await.len(), 1, "nothing left to erase");
+}
+
+/// What the agent remembers: it notes what it was asked, and how many runs were left then.
+struct Remembered {
+    down: AtomicBool,
+    asked: tokio::sync::Mutex<Vec<String>>,
+}
+
+#[async_trait]
+impl ConversationMemory for Remembered {
+    async fn forget(&self, conversation: &str) -> Result<(), adam_error::BoxError> {
+        if self.down.load(Ordering::SeqCst) {
+            return Err("the memory is away".into());
+        }
+        self.asked.lock().await.push(conversation.to_owned());
+        Ok(())
+    }
+}
+
+/// A memory outlives the runs: it is asked after they went, again when it failed, and also for a
+/// conversation with no run left. A person who may not erase never reaches it.
+#[tokio::test]
+async fn what_was_learned_in_a_conversation_goes_with_it_and_after_its_runs() {
+    let mut rig = Rig::new(memory_store().await.unwrap());
+    let memory = Arc::new(Remembered {
+        down: AtomicBool::new(true),
+        asked: tokio::sync::Mutex::default(),
+    });
+    rig.runtime = Runtime::builder(rig.store.clone())
+        .agent(rig.main.clone())
+        .conversation_memory(memory.clone())
+        .build();
+    let chat = rig.chat("ctx1");
+    let root = rig
+        .runtime
+        .start(&rig.main.name, input(json!({})), Some(&chat))
+        .await
+        .unwrap();
+    let refused = rig
+        .runtime
+        .erase_conversation(&rig.main.name, &chat, Some(&|_| false))
+        .await
+        .unwrap();
+    assert_eq!(refused, None);
+    assert!(matches!(
+        rig.erase(&chat).await,
+        Err(RuntimeError::Contended(_))
+    ));
+    assert_eq!(rig.left(&[root]).await, 0, "the runs do not wait for it");
+    memory.down.store(false, Ordering::SeqCst);
+    assert_eq!(rig.erase(&chat).await.unwrap(), Some(0));
+    assert_eq!(*memory.asked.lock().await, [chat]);
 }

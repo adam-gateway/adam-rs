@@ -444,6 +444,23 @@ impl Folder {
         })
     }
 
+    fn forget_conversation(&self, scope: &Scope, conversation: &str) -> MemoryResult<u64> {
+        scope.validate()?;
+        self.gate.with(|_gate| {
+            let mut loaded = self.load(scope)?;
+            let done = loaded.shelf.forget_conversation(
+                conversation,
+                &self.settings.limits,
+                Timestamp::now(),
+            );
+            let gone = self.store(scope, &loaded, done)?;
+            // A file that cannot be read may be of this conversation: what can go has gone, and the
+            // answer is still no.
+            loaded.whole()?;
+            Ok(gone)
+        })
+    }
+
     fn changes(&self, scope: &Scope, since: Option<&Cursor>) -> MemoryResult<Changes> {
         scope.validate()?;
         self.gate
@@ -520,6 +537,12 @@ impl SiMemory for FolderSiMemory {
     async fn forget(&self, scope: &Scope, root_cause: &str) -> MemoryResult<bool> {
         let (scope, root_cause) = (scope.clone(), root_cause.to_owned());
         self.blocking(move |folder| folder.forget(&scope, &root_cause))
+            .await
+    }
+
+    async fn forget_conversation(&self, scope: &Scope, conversation: &str) -> MemoryResult<u64> {
+        let (scope, conversation) = (scope.clone(), conversation.to_owned());
+        self.blocking(move |folder| folder.forget_conversation(&scope, &conversation))
             .await
     }
 
