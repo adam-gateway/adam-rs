@@ -13,8 +13,9 @@ consumer is [`adam-coder`](../adam-coder/README.md).
 | `AppKey` | the private key, parsed once (`from_pem`), so a bad key fails at startup |
 | `GitHubRepoAccess` | what a person may do on a repository: [details](docs/repo-access.md) |
 
-Errors are `WorkspaceError`: 429 and a rate-limit 403 are `RateLimited` (with `retry_after`), 5xx and transport
-failures `Transient`. No message, `Debug` or log carries a token or JWT.
+Errors are `WorkspaceError`: a 429 is `RateLimited` (with `retry_after`), and so is a 403 whose budget is used up,
+that has `retry-after`, or that names GitHub's secondary limit (then 60 seconds). Any other 403 is `Auth`. 5xx and
+transport failures are `Transient`. No message, `Debug` or log carries a token or JWT.
 
 Feature `test-util` adds `testing::TestAppKey` (a generated RSA key). The crate reads no environment variable; the
 coder passes `GITHUB_TOKEN`, `GITHUB_APP_ID` and `GITHUB_APP_PRIVATE_KEY_PATH` in.

@@ -215,6 +215,30 @@ async fn a_branch_that_would_not_fast_forward_is_a_conflict_and_is_not_forced() 
 }
 
 #[tokio::test]
+async fn a_rate_limit_while_a_branch_is_moved_is_waited_for() {
+    for (status, name, value) in [
+        (403, "x-ratelimit-remaining", "0"),
+        (403, "retry-after", "7"),
+        (429, "retry-after", "7"),
+    ] {
+        let server = MockServer::start().await;
+        Mock::given(method("PATCH"))
+            .respond_with(ResponseTemplate::new(status).insert_header(name, value))
+            .mount(&server)
+            .await;
+        let err = client(&server)
+            .move_branch(&repo(), "agent/018f3a2b", "commit-signed")
+            .await
+            .unwrap_err();
+        assert_eq!(
+            err.class(),
+            ErrorClass::RateLimited,
+            "{status} {name}: {err:?}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn binary_content_is_a_blob_and_text_is_not() {
     let server = MockServer::start().await;
     Mock::given(method("GET"))

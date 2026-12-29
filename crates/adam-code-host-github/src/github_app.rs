@@ -58,7 +58,7 @@ use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
 use serde_json::json;
 
-use crate::github::{api_message, retry_after};
+use crate::github::{RateLimit, api_message, rate_limit};
 use adam_workspace::GitCredentials;
 use adam_workspace::RepoRef;
 use adam_workspace::{WorkspaceError, WorkspaceResult};
@@ -912,20 +912,14 @@ impl GitHubApp {
     /// The error for a response that is not a success. Nothing of the JWT is in it.
     async fn refused(&self, response: Response, jwt: &SecretString) -> WorkspaceError {
         let status = response.status();
-        let rate_limited = status == StatusCode::TOO_MANY_REQUESTS
-            || (status == StatusCode::FORBIDDEN
-                && response
-                    .headers()
-                    .get("x-ratelimit-remaining")
-                    .is_some_and(|v| v == "0"));
-        let wait = rate_limited
-            .then(|| retry_after(response.headers(), std::time::SystemTime::now()))
-            .flatten();
+        let headers = response.headers().clone();
         let body = response.text().await.unwrap_or_default();
-        let said = api_message(&body).replace(jwt.expose_secret(), "[REDACTED]");
-        if rate_limited {
-            return WorkspaceError::RateLimited { retry_after: wait };
+        if let Some(RateLimit { retry_after }) =
+            rate_limit(status, &headers, &body, std::time::SystemTime::now())
+        {
+            return WorkspaceError::RateLimited { retry_after };
         }
+        let said = api_message(&body).replace(jwt.expose_secret(), "[REDACTED]");
         match status {
             StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN | StatusCode::NOT_FOUND => {
                 WorkspaceError::Auth(format!(

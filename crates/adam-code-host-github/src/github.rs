@@ -6,7 +6,7 @@ use std::time::Duration;
 use adam_error::{Classify as _, ErrorClass};
 use async_trait::async_trait;
 use base64::Engine as _;
-use reqwest::header::{ACCEPT, AUTHORIZATION, USER_AGENT};
+use reqwest::header::{ACCEPT, AUTHORIZATION, HeaderMap, USER_AGENT};
 use reqwest::{Method, RequestBuilder, Response, StatusCode};
 use secrecy::{ExposeSecret, SecretString};
 use serde::Deserialize;
@@ -598,14 +598,12 @@ impl CodeHost for GitHub {
             .map_err(|e| transport(e, &token))?;
         // An installation token is not a user: GitHub answers `GET /user` with 403 "Resource not
         // accessible by integration". That is "no login", not a failure.
-        if resp.status() == StatusCode::FORBIDDEN && !is_rate_limited(&resp) {
-            return Ok(None);
-        }
-        let account: ApiAccount = check(resp, &token)
-            .await?
-            .json()
-            .await
-            .map_err(|e| decode_error(e, &token))?;
+        let forbidden = resp.status() == StatusCode::FORBIDDEN;
+        let resp = match check(resp, &token).await {
+            Err(WorkspaceError::Auth(_)) if forbidden => return Ok(None),
+            answered => answered?,
+        };
+        let account: ApiAccount = resp.json().await.map_err(|e| decode_error(e, &token))?;
         Ok(account.login)
     }
 
@@ -919,6 +917,7 @@ impl CodeHost for GitHub {
         if status.is_success() {
             return Ok(());
         }
+        let headers = resp.headers().clone();
         let body = resp.text().await.unwrap_or_default();
         let said = scrub(&api_message(&body), &token);
         if status == StatusCode::NOT_FOUND
@@ -938,17 +937,7 @@ impl CodeHost for GitHub {
                  was not changed"
             )));
         }
-        Err(match status {
-            StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => WorkspaceError::Auth(said),
-            StatusCode::UNPROCESSABLE_ENTITY => WorkspaceError::Invalid(said),
-            s if s.is_server_error() => {
-                WorkspaceError::transient(format!("HTTP {}: {said}", s.as_u16()))
-            }
-            s => WorkspaceError::Http {
-                status: s.as_u16(),
-                message: said,
-            },
-        })
+        Err(refusal(status, &headers, &body, &token))
     }
 }
 
@@ -1084,15 +1073,6 @@ struct ApiAccount {
     kind: String,
 }
 
-/// Whether a response says its rate limit is used up (as [`check`] reads it).
-fn is_rate_limited(resp: &Response) -> bool {
-    resp.status() == StatusCode::TOO_MANY_REQUESTS
-        || resp
-            .headers()
-            .get("x-ratelimit-remaining")
-            .is_some_and(|v| v == "0")
-}
-
 #[derive(Deserialize)]
 struct ApiPull {
     number: u64,
@@ -1160,27 +1140,26 @@ async fn check(resp: Response, token: &SecretString) -> WorkspaceResult<Response
     if status.is_success() {
         return Ok(resp);
     }
-    let rate_limited = status == StatusCode::TOO_MANY_REQUESTS
-        || resp
-            .headers()
-            .get("x-ratelimit-remaining")
-            .is_some_and(|v| v == "0");
-    let retry_after = rate_limited
-        .then(|| retry_after(resp.headers(), std::time::SystemTime::now()))
-        .flatten();
+    let headers = resp.headers().clone();
     let body = resp.text().await.unwrap_or_default();
-    let message = scrub(&api_message(&body), token);
-    Err(match status {
-        StatusCode::UNAUTHORIZED => WorkspaceError::Auth(message),
-        _ if rate_limited
-            && matches!(
-                status,
-                StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS
-            ) =>
-        {
-            WorkspaceError::RateLimited { retry_after }
-        }
-        StatusCode::FORBIDDEN => WorkspaceError::Auth(message),
+    Err(refusal(status, &headers, &body, token))
+}
+
+/// The error a response that is not a success stands for.
+fn refusal(
+    status: StatusCode,
+    headers: &HeaderMap,
+    body: &str,
+    token: &SecretString,
+) -> WorkspaceError {
+    if let Some(RateLimit { retry_after }) =
+        rate_limit(status, headers, body, std::time::SystemTime::now())
+    {
+        return WorkspaceError::RateLimited { retry_after };
+    }
+    let message = scrub(&api_message(body), token);
+    match status {
+        StatusCode::UNAUTHORIZED | StatusCode::FORBIDDEN => WorkspaceError::Auth(message),
         StatusCode::NOT_FOUND => WorkspaceError::NotFound(message),
         StatusCode::UNPROCESSABLE_ENTITY => WorkspaceError::Invalid(message),
         s if s.is_server_error() => {
@@ -1190,7 +1169,7 @@ async fn check(resp: Response, token: &SecretString) -> WorkspaceResult<Response
             status: s.as_u16(),
             message,
         },
-    })
+    }
 }
 
 /// [`check`] for a merge: GitHub answers `405` ("Pull Request is not mergeable": a protected branch,
@@ -1221,12 +1200,53 @@ fn encode_ref(branch: &str) -> String {
 /// The longest wait a rate-limited response can ask for; a larger value is a broken header.
 const MAX_RETRY_AFTER: Duration = Duration::from_secs(3600);
 
+/// The host asked for fewer requests, and for how long, when it said.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct RateLimit {
+    pub(crate) retry_after: Option<Duration>,
+}
+
+/// What GitHub asks for when it names a secondary limit and no time.
+const SECONDARY_LIMIT_WAIT: Duration = Duration::from_secs(60);
+
+/// Whether a response is a rate limit and not a refusal: a `429`, or a `403` whose budget is used up,
+/// that says when to come back, or that names the secondary limit (too many requests in a minute,
+/// with the hourly budget not used up). *Verified* 2026-12-29:
+/// <https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api>.
+pub(crate) fn rate_limit(
+    status: StatusCode,
+    headers: &HeaderMap,
+    body: &str,
+    now: std::time::SystemTime,
+) -> Option<RateLimit> {
+    if !matches!(
+        status,
+        StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS
+    ) {
+        return None;
+    }
+    let told = headers.contains_key("retry-after");
+    let used_up = headers
+        .get("x-ratelimit-remaining")
+        .is_some_and(|left| left == "0");
+    let secondary = api_message(body)
+        .to_ascii_lowercase()
+        .contains("secondary rate limit");
+    if status == StatusCode::FORBIDDEN && !told && !used_up && !secondary {
+        return None;
+    }
+    // The reset time is the hourly budget's: it says nothing about a secondary limit.
+    let retry_after = if secondary && !told && !used_up {
+        Some(SECONDARY_LIMIT_WAIT)
+    } else {
+        retry_after(headers, now)
+    };
+    Some(RateLimit { retry_after })
+}
+
 /// How long the host asked us to wait: `Retry-After` in seconds, else the moment its rate limit
 /// resets (`x-ratelimit-reset`, epoch seconds) minus `now`. `None` when it said neither.
-pub(crate) fn retry_after(
-    headers: &reqwest::header::HeaderMap,
-    now: std::time::SystemTime,
-) -> Option<Duration> {
+fn retry_after(headers: &HeaderMap, now: std::time::SystemTime) -> Option<Duration> {
     let number =
         |name: &str| -> Option<u64> { headers.get(name)?.to_str().ok()?.trim().parse().ok() };
     let wait = match number("retry-after") {

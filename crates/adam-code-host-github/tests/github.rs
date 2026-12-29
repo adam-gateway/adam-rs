@@ -515,6 +515,43 @@ async fn a_429_carries_the_retry_after_the_host_sent() {
     assert_eq!(err.retry_after(), Some(std::time::Duration::from_secs(7)));
 }
 
+/// GitHub's secondary limit (too many requests in a minute) is a 403 like a missing permission, and
+/// the hourly budget it reports is not used up.
+#[tokio::test]
+async fn a_secondary_rate_limit_is_not_a_refused_credential() {
+    async fn refused_with(response: ResponseTemplate) -> WorkspaceError {
+        let server = MockServer::start().await;
+        list_mock("agent/busy")
+            .respond_with(response.insert_header("x-ratelimit-remaining", "4321"))
+            .mount(&server)
+            .await;
+        client(&server)
+            .find_pull_request(&repo(), "agent/busy")
+            .await
+            .unwrap_err()
+    }
+    let words = json!({"message": "You have exceeded a secondary rate limit. Please wait."});
+
+    let told = refused_with(ResponseTemplate::new(403).insert_header("retry-after", "7")).await;
+    assert_eq!(told.class(), ErrorClass::RateLimited, "{told:?}");
+    assert_eq!(told.retry_after(), Some(std::time::Duration::from_secs(7)));
+
+    // With no `retry-after`, GitHub asks for a minute: the reset time is the hourly budget's.
+    for status in [403, 429] {
+        let untold = refused_with(
+            ResponseTemplate::new(status)
+                .insert_header("x-ratelimit-reset", "99999999999")
+                .set_body_json(words.clone()),
+        )
+        .await;
+        assert_eq!(untold.class(), ErrorClass::RateLimited, "{untold:?}");
+        assert_eq!(
+            untold.retry_after(),
+            Some(std::time::Duration::from_secs(60))
+        );
+    }
+}
+
 #[tokio::test]
 async fn a_rate_limit_without_retry_after_has_none() {
     let server = MockServer::start().await;
