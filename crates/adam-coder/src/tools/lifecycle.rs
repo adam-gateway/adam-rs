@@ -375,7 +375,7 @@ impl ToolEnv {
     /// again after a restart: a failure is logged, not returned.
     async fn record_best_effort(&self, run: &str, record: Option<(&Plan, SetupState)>, what: &str) {
         if let Err(e) = self.record_setup(run, record).await {
-            tracing::warn!(run, what, error = %e, "cannot record the setup state; after a restart the setup runs again");
+            tracing::warn!(run, what, error = %adam_error::report(&e), "cannot record the setup state; after a restart the setup runs again");
         }
     }
 
@@ -628,11 +628,11 @@ impl ToolEnv {
     async fn put_back(&self, run: &str, plan: Option<&Plan>) {
         let image = plan.map(|plan| plan.image.as_str());
         if let Err(e) = self.environment.set_image(run, image).await {
-            tracing::warn!(run, error = %e, "cannot put the run's image back after a failed setup");
+            tracing::warn!(run, error = %adam_error::report(&e), "cannot put the run's image back after a failed setup");
         }
         let variables = plan.map(|plan| &plan.variables);
         if let Err(e) = self.environment.set_variables(run, variables).await {
-            tracing::warn!(run, error = %e, "cannot put the run's variables back after a failed setup");
+            tracing::warn!(run, error = %adam_error::report(&e), "cannot put the run's variables back after a failed setup");
         }
     }
 

@@ -430,12 +430,12 @@ async fn for_workers_in(
                 Ok(l2) => match l2.migrate().await {
                     Ok(()) => Some(std::sync::Arc::new(l2)),
                     Err(error) => {
-                        tracing::warn!(%error, "the L2 memory table cannot be created; runs read L1 alone");
+                        tracing::warn!(error = %adam_error::report(&error), "the L2 memory table cannot be created; runs read L1 alone");
                         None
                     }
                 },
                 Err(error) => {
-                    tracing::warn!(%error, "the L2 memory cannot be reached; runs read L1 alone");
+                    tracing::warn!(error = %adam_error::report(&error), "the L2 memory cannot be reached; runs read L1 alone");
                     None
                 }
             }
@@ -451,7 +451,7 @@ async fn for_workers_in(
             {
                 Ok(l2) => Some(std::sync::Arc::new(l2)),
                 Err(error) => {
-                    tracing::warn!(%error, "the L2 memory cannot be reached; runs read L1 alone");
+                    tracing::warn!(error = %adam_error::report(&error), "the L2 memory cannot be reached; runs read L1 alone");
                     None
                 }
             }
@@ -493,7 +493,7 @@ fn folder_l1(
         // An agent is a single main process: a folder another process holds stops this one (78).
         Err(error @ adam_memory::MemoryError::Locked { .. }) => Err(error),
         Err(error) => {
-            tracing::warn!(%error, dir = %dir.display(), "the self-improvement memory's folder cannot be opened; runs go on without it");
+            tracing::warn!(error = %adam_error::report(&error), dir = %dir.display(), "the self-improvement memory's folder cannot be opened; runs go on without it");
             Ok(None)
         }
     }
@@ -508,7 +508,7 @@ async fn database_l1(
     match adam_store_postgres::PgShelfRows::connect(url).await {
         Ok(rows) => Some(std::sync::Arc::new(rows.memory(settings))),
         Err(error) => {
-            tracing::warn!(%error, "the self-improvement memory's table cannot be used; runs go on without it");
+            tracing::warn!(error = %adam_error::report(&error), "the self-improvement memory's table cannot be used; runs go on without it");
             None
         }
     }
@@ -526,7 +526,7 @@ fn redis_l2(
     match adam_memory_redis::RedisMemory::open(url, settings, adam_memory::MemoryScope::new(name)) {
         Ok(l2) => Some(l2),
         Err(error) => {
-            tracing::warn!(%error, "the L2 memory cannot be reached; runs read L1 alone");
+            tracing::warn!(error = %adam_error::report(&error), "the L2 memory cannot be reached; runs read L1 alone");
             None
         }
     }

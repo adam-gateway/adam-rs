@@ -258,7 +258,7 @@ impl PgConfig {
             .map_err(crate::classify)?;
         tokio::spawn(async move {
             if let Err(e) = connection.await {
-                tracing::warn!(error = %e, "PostgreSQL connection ended");
+                tracing::warn!(error = %adam_error::report(&e), "PostgreSQL connection ended");
             }
         });
         Ok(client)

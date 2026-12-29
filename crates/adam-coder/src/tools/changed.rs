@@ -31,7 +31,9 @@ pub(super) async fn note_start(notes: &mut RunNotes, wt: &Worktree) {
             notes.starts.insert(wt.dir().to_owned(), start);
         }
         Ok(None) => {}
-        Err(e) => tracing::warn!(error = %e, "the commit the run began at is not known"),
+        Err(e) => {
+            tracing::warn!(error = %adam_error::report(&e), "the commit the run began at is not known")
+        }
     }
 }
 
@@ -55,7 +57,9 @@ pub(super) async fn files_changed(
         match wt.changes_since(start).await {
             Ok(files) if files.is_empty() => {}
             Ok(files) => changed.push((wt.dir().to_owned(), files)),
-            Err(e) => tracing::warn!(error = %e, "the files the run changed are not known"),
+            Err(e) => {
+                tracing::warn!(error = %adam_error::report(&e), "the files the run changed are not known")
+            }
         }
     }
     let mut data = data_of(&changed)?;

@@ -506,10 +506,12 @@ impl Command {
         match serde_json::to_vec(record) {
             Ok(bytes) => {
                 if let Err(e) = self.kept.put_record(&self.run, &self.id, &bytes) {
-                    tracing::warn!(error = %e, "cannot write the record of a command");
+                    tracing::warn!(error = %adam_error::report(&e), "cannot write the record of a command");
                 }
             }
-            Err(e) => tracing::warn!(error = %e, "cannot make the record of a command"),
+            Err(e) => {
+                tracing::warn!(error = %adam_error::report(&e), "cannot make the record of a command")
+            }
         }
     }
 
@@ -1055,7 +1057,7 @@ impl Commands {
         if let Ok(bytes) = serde_json::to_vec(&record)
             && let Err(e) = kept.put_record(run, &other.id, &bytes)
         {
-            tracing::warn!(%run, error = %e, "cannot write the record of a command");
+            tracing::warn!(%run, error = %adam_error::report(&e), "cannot write the record of a command");
         }
     }
 }
@@ -1083,7 +1085,7 @@ async fn ask_stop(kept: &FileKept, run: &str, id: &str, why: &str) -> bool {
             if let Ok(bytes) = serde_json::to_vec(&record)
                 && let Err(e) = kept.put_record(run, id, &bytes)
             {
-                tracing::warn!(%run, error = %e, "cannot write a stop request");
+                tracing::warn!(%run, error = %adam_error::report(&e), "cannot write a stop request");
                 return false;
             }
         }

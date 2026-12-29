@@ -156,7 +156,7 @@ pub async fn reconcile_until_stopped(
                 break;
             }
             Err(e) if e.is_retryable() => {
-                tracing::warn!(error = %e, retry_in = ?wait, "the schedules are not reconciled yet");
+                tracing::warn!(error = %adam_error::report(&e), retry_in = ?wait, "the schedules are not reconciled yet");
                 tokio::select! {
                     () = stop.cancelled() => return Ok(()),
                     () = tokio::time::sleep(wait) => {}

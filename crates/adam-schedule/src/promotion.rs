@@ -467,7 +467,7 @@ pub async fn promotion_until_stopped(
                 break;
             }
             Err(e) if e.is_retryable() => {
-                tracing::warn!(error = %e, retry_in = ?wait, "the promotion pass is not scheduled yet");
+                tracing::warn!(error = %report(&e), retry_in = ?wait, "the promotion pass is not scheduled yet");
                 tokio::select! {
                     () = stop.cancelled() => return Ok(()),
                     () = tokio::time::sleep(wait) => {}

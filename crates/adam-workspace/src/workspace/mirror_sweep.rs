@@ -76,7 +76,7 @@ impl Workspaces {
                 Ok(Verdict::InUse) => report.in_use += 1,
                 Ok(Verdict::Fresh) => report.fresh += 1,
                 Err(e) => {
-                    tracing::warn!(error = %e, "cannot sweep a mirror; it stays");
+                    tracing::warn!(error = %adam_error::report(&e), "cannot sweep a mirror; it stays");
                     report.failed += 1;
                 }
             }

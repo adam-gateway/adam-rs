@@ -895,7 +895,7 @@ pub(super) async fn check_out(
                 Recorded::Another => None,
             },
             Err(e) => {
-                tracing::warn!(run, reference = %def.name, error = %e, "cannot read the commit a reference was checked out at");
+                tracing::warn!(run, reference = %def.name, error = %adam_error::report(&e), "cannot read the commit a reference was checked out at");
                 None
             }
         },
@@ -950,7 +950,7 @@ async fn record_commit(env: &ToolEnv, run: &str, name: &str, commit: &str) -> Re
         Ok(true) => Recorded::Mine,
         Ok(false) => Recorded::Another,
         Err(e) => {
-            tracing::warn!(run, reference = name, error = %e, "cannot record the commit a reference was read at");
+            tracing::warn!(run, reference = name, error = %adam_error::report(&e), "cannot record the commit a reference was read at");
             Recorded::Failed
         }
     }

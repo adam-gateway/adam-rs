@@ -35,12 +35,12 @@ pub async fn promotion_evidence(
             {
                 Ok(evidence) => evidence,
                 Err(error) => {
-                    tracing::warn!(%error, "the L2 evidence store cannot be reached; the promotion pass keeps its evidence in this process");
+                    tracing::warn!(error = %adam_error::report(&error), "the L2 evidence store cannot be reached; the promotion pass keeps its evidence in this process");
                     return None;
                 }
             };
             if let Err(error) = evidence.migrate().await {
-                tracing::warn!(%error, "the L2 evidence table cannot be created; the promotion pass keeps its evidence in this process");
+                tracing::warn!(error = %adam_error::report(&error), "the L2 evidence table cannot be created; the promotion pass keeps its evidence in this process");
                 return None;
             }
             Some(std::sync::Arc::new(evidence))
@@ -57,7 +57,7 @@ pub async fn promotion_evidence(
             {
                 Ok(evidence) => Some(std::sync::Arc::new(evidence)),
                 Err(error) => {
-                    tracing::warn!(%error, "the L2 evidence store cannot be reached; the promotion pass keeps its evidence in this process");
+                    tracing::warn!(error = %adam_error::report(&error), "the L2 evidence store cannot be reached; the promotion pass keeps its evidence in this process");
                     None
                 }
             }
@@ -66,7 +66,7 @@ pub async fn promotion_evidence(
             match adam_memory_redis::RedisEvidence::open(url, settings, scope) {
                 Ok(evidence) => Some(std::sync::Arc::new(evidence)),
                 Err(error) => {
-                    tracing::warn!(%error, "the L2 evidence store cannot be reached; the promotion pass keeps its evidence in this process");
+                    tracing::warn!(error = %adam_error::report(&error), "the L2 evidence store cannot be reached; the promotion pass keeps its evidence in this process");
                     None
                 }
             }

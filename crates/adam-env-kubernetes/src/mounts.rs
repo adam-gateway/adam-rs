@@ -254,7 +254,7 @@ impl WorkspaceMounts {
     pub(crate) async fn of(base: &Path, workspace: &RunWorkspace) -> Result<Self, EnvError> {
         let run_dir = workspace.path();
         if let Err(e) = tokio::fs::create_dir_all(run_dir).await {
-            tracing::debug!(dir = %run_dir.display(), error = %e, "cannot make the run's directory; the pod's volume mount makes it");
+            tracing::debug!(dir = %run_dir.display(), error = %adam_error::report(&e), "cannot make the run's directory; the pod's volume mount makes it");
         }
         let slots = workspace.slots().await.map_err(|e| {
             EnvError::Unavailable(format!(

@@ -508,7 +508,7 @@ impl ImageGate {
 
 /// What a keep that failed says in the image's place.
 fn not_kept(image: &ImageRef, error: &ImageKeepError) -> String {
-    tracing::warn!(%error, "an image could not be kept");
+    tracing::warn!(error = %adam_error::report(error), "an image could not be kept");
     SystemLine::NotShown.line(&format!(
         "{} could not be kept for the model: {error}",
         image.label()
@@ -561,7 +561,7 @@ pub async fn keep_image(
     }
     let kept = if let Some(store) = &policy.store {
         if let Err(error) = store.0.note_run(&policy.scope, &policy.root_run).await {
-            tracing::warn!(%error, "the run could not be noted for the images it keeps");
+            tracing::warn!(error = %adam_error::report(&error), "the run could not be noted for the images it keeps");
         }
         match store
             .0
@@ -737,7 +737,7 @@ pub(crate) async fn image_data(
                         Ok(bytes) => Some(bytes),
                         Err(error) => {
                             tracing::warn!(
-                                %error,
+                                error = %adam_error::report(&error),
                                 "an image could not be read back: a line is sent in its place"
                             );
                             None

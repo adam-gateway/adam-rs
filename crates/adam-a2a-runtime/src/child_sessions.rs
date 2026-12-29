@@ -1165,7 +1165,7 @@ impl RuntimeTaskBackend {
                 .start_cleanup(caller, context, &view, helper.and_then(|h| h.within))
                 .await
         {
-            tracing::warn!(session = %view.id, %error, "cancelling the remote task of a session failed");
+            tracing::warn!(session = %view.id, error = %adam_error::report(&error), "cancelling the remote task of a session failed");
         }
         Ok(Some(view))
     }
@@ -1317,7 +1317,7 @@ impl RuntimeTaskBackend {
         let listed = match self.listed_sessions(caller, context).await {
             Ok(listed) => listed,
             Err(e) => {
-                tracing::warn!(error = %e, "the sessions of a context could not be listed");
+                tracing::warn!(error = %adam_error::report(&e), "the sessions of a context could not be listed");
                 return None;
             }
         };

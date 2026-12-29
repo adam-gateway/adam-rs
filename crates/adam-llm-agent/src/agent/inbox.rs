@@ -470,7 +470,7 @@ impl LlmAgent {
         if let Some(store) = &store
             && let Err(error) = store.0.note_run(&scope, &root).await
         {
-            tracing::warn!(%error, "the run could not be noted for the images it keeps");
+            tracing::warn!(error = %adam_error::report(&error), "the run could not be noted for the images it keeps");
         }
         let (mut inside, offered, keeper, scope_in) =
             (gate.clone(), images.to_vec(), store.clone(), scope);

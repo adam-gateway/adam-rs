@@ -131,7 +131,7 @@ impl Runtime {
                 }
                 Ok(None) => {}
                 Err(error) => {
-                    tracing::warn!(task = %run, run = %helper, %error, "a helper could not be read; the totals leave it out");
+                    tracing::warn!(task = %run, run = %helper, error = %adam_error::report(&error), "a helper could not be read; the totals leave it out");
                     found.failed(error);
                 }
             }

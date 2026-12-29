@@ -68,7 +68,7 @@ pub fn emit_check_outcome(ctx: &ToolCtx, passed: bool, preexisting: bool) {
         "call_id": ctx.call_id(),
     });
     if let Err(error) = ctx.emit_event(SI_CHECK_EVENT, data) {
-        tracing::debug!(%error, "the check outcome was not offered to an observer");
+        tracing::debug!(error = %adam_error::report(&error), "the check outcome was not offered to an observer");
     }
 }
 
@@ -293,7 +293,7 @@ impl Plugin for SiOutcomeObserver {
                     .observe(&stamp.scope, &stamp.attempt, stamp.observation)
                     .await
                 {
-                    tracing::warn!(%error, attempt = %stamp.attempt, "an attempt's outcome was not stamped");
+                    tracing::warn!(error = %adam_error::report(&error), attempt = %stamp.attempt, "an attempt's outcome was not stamped");
                 }
             }
         });

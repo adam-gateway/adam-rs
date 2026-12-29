@@ -10,7 +10,8 @@ The core of the framework. It depends on [`adam-core`](../adam-core/README.md) f
 hook. The store, event sink and clock are swappable behind traits.
 
 Agents implement `Agent` and become durable. The runtime commits every transition with a compare-and-swap on the
-run's version, so a worker that dies loses nothing.
+run's version, so a worker that dies loses nothing. A worker whose store does not answer asks again less and less often, at
+most every five seconds.
 
 Consumers: [`adam-llm-agent`](../adam-llm-agent/README.md) (model and tool loops) and
 [`adam-a2a-runtime`](../adam-a2a-runtime/README.md) (runs over A2A).

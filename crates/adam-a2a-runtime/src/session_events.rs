@@ -419,7 +419,7 @@ impl RuntimeTaskBackend {
         let listed = match self.listed_sessions(caller, context).await {
             Ok(listed) => listed,
             Err(e) => {
-                tracing::warn!(error = %e, "the sessions of a context could not be listed");
+                tracing::warn!(error = %adam_error::report(&e), "the sessions of a context could not be listed");
                 return None;
             }
         };
