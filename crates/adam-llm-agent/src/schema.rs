@@ -9,8 +9,10 @@ use serde_json::{Map, Value};
 ///
 /// `A` must serialize as an object (a struct; a unit struct with braces for a
 /// tool without parameters). The schema is draft 2020-12 with subschemas
-/// inlined where possible, no `$schema` and no `title` (a title is noise for
-/// the model). Doc comments on `A` and on its fields become `description`s,
+/// inlined where possible, no `$schema`, and none of what is noise for the
+/// model and costs tokens on every call: a `title`, a number's `format`
+/// (`int64`), the `minimum: 0` of an unsigned number, and the `null` beside the
+/// type of an `Option` (a `null` in a call is still read as absent). Doc comments on `A` and on its fields become `description`s,
 /// and `Option<T>` fields are not required: that is what `#[derive(JsonSchema)]`
 /// does. A recursive type refers back with `$ref`.
 ///
@@ -89,7 +91,7 @@ fn generator() -> SchemaGenerator {
 
 fn parameters_schema<A: JsonSchema>() -> Value {
     let mut schema = Value::from(generator().into_root_schema_for::<A>());
-    strip_titles(&mut schema);
+    slim(&mut schema);
     if let Value::Object(root) = &mut schema
         && root.get("type").and_then(Value::as_str) == Some("object")
     {
@@ -100,13 +102,14 @@ fn parameters_schema<A: JsonSchema>() -> Value {
     schema
 }
 
-/// Remove the `title` keyword everywhere a schema can carry one, and nothing
-/// else: a *property* called `title` (a key of `properties`) stays, and so
-/// does data inside `default`, `const`, `enum` and `examples`.
-fn strip_titles(schema: &mut Value) {
+/// Remove, everywhere a schema can carry them, the `title` keyword and the
+/// marks of a Rust type that tell a model nothing (see [`spec_for`]), and
+/// nothing else: a *property* called `title` (a key of `properties`) stays, and
+/// so does data inside `default`, `const`, `enum` and `examples`.
+fn slim(schema: &mut Value) {
     let Value::Object(map) = schema else {
         if let Value::Array(items) = schema {
-            items.iter_mut().for_each(strip_titles);
+            items.iter_mut().for_each(slim);
         }
         return;
     };
@@ -115,16 +118,35 @@ fn strip_titles(schema: &mut Value) {
         // build that would sort a tool's fields does not compile.
         map.shift_remove("title");
     }
+    if let Some(Value::Array(types)) = map.get("type")
+        && let [one, null] = types.as_slice()
+        && null == "null"
+        && !map.contains_key("enum")
+    {
+        let one = one.clone();
+        map.insert("type".to_owned(), one);
+    }
+    let number = matches!(
+        map.get("type").and_then(Value::as_str),
+        Some("integer" | "number")
+    );
+    if number && map.get("format").is_some_and(Value::is_string) {
+        let unsigned = map["format"].as_str().is_some_and(|f| f.starts_with('u'));
+        map.shift_remove("format");
+        if unsigned && map.get("minimum").and_then(Value::as_u64) == Some(0) {
+            map.shift_remove("minimum");
+        }
+    }
     for (key, value) in map.iter_mut() {
         match key.as_str() {
             "default" | "const" | "enum" | "examples" => {}
             // name -> schema maps: the names are not keywords.
             "properties" | "patternProperties" | "$defs" | "definitions" | "dependentSchemas" => {
                 if let Value::Object(named) = value {
-                    named.values_mut().for_each(strip_titles);
+                    named.values_mut().for_each(slim);
                 }
             }
-            _ => strip_titles(value),
+            _ => slim(value),
         }
     }
 }
@@ -227,6 +249,32 @@ mod tests {
         assert!(sent.find("\"question\"") < sent.find("\"inner\""), "{sent}");
     }
 
+    /// What only a Rust type needs is left out; a limit that a tool sets itself stays.
+    #[test]
+    fn the_marks_of_a_rust_type_are_left_out() {
+        #[derive(Deserialize, JsonSchema)]
+        #[allow(dead_code)]
+        struct Numbers {
+            offset: Option<i64>,
+            seconds: u32,
+            #[schemars(range(min = 1, max = 5))]
+            stars: u8,
+            name: Option<String>,
+            mode: Option<Mode>,
+        }
+        let p = spec_for::<Numbers>("t", "d").parameters;
+        let of = |name: &str| p["properties"][name].clone();
+        assert_eq!(of("offset"), json!({"type": "integer"}));
+        assert_eq!(of("seconds"), json!({"type": "integer"}));
+        assert_eq!(of("name"), json!({"type": "string"}));
+        assert_eq!(
+            (&of("stars")["minimum"], &of("stars")["maximum"]),
+            (&json!(1), &json!(5))
+        );
+        // A choice that lists `null` keeps it.
+        assert!(of("mode").to_string().contains("null"), "{p}");
+    }
+
     #[test]
     fn a_property_called_title_survives() {
         let p = spec_for::<Args>("t", "d").parameters;
@@ -244,7 +292,7 @@ mod tests {
             "enum": [{"title": "kept"}],
             "items": [{"title": "gone"}],
         });
-        strip_titles(&mut v);
+        slim(&mut v);
         assert_eq!(
             v,
             json!({

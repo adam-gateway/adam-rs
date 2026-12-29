@@ -14,17 +14,14 @@
       },
       "wait": {
         "type": "integer",
-        "format": "int64",
         "description": "Seconds to wait for a server that is still indexing, 1 to 120 (default 30)"
       },
       "offset": {
         "type": "integer",
-        "format": "int64",
         "description": "First diagnostic, from 1; -20 = the last 20"
       },
       "limit": {
         "type": "integer",
-        "format": "int64",
         "description": "Most diagnostics (at most 100)"
       }
     },

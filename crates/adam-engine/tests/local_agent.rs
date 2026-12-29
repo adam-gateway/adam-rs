@@ -37,7 +37,7 @@ fn agent() -> AgentDef {
     std::fs::create_dir_all(dir.path().join("agent")).unwrap();
     std::fs::write(
         dir.path().join("agent/instructions.md"),
-        "---\nname: local-agent\ntools: [write_file, read_file, edit_file, apply_patch, run_command, run, list_files, find_files, search_files]\n---\nYou edit files.\n",
+        "---\nname: local-agent\ntools: [write_file, read_file, edit_file, apply_patch, run_command, list_files, find_files, search_files]\n---\nYou edit files.\n",
     )
     .unwrap();
     AgentDef::from_source(&Dir::new(dir.path()), Strictness::Lenient)
@@ -121,7 +121,7 @@ fn apply_patch_call(id: &str, patch: &str) -> ToolCall {
 fn run_call(id: &str, command: &str) -> ToolCall {
     ToolCall {
         id: id.into(),
-        name: "run".into(),
+        name: "run_command".into(),
         arguments: json!({ "command": command }),
         ..Default::default()
     }
@@ -615,10 +615,10 @@ async fn a_command_that_times_out_on_windows_is_killed_with_its_tree() {
 }
 
 // ---------------------------------------------------------------------------
-// 5e. The hook asks for `run` and a refusal does not run
+// 5e. The hook asks for a command and a refusal does not run
 // ---------------------------------------------------------------------------
 
-/// `run` parks the run on an ask; a yes runs the command and the file appears; a refusal leaves
+/// A command parks the run on an ask; a yes runs the command and the file appears; a refusal leaves
 /// the directory unchanged. Unix only: the command is `touch`.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -633,7 +633,7 @@ async fn a_run_asks_and_a_refusal_does_not_run() {
     let turn_yes = engine_yes.send(None, Say::new("run it")).await.unwrap();
     let parked_yes = wait_for(&engine_yes, turn_yes.run, RunState::AwaitingApproval).await;
     let approval_yes = parked_yes.approval.as_ref().unwrap();
-    assert_eq!(approval_yes.tool, "run");
+    assert_eq!(approval_yes.tool, "run_command");
     assert!(
         approval_yes.question.contains("touch by_run_yes.txt"),
         "the question names the command: {}",
@@ -804,7 +804,7 @@ async fn list_find_and_search_read_at_once_and_stay_in_the_folder() {
 // 6. Exposed pieces
 // ---------------------------------------------------------------------------
 
-/// `tool_set` lists the eleven tools, in order (`read_output` pages what `run_command` keeps); `plugin` is the asking hook.
+/// `tool_set` lists the ten tools, in order (`read_output` pages what `run_command` keeps); `plugin` is the asking hook.
 #[test]
 fn tool_set_and_plugin_are_exposed() {
     let tool_set = adam_engine::local_agent::tool_set();
@@ -821,7 +821,6 @@ fn tool_set_and_plugin_are_exposed() {
             "edit_file".to_owned(),
             "apply_patch".to_owned(),
             "run_command".to_owned(),
-            "run".to_owned(),
             "read_output".to_owned(),
         ]
     );

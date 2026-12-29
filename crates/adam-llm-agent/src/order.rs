@@ -25,8 +25,7 @@ pub const INSTRUCTION: &str = "The tool calls of one reply may run at the same t
     finished.";
 
 /// The description of the injected property.
-const DESCRIPTION: &str =
-    "Set true to run this call only after every earlier call of this reply has finished.";
+const DESCRIPTION: &str = "Wait for the earlier calls of this reply.";
 
 /// Whether the top level of `parameters` is an object schema we can add a property to: `type` is
 /// `"object"`, or there is no `type` and `properties` is an object.

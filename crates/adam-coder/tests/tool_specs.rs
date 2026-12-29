@@ -277,95 +277,17 @@ fn nullable_properties(prefix: &str, schema: &Value, found: &mut Vec<String>) {
     }
 }
 
-/// The reviewed difference between the hand-written specs and the derived ones: exactly the
-/// optional arguments say `null`, and `required` (the contract with the model) is what it is.
+/// An optional argument is one that `required` does not name (the contract with the model): no schema says
+/// `null` too, which cost tokens on every call. A `null` in a call is still read as absent.
 #[tokio::test]
-async fn only_the_optional_arguments_are_nullable() {
+async fn no_argument_says_null_beside_its_type() {
     let fx = Fixture::new().await.offering_creation();
     let mut found = Vec::new();
     for tool in coder_tools(&fx.env) {
         let spec = tool.spec();
         nullable_properties(&spec.name, &spec.parameters, &mut found);
     }
-    found.sort();
-    assert_eq!(
-        found,
-        [
-            "apply_patch.repo",
-            "commit_and_push.pull_request",
-            "commit_and_push.repo",
-            "create_repository.description",
-            "create_repository.private",
-            "edit_file.replace_all",
-            "edit_file.repo",
-            "file_diagnostics.limit",
-            "file_diagnostics.offset",
-            "file_diagnostics.repo",
-            "file_diagnostics.wait",
-            "find_definition.occurrence",
-            "find_definition.repo",
-            "find_definition.wait",
-            "find_files.limit",
-            "find_files.offset",
-            "find_files.path",
-            "find_files.repo",
-            "find_references.include_declaration",
-            "find_references.limit",
-            "find_references.occurrence",
-            "find_references.offset",
-            "find_references.repo",
-            "find_references.wait",
-            "list_files.limit",
-            "list_files.offset",
-            "list_files.path",
-            "list_files.repo",
-            "merge_pull_request.delete_branch",
-            "merge_pull_request.method",
-            "open_pull_request.accept_red_checks",
-            "open_pull_request.repo",
-            "prepare_workspace.base_branch",
-            "prepare_workspace.branch",
-            "publish_scratch.base_branch",
-            "publish_scratch.overwrite",
-            "publish_scratch.path",
-            "publish_scratch.scratch",
-            "read_file.end_line",
-            "read_file.limit",
-            "read_file.offset",
-            "read_file.repo",
-            "read_file.start_line",
-            "read_files.repo",
-            "request_repository.reference",
-            "run.cwd",
-            "run.output",
-            "run.repo",
-            "run.timeout",
-            "run_checks.command",
-            "run_checks.commands",
-            "run_checks.cwd",
-            "run_checks.output",
-            "run_checks.repo",
-            "run_checks.timeout",
-            "run_command.cwd",
-            "run_command.output",
-            "run_command.repo",
-            "run_command.timeout",
-            "search_files.include",
-            "search_files.limit",
-            "search_files.literal",
-            "search_files.offset",
-            "search_files.path",
-            "search_files.repo",
-            "share_file.name",
-            "share_file.repo",
-            "start_command.cwd",
-            "start_command.repo",
-            "start_command.wait",
-            "start_command.wait_for",
-            "start_scratch.name",
-            "write_file.repo",
-        ]
-    );
+    assert_eq!(found, Vec::<String>::new());
 }
 
 /// `questions`, `request_repository`, `create_repository` and `merge_pull_request` are the coder's

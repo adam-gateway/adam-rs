@@ -81,6 +81,7 @@ async fn the_three_tools_answer_through_the_port() {
         None,
         None,
         None,
+        None,
     )
     .await
     .unwrap();
@@ -96,6 +97,7 @@ async fn the_three_tools_answer_through_the_port() {
         None,
         None,
         Some(true),
+        None,
         None,
         None,
         None,

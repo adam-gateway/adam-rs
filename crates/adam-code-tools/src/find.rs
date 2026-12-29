@@ -80,6 +80,10 @@ pub const DEADLINE: Duration = Duration::from_secs(30);
 const LIST_PAGE: u32 = 200;
 const FIND_PAGE: u32 = 100;
 const SEARCH_PAGE: u32 = 100;
+/// Most bytes of one block of lines: a page holds a few of them.
+const BLOCK_BYTES: usize = 12 * 1024;
+/// Most lines of context a match may ask for, on each side.
+const MAX_CONTEXT: i64 = 30;
 /// Longest pattern, in bytes.
 const MAX_PATTERN_BYTES: usize = 1000;
 /// Most braces, and how deep, a glob may have.
@@ -609,6 +613,66 @@ struct Found {
     files_with_matches: usize,
     /// Files over the size limit, not searched.
     oversize: usize,
+    /// The items are blocks of lines (a search with context), not matches.
+    blocks: bool,
+}
+
+impl Found {
+    /// Keeps `item`, or says which bound it passes.
+    fn keep(&mut self, item: String, limits: SearchLimits) -> Result<(), String> {
+        let narrow = "narrow `path` or `include`";
+        self.line_bytes += item.len();
+        if self.lines.len() >= limits.matches {
+            return Err(format!("more than {} matches: {narrow}", limits.matches));
+        }
+        if self.line_bytes > limits.match_bytes {
+            return Err(format!(
+                "more than {} MiB of matches: {narrow}",
+                (limits.match_bytes / (1024 * 1024)).max(1)
+            ));
+        }
+        self.lines.push(item);
+        Ok(())
+    }
+}
+
+/// The blocks of `lines` within `context` lines of a line of `hits` (both in order): blocks that meet
+/// are one. Each is the path, then its numbered lines, a match with `:` after its number and a line
+/// around it with `-`, as `grep -C` writes them. A block that would pass a page's bytes ends early and
+/// says where to read on.
+fn blocks_of(path: &str, lines: &[String], hits: &[usize], context: usize) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut at = 0;
+    while at < hits.len() {
+        let start = hits[at].saturating_sub(context);
+        let mut end = (hits[at] + context + 1).min(lines.len());
+        let mut last = at;
+        while let Some(&next) = hits.get(last + 1)
+            && next.saturating_sub(context) <= end
+        {
+            end = (next + context + 1).min(lines.len());
+            last += 1;
+        }
+        let mut block = path.to_owned();
+        for (n, line) in lines.iter().enumerate().take(end).skip(start) {
+            if block.len() + line.len() > BLOCK_BYTES {
+                block.push_str(&format!(
+                    "\n[block cut; read on: read_file path={path} offset={}]",
+                    n + 1
+                ));
+                break;
+            }
+            let mark = if hits[at..=last].binary_search(&n).is_ok() {
+                ':'
+            } else {
+                '-'
+            };
+            block.push_str(&format!("\n{}{mark}{line}", n + 1));
+        }
+        out.push(block);
+        at = last + 1;
+    }
+    out
 }
 
 /// `text` as shown: cut at [`paging::MAX_LINE_CHARS`] characters, saying how long it was, and kept
@@ -626,7 +690,8 @@ fn shown_line(text: &[u8]) -> String {
     )
 }
 
-/// Search `paths` (below `root`, sorted) for `re`, in the lines as `redactor` leaves them. Bounded
+/// Search `paths` (below `root`, sorted) for `re`, in the lines as `redactor` leaves them, and with
+/// `context` above 0 show that many lines around each match ([`blocks_of`]). Bounded
 /// by what it does, never by time (`stop` only ends the work of a call that is already lost).
 fn search_paths(
     root: &SlotDir,
@@ -634,12 +699,14 @@ fn search_paths(
     re: &regex::bytes::Regex,
     redactor: &Redactor,
     limits: SearchLimits,
+    context: usize,
     stop: &AtomicBool,
 ) -> Result<Found, String> {
     race::checkpoint(root.path(), "search");
     let narrow = "narrow `path` or `include`";
     let mut parents = Parents::new(root);
     let (mut found, mut opened, mut read) = (Found::default(), 0usize, 0u64);
+    found.blocks = context > 0;
     for path in paths {
         if stop.load(Ordering::Relaxed) {
             return Err("stopped".to_owned());
@@ -685,25 +752,28 @@ fn search_paths(
             continue;
         }
         let shown_path = paging::escape_item_name(path);
+        // With context: every line as shown, and which of them match.
+        let (mut lines, mut hits) = (Vec::new(), Vec::new());
         for (n, line) in body.split(|&b| b == b'\n').enumerate() {
             let line = line.strip_suffix(b"\r").unwrap_or(line);
             let text = String::from_utf8_lossy(line);
             let text = redactor.scrub(&text);
-            if re.is_match(text.as_bytes()) {
-                matched = true;
-                let item = format!("{shown_path}:{}:{}", n + 1, shown_line(text.as_bytes()));
-                found.line_bytes += item.len();
-                if found.lines.len() >= limits.matches {
-                    return Err(format!("more than {} matches: {narrow}", limits.matches));
+            let hit = re.is_match(text.as_bytes());
+            matched |= hit;
+            if context > 0 {
+                lines.push(shown_line(text.as_bytes()));
+                if hit {
+                    hits.push(n);
                 }
-                if found.line_bytes > limits.match_bytes {
-                    return Err(format!(
-                        "more than {} MiB of matches: {narrow}",
-                        (limits.match_bytes / (1024 * 1024)).max(1)
-                    ));
-                }
-                found.lines.push(item);
+            } else if hit {
+                found.keep(
+                    format!("{shown_path}:{}:{}", n + 1, shown_line(text.as_bytes())),
+                    limits,
+                )?;
             }
+        }
+        for block in blocks_of(&shown_path, &lines, &hits, context) {
+            found.keep(block, limits)?;
         }
         found.files_with_matches += usize::from(matched);
     }
@@ -751,6 +821,7 @@ pub fn search_files_in(
         &re,
         &Redactor::default(),
         SearchLimits::DEFAULT,
+        0,
         &AtomicBool::new(false),
     )?;
     page_of_matches(&found, offset, limit)
@@ -763,11 +834,12 @@ fn page_of_matches(found: &Found, offset: i64, limit: u32) -> Result<String, Str
             plural(found.oversize, "file", "files")
         )
     });
+    let unit = if found.blocks { "blocks" } else { "matches" };
     let end_unit = if found.lines.is_empty() {
         "matches".to_owned()
     } else {
         format!(
-            "matches in {}",
+            "{unit} in {}",
             plural(found.files_with_matches, "file", "files")
         )
     };
@@ -776,20 +848,21 @@ fn page_of_matches(found: &Found, offset: i64, limit: u32) -> Result<String, Str
         &found.lines,
         offset,
         limit,
-        "matches",
+        unit,
         "(no matches)",
         &end_unit,
         &notes,
     )
     .map_err(|e| match e {
         paging::PageError::PastEnd { offset, total } => {
-            format!("{total} matches: offset {offset} is past the end")
+            format!("{total} {unit}: offset {offset} is past the end")
         }
         other => other.to_string(),
     })
 }
 
-/// One page of the lines of the files below `path` that match `pattern`.
+/// [`search_with`] its usual limits and no context.
+#[cfg(test)]
 #[allow(clippy::too_many_arguments)]
 async fn search_in(
     at: &GitAt,
@@ -812,12 +885,14 @@ async fn search_in(
         literal,
         offset,
         limit,
+        None,
         stop,
     )
     .await
 }
 
-/// [`search_in`] with its limits given.
+/// One page of the lines of the files below `path` that match `pattern`, with `context` lines around
+/// each.
 #[allow(clippy::too_many_arguments)]
 async fn search_with(
     at: &GitAt,
@@ -829,9 +904,11 @@ async fn search_with(
     literal: bool,
     offset: Option<i64>,
     limit: Option<i64>,
+    context: Option<i64>,
     stop: Arc<AtomicBool>,
 ) -> Result<String, String> {
     let (offset, limit) = paging::window_args(offset, limit, SEARCH_PAGE)?;
+    let context = usize::try_from(context.unwrap_or(0).clamp(0, MAX_CONTEXT)).unwrap_or(0);
     let re = compile(pattern, literal)?;
     let only = include.and_then(non_empty).map(glob).transpose()?;
     let root = Arc::clone(at.root());
@@ -842,7 +919,7 @@ async fn search_with(
     }
     let redactor = redactor.clone();
     let found = tokio::task::spawn_blocking(move || {
-        search_paths(&root, &listed, &re, &redactor, limits, &stop)
+        search_paths(&root, &listed, &re, &redactor, limits, context, &stop)
     })
     .await
     .map_err(|e| format!("the search was interrupted: {e}"))??;
@@ -867,6 +944,8 @@ pub async fn search_files(
     offset: Option<i64>,
     // Most matches (at most 100)
     limit: Option<i64>,
+    // Lines to show around each match, on each side (at most 30)
+    context: Option<i64>,
     // The slot to search in; leave out when there is one
     repo: Option<String>,
 ) -> Outcome {
@@ -878,15 +957,17 @@ pub async fn search_files(
         .await;
     let at = place.git().clone();
     let stop = Arc::new(AtomicBool::new(false));
-    let work = search_in(
+    let work = search_with(
         &at,
         ws.redactor(),
+        SearchLimits::DEFAULT,
         &pattern,
         path.as_deref(),
         include.as_deref(),
         literal.unwrap_or(false),
         offset,
         limit,
+        context,
         Arc::clone(&stop),
     );
     match within(DEADLINE, &stop, work).await {
@@ -996,6 +1077,7 @@ mod tests {
             false,
             None,
             None,
+            None,
             stop(),
         )
         .await
@@ -1009,6 +1091,78 @@ mod tests {
         let path = dir.join(&*osbytes::os_str(name));
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, content).unwrap();
+    }
+
+    async fn around(dir: &tempfile::TempDir, pattern: &str, context: i64) -> String {
+        search_with(
+            &at(dir),
+            &Redactor::new(["topsecret"]),
+            SearchLimits::DEFAULT,
+            pattern,
+            None,
+            None,
+            false,
+            None,
+            None,
+            Some(context),
+            stop(),
+        )
+        .await
+        .unwrap()
+    }
+
+    /// The path once, the lines numbered, a match with `:` and the rest with `-`; blocks that meet are
+    /// one, and blocks apart are items of their own.
+    #[tokio::test]
+    async fn a_search_with_context_shows_the_lines_around_each_match() {
+        let dir = repo();
+        let text: String = (1..=40)
+            .map(|n| match n {
+                5 | 8 | 30 => format!("hit {n}\n"),
+                7 => "topsecret\n".to_owned(),
+                _ => format!("line {n}\n"),
+            })
+            .collect();
+        touch(dir.path(), b"around.txt", text.as_bytes());
+        let page = around(&dir, "^hit", 2).await;
+        assert_eq!(
+            page.replace("[redacted: secret removed, do not reuse]", "[R]"),
+            "around.txt\n3-line 3\n4-line 4\n5:hit 5\n6-line 6\n7-[R]\n8:hit 8\n9-line 9\n10-line 10\n\
+             around.txt\n28-line 28\n29-line 29\n30:hit 30\n31-line 31\n32-line 32\n\
+             [end: 2 blocks in 1 file]"
+        );
+        // At the edges of the file, and far more than the most.
+        assert!(
+            around(&dir, "^line 1$", 9_999)
+                .await
+                .starts_with("around.txt\n1:line 1\n2-")
+        );
+        assert_eq!(
+            around(&dir, "nowhere", 3).await,
+            "(no matches)\n[end: 0 matches]"
+        );
+        // As before without it.
+        assert!(
+            around(&dir, "^hit 5", 0)
+                .await
+                .starts_with("around.txt:5:hit 5\n")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_block_that_is_too_long_says_where_to_read_on() {
+        let dir = repo();
+        touch(
+            dir.path(),
+            b"wide.txt",
+            format!("{}\n", "x".repeat(1500)).repeat(40).as_bytes(),
+        );
+        let page = around(&dir, "x", 1).await;
+        assert!(
+            page.contains("[block cut; read on: read_file path=wide.txt offset="),
+            "{page}"
+        );
+        assert!(page.len() < 14 * 1024, "{}", page.len());
     }
 
     /// The offset a page's final line points at.

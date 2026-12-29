@@ -423,9 +423,20 @@ async fn tools(work: &Path, sandbox: Option<Arc<Sandbox>>) -> [(bool, String); 2
     let found = find::find_files(&ws, &c, "*".into(), None, None, None, None)
         .await
         .unwrap();
-    let searched = find::search_files(&ws, &c, "KEY".into(), None, None, None, None, None, None)
-        .await
-        .unwrap();
+    let searched = find::search_files(
+        &ws,
+        &c,
+        "KEY".into(),
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+        None,
+    )
+    .await
+    .unwrap();
     [
         (found.is_error, found.content),
         (searched.is_error, searched.content),

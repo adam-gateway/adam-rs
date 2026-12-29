@@ -10,24 +10,18 @@
       },
       "offset": {
         "type": "integer",
-        "format": "int64",
         "description": "First line, from 1; -50 = the last 50 lines"
       },
       "limit": {
         "type": "integer",
-        "format": "int64",
         "description": "Most lines (at most 2000)"
       },
       "start_line": {
         "type": "integer",
-        "format": "uint32",
-        "minimum": 0,
         "description": "Old name of offset"
       },
       "end_line": {
         "type": "integer",
-        "format": "uint32",
-        "minimum": 0,
         "description": "Last line; limit = end_line - start_line + 1"
       },
       "repo": {

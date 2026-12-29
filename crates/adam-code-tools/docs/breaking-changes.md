@@ -10,5 +10,6 @@
   needs both arms. `commands::run_error` maps `Busy` to a retryable `RateLimited`, so a busy pool never fails a run.
 - `CommandWorkspace::governor` is provided (default `None`). `PersonDir::with_governor` attaches one; with
   `adam_confine::Sandbox` the commands run in the ADR 0116 sandbox and are refused when it cannot be made.
+- `find::search_files` takes one more argument, `context: Option<i64>`, before `repo`; `None` is what it did before.
 
 `CommandWorkspace` itself was additive: an implementation of `CodeWorkspace` alone is unchanged.

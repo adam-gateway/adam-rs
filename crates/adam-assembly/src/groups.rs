@@ -509,11 +509,7 @@ fn description(group: &Group) -> String {
     } else {
         format!("the `{}` group: {}", group.name, group.short_note)
     };
-    format!(
-        "Load {what}. Its tools are available from your next call, added after the ones you have. \
-         Call it when the task needs them; a group already loaded is refused, and the call costs \
-         one full re-read of the prompt."
-    )
+    format!("Load {what}. You have its tools from your next call. Load only what the task needs.")
 }
 
 #[async_trait]
@@ -601,8 +597,8 @@ pub const MAX_FIND_GROUPS: usize = 3;
 /// descriptions share with the words, loads the best few (at most [`MAX_FIND_GROUPS`]) and says
 /// what it added. A query that matches nothing says which groups exist.
 ///
-/// Its description names the groups the agent was bound with and the line each is for, and never a
-/// member or a count: it is fixed at bind, so the first request of a run does not move when a
+/// Its description names the groups the agent was bound with, and never a member or a count (what each
+/// is for stands in its own loader's description): it is fixed at bind, so the first request of a run does not move when a
 /// server is attached later. The loads are the ones [`GroupLoader`] makes (`load__group__<name>`):
 /// the same journaled entry, the same append-only growth of the tools array (ADR 0044).
 pub(crate) struct FindTools {
@@ -613,31 +609,20 @@ pub(crate) struct FindTools {
 impl FindTools {
     /// The tool over `groups`, or `None` when they hold no group.
     pub(crate) fn new(groups: Vec<Arc<Groups>>) -> Option<Self> {
-        let mut named: Vec<(&str, &str)> = groups
+        let mut named: Vec<String> = groups
             .iter()
             .flat_map(|g| g.groups.iter())
-            .map(|group| (group.name.as_str(), group.short_note.as_str()))
+            .map(|group| format!("`{}`", group.name))
             .collect();
         if named.is_empty() {
             return None;
         }
         named.sort_unstable();
-        let list: Vec<String> = named
-            .iter()
-            .map(|(name, note)| {
-                if note.is_empty() {
-                    format!("`{name}`")
-                } else {
-                    format!("`{name}` ({note})")
-                }
-            })
-            .collect();
         let description = format!(
-            "Find tools you do not have yet, and load them. Say what you need to do in a few \
-             words (\"draw a table\", \"write a plan\", \"search the web\"); the best matching \
-             groups of tools are loaded, at most {MAX_FIND_GROUPS} at a time, and the result says \
-             what was added. They are available from your next call. Groups you can find: {}.",
-            list.join(", ")
+            "Find tools you do not have yet and load them, when you do not know which group has them: \
+             say what you need to do (\"draw a table\"). At most {MAX_FIND_GROUPS} groups are loaded, \
+             and you have their tools from your next call. Groups: {}.",
+            named.join(", ")
         );
         Some(Self {
             groups,

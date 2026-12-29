@@ -21,7 +21,7 @@ use std::sync::Arc;
 
 use std::time::Duration;
 
-use adam_code_tools::{CommandWorkspace, PersonDir, files, find, inspect, make};
+use adam_code_tools::{CommandWorkspace, PersonDir, files, find, inspect};
 use adam_llm_agent::{
     AnswerCheck, Decision, Declared, DynTool, HookResult, HookedCall, Plugin, SourceCtx, State,
     StateKey, StepStyle, Tool, ToolAccess, ToolCtx, ToolError, ToolOutput, ToolSource,
@@ -55,6 +55,7 @@ impl Plugin for AsksBeforeWritingOrCommand {
     fn asks_about(&self, tool: &str) -> bool {
         matches!(
             tool,
+            // `run`: a second command tool until 2026-12-29. A run that waits from before still asks.
             "write_file" | "edit_file" | "apply_patch" | "run_command" | "run"
         )
     }
@@ -214,11 +215,8 @@ fn listed_paths(names: &[String]) -> Option<String> {
 // A tool that names `State<PersonDir>` declares the type in its generated `required_state`, so
 // `EngineBuilder::local_agent` failing to register the directory is a build error, not a run error.
 
-/// Read a text file of the person's directory, one page at a time (at most 2000 lines). Each line
-/// starts with its number. If the last line says `[more: ... offset=N]`, call again with offset N.
-/// A negative offset reads from the end. A binary file is not shown, except an image (PNG, JPEG,
-/// GIF or WebP) when you can see images: it comes after the result. Example:
-/// {"path":"notes.md","offset":2001}
+/// Read a text file, or an image when you can see images. Each line starts with its number. A page is
+/// at most 2000 lines; its last line says where the next one starts.
 #[tool(
     label = "Read a file",
     icon = "read",
@@ -230,9 +228,9 @@ fn listed_paths(names: &[String]) -> Option<String> {
 pub async fn read_file(
     person: State<PersonDir>,
     ctx: &ToolCtx,
-    /// Path relative to the person's directory
+    /// Path in the folder
     path: String,
-    /// First line, from 1; -50 = the last 50 lines
+    /// First line, from 1; -50 = the last 50
     offset: Option<i64>,
     /// Most lines (at most 2000)
     limit: Option<i64>,
@@ -247,28 +245,21 @@ pub async fn read_file(
     .await
 }
 
-/// Read several text files of the person's directory in one call: 1 to 16 paths, relative to the
-/// directory, in the order you give them. Each file comes behind a line that names it, then its
-/// numbered lines (the numbers of `read_file`): its first page, at most 400 lines or 8 KiB. A page
-/// that was cut ends with `[more: N lines left; next page: read_file path=<path> offset=K]`: read on
-/// with read_file. The whole result is at most 32 KiB: a file that did not fit is one line,
-/// `[not shown: read it alone with read_file path=<path>]`. A file that is not there, is binary or
-/// is not UTF-8 is one line that says why, and the other files are still shown. Example:
-/// {"paths":["notes.md","todo.md"]}
+/// Read up to 16 text files in one call. Shows the first 400 lines or 8 KiB of each, 32 KiB in all, and
+/// says where to read on with `read_file`. To see one function in many files, `search_files` with
+/// `context` is shorter.
 #[tool(label = "Read files", icon = "read", parallel = "read", crate = ::adam_llm_agent)]
 pub async fn read_files(
     person: State<PersonDir>,
     ctx: &ToolCtx,
-    /// Paths relative to the person's directory, in the order to show them (1 to 16)
+    /// Paths in the folder
     paths: Vec<String>,
 ) -> Result<ToolOutput, ToolError> {
     files::read_files(&*person, ctx, paths, None).await
 }
 
-/// List one directory of the person's directory, sorted; a directory ends in /, a link in @. In a
-/// small git repository the files of the directories below are listed too. Names are shown escaped (\n, \t, \\ and \xNN for other control or non-UTF-8 bytes).
-/// A link is listed and never followed out of the directory. Example: {"path":"notes"}
-// The coder's `repo` argument is dropped: a `PersonDir` has one place.
+/// List a directory; a directory ends in /, a link in @. In a small git repository the files below it are
+/// listed too.
 #[tool(
     label = "List a directory",
     icon = "search",
@@ -280,9 +271,9 @@ pub async fn read_files(
 pub async fn list_files(
     person: State<PersonDir>,
     ctx: &ToolCtx,
-    /// Directory relative to the person's directory; leave out for the directory itself
+    /// Directory; leave out for the folder itself
     path: Option<String>,
-    /// First entry, from 1; -20 = the last 20
+    /// First entry, from 1
     offset: Option<i64>,
     /// Most entries (at most 200)
     limit: Option<i64>,
@@ -290,12 +281,8 @@ pub async fn list_files(
     find::list_files(&*person, ctx, path, offset, limit, None).await
 }
 
-/// Find files by name pattern (glob) in the person's directory. Where it is a git repository the
-/// files git ignores are left out; elsewhere nothing is left out but `.git`. * stays within one
-/// directory, ** crosses directories; a pattern with no / matches file names anywhere. Paths are
-/// shown escaped (\n, \t, \\ and \xNN for other control or non-UTF-8 bytes). Example:
-/// {"pattern":"**/*.md"}
-// The coder's `repo` argument is dropped: a `PersonDir` has one place.
+/// Find files by name with a glob: ** crosses directories, and a pattern with no / matches a name
+/// anywhere. Files that git ignores are left out.
 #[tool(
     label = "Find files",
     icon = "search",
@@ -309,9 +296,9 @@ pub async fn find_files(
     ctx: &ToolCtx,
     /// Glob, e.g. `*.md` or `notes/**/*.txt`
     pattern: String,
-    /// Directory to look in, relative to the person's directory; leave out for all of it
+    /// Directory to look in; leave out for all
     path: Option<String>,
-    /// First path, from 1; -20 = the last 20
+    /// First path, from 1
     offset: Option<i64>,
     /// Most paths (at most 100)
     limit: Option<i64>,
@@ -319,12 +306,8 @@ pub async fn find_files(
     find::find_files(&*person, ctx, pattern, path, offset, limit, None).await
 }
 
-/// Search file contents of the person's directory for a pattern (a regular expression; literal:true
-/// for plain text). Gives path:line:text, sorted. Where it is a git repository the files git ignores
-/// are left out. A binary file, a file over 4 MiB and a link are not searched. Paths are shown
-/// escaped (\n, \t, \\ and \xNN for other control or non-UTF-8 bytes), and control characters of
-/// a line as \xNN. Example: {"pattern":"TODO","include":"*.md"}
-// The coder's `repo` argument is dropped: a `PersonDir` has one place.
+/// Search the text of files. Gives path:line:text; with `context` it shows the lines around each match, so
+/// you can read a function without its whole file. Files that git ignores are left out.
 #[tool(
     label = "Search files",
     icon = "search",
@@ -337,30 +320,29 @@ pub async fn find_files(
 pub async fn search_files(
     person: State<PersonDir>,
     ctx: &ToolCtx,
-    /// Regular expression (`(?i)` ignores case), or plain text with `literal`
+    /// Regular expression; (?i) ignores case
     pattern: String,
-    /// Directory (or file) to search, relative to the person's directory; leave out for all of it
+    /// Directory or file to search; leave out for all
     path: Option<String>,
-    /// Glob the file paths must match, e.g. `*.md`
+    /// Glob the paths must match, e.g. `*.md`
     include: Option<String>,
-    /// Take the pattern as plain text, not a regular expression
+    /// The pattern is plain text
     literal: Option<bool>,
-    /// First match, from 1; -20 = the last 20
+    /// First match, from 1
     offset: Option<i64>,
     /// Most matches (at most 100)
     limit: Option<i64>,
+    /// Lines to show around each match, on each side (at most 30)
+    context: Option<i64>,
 ) -> Result<ToolOutput, ToolError> {
     find::search_files(
-        &*person, ctx, pattern, path, include, literal, offset, limit, None,
+        &*person, ctx, pattern, path, include, literal, offset, limit, context, None,
     )
     .await
 }
 
-/// Create a file, or replace one, with exactly `content`. Parent directories are created. The path
-/// is relative to the person's directory; nothing inside `.git` and nothing through a symlink can
-/// be written. The person is asked before the write, and if they refuse, you are told why. For a change to part of a file
-/// use edit_file (exact text replaced) or apply_patch (a diff); for a broad, multi-file change write
-/// the files one by one.
+/// Create a file, or replace the whole of it. For a change to a part use `edit_file` or `apply_patch`.
+/// The person may be asked first.
 #[tool(
     label = "Write a file",
     icon = "edit",
@@ -371,44 +353,30 @@ pub async fn search_files(
 pub async fn write_file(
     person: State<PersonDir>,
     ctx: &ToolCtx,
-    /// Path of the file, relative to the person's directory
+    /// Path in the folder
     path: String,
-    /// The whole new content of the file (at most 1 MiB)
+    /// The whole new content
     content: String,
 ) -> Result<ToolOutput, ToolError> {
     files::write_file(&*person, ctx, path, content, None).await
 }
 
-/// Apply a unified diff to the person's directory: one or several files, `--- a/<path>` and
-/// `+++ b/<path>` then hunks (`@@ -12,3 +12,4 @@`, with context lines), as `git diff` writes them. A
-/// header may be a bare `@@`, or `@@` and a line above the change: the hunk's own lines then place it.
-/// Every path is checked first (inside the directory, not `.git`, not a symlink); a patch that
-/// creates a symlink is refused; and it is all or nothing: if a hunk does not match the file,
-/// nothing is changed and you are told why. Read the file first, so the context lines match it
-/// exactly. The person is asked before the patch. Use it for several changes at once, in one file
-/// or several; for one exact replacement edit_file is simpler. A broad, multi-file change is several
-/// of these, or several files written one by one.
+/// Apply a unified diff (`--- a/path`, `+++ b/path`, `@@` hunks with context lines) to one or several files,
+/// all or nothing. The context must match the file. Best for several changes at once. The person may be
+/// asked first.
 #[tool(label = "Apply a patch", icon = "edit", parallel = "write", crate = ::adam_llm_agent)]
 pub async fn apply_patch(
     person: State<PersonDir>,
     ctx: &ToolCtx,
-    /// The unified diff, at most 1 MiB, with `a/` and `b/` before the paths
+    /// The unified diff
     patch: String,
 ) -> Result<ToolOutput, ToolError> {
     files::apply_patch(&*person, ctx, patch, None).await
 }
 
-/// Replace exact text in a file of the person's directory: every character of `old`, blanks and
-/// line breaks included, is replaced by `new`. It is the way to make a small change without
-/// writing a diff: read the file, copy the lines you mean to change as `old`, write what they become
-/// as `new`. The exact match is tried first; when it fails, line endings and trailing blanks are
-/// tolerated; leading whitespace is not. It refuses, and changes nothing, when `old` is not in the
-/// file (the error shows the closest region with line numbers, so you can copy it right) or when
-/// `old` is in the file more than once and `replace_all` is not set (the error lists the lines:
-/// add more of the text around it to make it unique). The path is relative to the person's
-/// directory; nothing inside `.git` and nothing through a symlink can be edited. The file must be
-/// text of at most 1 MiB. The person is asked before the edit.
-/// To create a file or replace it whole use write_file, for several files at once apply_patch.
+/// Replace exact text in a file: copy `old` from the file, without the line numbers, with enough around it
+/// that it is there once. If it is not found, nothing changes and you see the closest lines. The person
+/// may be asked first.
 #[tool(
     label = "Edit a file",
     icon = "edit",
@@ -419,61 +387,35 @@ pub async fn apply_patch(
 pub async fn edit_file(
     person: State<PersonDir>,
     ctx: &ToolCtx,
-    /// Path of the file, relative to the person's directory
+    /// Path in the folder
     path: String,
-    /// The text to replace, copied from the file (blanks and line breaks too). Must be in the file; and once, unless replace_all is set.
+    /// The text to replace
     old: String,
-    /// What it becomes. May be empty, to delete the text.
+    /// What it becomes; empty deletes it
     new: String,
-    /// Replace every place `old` is in. Leave out to replace the one place that has it.
+    /// Replace every place that has it
     replace_all: Option<bool>,
 ) -> Result<ToolOutput, ToolError> {
     files::edit_file(&*person, ctx, path, old, new, replace_all, None).await
 }
 
-/// Look around in the person's directory with a shell command: `ls`, `cat README.md`, `grep -rn name
-/// .`. It runs in the workspace's environment with the directory's time limit
-/// and output cap. You get the exit code and the tail of the output. It is for looking: changes it makes to the directory are reported (the
-/// directory is **never restored**, and the run's listing tells you what changed). The person is
-/// asked before it runs. Use it to look; for a change use `run`, `write_file`, `edit_file` or
-/// `apply_patch`. Long output is kept: you get its head and tail and an id to read the rest with
-/// `read_output`.
+/// Run a shell command in the folder: look around, build, test, format, generate. You get the exit code and
+/// the output; the files it changes stay changed. Of a long output you get the head and the tail, and an
+/// id to read the rest with `read_output`. The person may be asked first.
 #[tool(label = "Run a command", icon = "execute", crate = ::adam_llm_agent)]
 pub async fn run_command(
     person: State<PersonDir>,
     ctx: &ToolCtx,
-    /// Shell command, run with `bash -lc` (`sh -lc` without bash) in the directory
+    /// Shell command, for `bash -lc`
     command: String,
-    /// Optional sub-directory of the person's directory to run in (relative, inside it)
+    /// Directory to run in; leave out for the folder
     cwd: Option<String>,
-    /// Seconds before the command is killed. Leave it out for the default time; the most a call may ask for is written at the end of this tool's description. Example: {"command":"ls -la","timeout":10}
+    /// Seconds before it is stopped
     timeout: Option<i64>,
-    /// What the result shows of the output: `full` (the default) or `on_error`, the exit code alone when it is 0
+    /// `full` (the default), or `on_error`: only the exit code when it is 0
     output: Option<String>,
 ) -> Result<ToolOutput, ToolError> {
     inspect::run_command(&*person, ctx, command, cwd, None, timeout, output).await
-}
-
-/// Make something with a shell command in the person's directory and keep what it changes:
-/// generate or export a file, install dependencies, run a formatter, build an artifact. It runs in
-/// the workspace's environment with the directory's time limit and output cap.
-/// You get the exit code, the tail of the output and the files that changed. Unlike `run_command`
-/// (for looking, the directory is reported) the files stay. The person is asked before it runs.
-/// After it changes files, the run's listing tells you which ones.
-#[tool(label = "Make files with a command", icon = "execute", crate = ::adam_llm_agent)]
-pub async fn run(
-    person: State<PersonDir>,
-    ctx: &ToolCtx,
-    /// Shell command, run with `bash -lc` (`sh -lc` without bash) in the directory
-    command: String,
-    /// Optional sub-directory of the person's directory to run in (relative, inside it)
-    cwd: Option<String>,
-    /// Seconds before the command is killed. Leave it out for the default time; the most a call may ask for is written at the end of this tool's description. Example: {"command":"npm install","timeout":120}
-    timeout: Option<i64>,
-    /// What the result shows of the output: `full` (the default) or `on_error`, the exit code and the changed files alone when it succeeds
-    output: Option<String>,
-) -> Result<ToolOutput, ToolError> {
-    make::run(&*person, ctx, command, cwd, None, timeout, output).await
 }
 
 /// The tool set the local agent registers on top of the engine's screen tools: every file and
@@ -492,14 +434,13 @@ pub fn tool_set() -> adam_llm_agent::ToolSet {
         EditFile,
         ApplyPatch,
         RunCommand,
-        Run,
     ]
     .tool(adam_llm_agent::ReadOutput)
 }
 
-/// Says how long a command may run in the descriptions of `run_command` and `run`, so the model
+/// Says how long a command may run in the description of `run_command`, so the model
 /// reads the limit and does not guess it: the time a command gets when its call asks for none,
-/// and the most a call's `timeout` may ask for. It offers no tool and refines two descriptions.
+/// and the most a call's `timeout` may ask for. It offers no tool and refines that description.
 #[derive(Debug, Clone, Copy)]
 pub struct CommandTime {
     default: Duration,
@@ -520,11 +461,11 @@ impl CommandTime {
         let (default, most) = (self.default.as_secs(), self.most.as_secs());
         if most > default {
             format!(
-                " A command is stopped after {default} s unless the call asks for more with `timeout` (seconds); \
-                 at most {most} s. Ask for what a build or an install needs; a command that is stopped is not finished."
+                " It is stopped after {default} s unless `timeout` asks for more, at most {most} s: ask for what a \
+                 build or an install needs."
             )
         } else {
-            format!(" A command is stopped after {default} s, and `timeout` cannot ask for more.")
+            format!(" It is stopped after {default} s, and `timeout` cannot ask for more.")
         }
     }
 }
@@ -542,10 +483,7 @@ impl ToolSource for CommandTime {
 
     async fn refine(&self, _ctx: &SourceCtx, specs: &mut [ToolSpec]) {
         let sentence = self.sentence();
-        for spec in specs
-            .iter_mut()
-            .filter(|spec| spec.name == "run_command" || spec.name == "run")
-        {
+        for spec in specs.iter_mut().filter(|spec| spec.name == "run_command") {
             spec.description.push_str(&sentence);
         }
     }
@@ -602,11 +540,11 @@ struct Timed {
 }
 
 impl Timed {
-    /// The wrapper for [`ToolSet::wrap`](adam_llm_agent::ToolSet::wrap): only `run_command` and `run` are given a limit.
+    /// The wrapper for [`ToolSet::wrap`](adam_llm_agent::ToolSet::wrap): only `run_command` is given a limit.
     fn layer(most: Duration) -> impl FnMut(DynTool) -> DynTool {
         move |inner| {
             let name = inner.spec().name;
-            if name == "run_command" || name == "run" {
+            if name == "run_command" {
                 Arc::new(Self {
                     inner,
                     limit: most + Duration::from_secs(30),
@@ -687,7 +625,7 @@ impl Tool for Timed {
     }
 }
 
-/// [`tool_set`], with `run_command` and `run` allowed to run for up to `most` (and half a minute more
+/// [`tool_set`], with `run_command` allowed to run for up to `most` (and half a minute more
 /// for the loop's own bound), so a command the person's limit allows is never dropped by the agent's
 /// default time limit for a tool call.
 pub(crate) fn tool_set_within(most: Option<Duration>) -> adam_llm_agent::ToolSet {
@@ -706,24 +644,20 @@ pub fn plugin() -> Arc<dyn Plugin> {
 #[allow(clippy::unwrap_used)]
 mod tests {
     /// The agent drops a tool call at 300 s unless the tool says it may run longer: a command the person's
-    /// limit allows (10 minutes) must not be cut at 5, and only the two command tools are given the time.
+    /// limit allows (10 minutes) must not be cut at 5, and only the command tool is given the time.
     #[test]
     fn a_command_the_limit_allows_is_not_dropped_by_the_default_time_limit_of_a_tool_call() {
         let long = tool_set_within(Some(Duration::from_secs(600)));
-        for name in ["run_command", "run"] {
-            let limit = long.get(name).unwrap().time_limit();
-            assert_eq!(limit, Some(Duration::from_secs(630)), "{name}");
-            assert_eq!(
-                long.get(name)
-                    .unwrap()
-                    .time_limit_for(&serde_json::json!({"timeout": 600})),
-                Some(Duration::from_secs(630))
-            );
-        }
+        let command = long.get("run_command").unwrap();
+        assert_eq!(command.time_limit(), Some(Duration::from_secs(630)));
+        assert_eq!(
+            command.time_limit_for(&serde_json::json!({"timeout": 600})),
+            Some(Duration::from_secs(630))
+        );
         assert_eq!(long.get("read_file").unwrap().time_limit(), None);
-        assert_eq!(long.get("run").unwrap().spec().name, "run");
+        assert_eq!(command.spec().name, "run_command");
         let plain = tool_set_within(None);
-        assert_eq!(plain.get("run").unwrap().time_limit(), None);
+        assert_eq!(plain.get("run_command").unwrap().time_limit(), None);
     }
 
     use serde_json::json;
