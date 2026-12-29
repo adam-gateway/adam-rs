@@ -146,12 +146,7 @@ fn the_spec_is_what_the_model_reads() {
             "type": "object",
             "properties": {
                 "city": {"type": "string", "description": "The city, for example \"Berlin\""},
-                "days": {
-                    "type": ["integer", "null"],
-                    "format": "uint32",
-                    "minimum": 0,
-                    "description": "Days of forecast to include"
-                }
+                "days": {"type": "integer", "description": "Days of forecast to include"}
             },
             "required": ["city"]
         })

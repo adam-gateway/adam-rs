@@ -122,7 +122,7 @@ pub use adam_code_tools::files::{
     READ_FILES_LINES, READ_FILES_MAX, READ_FILES_PAGE_BYTES, READ_FILES_TOTAL_BYTES,
 };
 
-/// Read several text files of your worktree in one call: 1 to 16 paths, relative to the root, in
+/// Read several text files of your worktree in one call: 1 to 32 paths, relative to the root, in
 /// the order you give them. Each file comes behind a line that names it, then its numbered lines
 /// (the numbers of `read_file`): its first page, at most 400 lines or 8 KiB. A page that was cut
 /// ends with `[more: N lines left; next page: read_file path=<path> offset=K]`: read on with
@@ -135,7 +135,7 @@ pub use adam_code_tools::files::{
 pub async fn read_files(
     env: State<ToolEnv>,
     ctx: &ToolCtx,
-    /// Paths relative to the worktree root, in the order to show them (1 to 16)
+    /// Paths relative to the worktree root, in the order to show them (1 to 32)
     paths: Vec<String>,
     /// The slot to read in: its name, or the repository's address. Leave out when the workspace has one.
     repo: Option<String>,

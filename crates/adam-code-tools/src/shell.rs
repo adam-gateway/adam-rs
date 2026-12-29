@@ -146,13 +146,14 @@ impl ShellOutcome {
 /// Resolve `relative` (a sub-directory of the worktree, `None` = its root) to
 /// an existing directory that is inside `root`.
 ///
-/// Rejects absolute paths and `..` outright, and canonicalises the result so a
-/// symlink inside the worktree cannot lead out of it either.
+/// Rejects `..` and an absolute path that is not inside `root` outright, and canonicalises the
+/// result so a symlink inside the worktree cannot lead out of it either.
 ///
 /// # Errors
 ///
 /// A message for the model when the path escapes or is not a directory.
 pub fn resolve_cwd(root: &Path, relative: Option<&str>) -> Result<PathBuf, String> {
+    let given = root;
     let root = root
         .canonicalize()
         .map_err(|e| format!("cannot resolve the worktree: {e}"))?;
@@ -163,6 +164,10 @@ pub fn resolve_cwd(root: &Path, relative: Option<&str>) -> Result<PathBuf, Strin
         return Ok(root);
     };
     let rel = Path::new(relative);
+    let rel = rel
+        .strip_prefix(given)
+        .or_else(|_| rel.strip_prefix(&root))
+        .unwrap_or(rel);
     if rel.is_absolute()
         || rel.components().any(|c| {
             matches!(

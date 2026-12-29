@@ -1033,6 +1033,7 @@ pub struct Conversation {
     pub plan: Option<Plan>,
     /// Turns in a row that stopped at the output limit with reasoning only (no words, no call): the
     /// loop continues them and fails the run past [`MAX_THINKING_CUTS`](crate::MAX_THINKING_CUTS).
+    /// Turns that stopped by themselves with reasoning only count too, and are continued as often.
     /// Absent from state written before it existed, and not written while `0`.
     #[serde(default, skip_serializing_if = "is_zero")]
     pub thinking_cuts: u32,

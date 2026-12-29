@@ -32,14 +32,10 @@ pub const BUILT_IN: &str = "built-in";
 /// The word of `MODEL_PROMPTS` for no collection: every model reads the agent's prompt as it is.
 pub const OFF: &str = "off";
 
-const FILES: [(&str, &str); 3] = [
-    (
-        "deepseek-v4.1.md",
-        include_str!("../prompts/deepseek-v4.1.md"),
-    ),
-    ("kimi-k3.md", include_str!("../prompts/kimi-k3.md")),
-    ("qwen3.5.md", include_str!("../prompts/qwen3.5.md")),
-];
+const FILES: [(&str, &str); 1] = [(
+    "deepseek-v4.1.md",
+    include_str!("../prompts/deepseek-v4.1.md"),
+)];
 
 /// How the sections of the system prompt are marked.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -354,23 +350,23 @@ mod tests {
     }
 
     #[test]
-    fn each_supported_model_has_its_own_and_another_keeps_the_agents() {
+    fn a_model_with_a_file_reads_it_and_another_keeps_the_agents() {
         let all = ModelPrompts::built_in();
         let of = |model: &str| all.for_model(model).map(ModelPrompt::file);
         assert_eq!(of("deepseek-v4.1-flash"), Some("deepseek-v4.1.md"));
-        assert_eq!(of("moonshotai/Kimi-K3.1-Pro"), Some("kimi-k3.md"));
-        assert_eq!(of("qwen3.5-9b"), Some("qwen3.5.md"));
+        assert_eq!(
+            of("deepseek-ai/DeepSeek-V4.1-Flash"),
+            Some("deepseek-v4.1.md")
+        );
         assert_eq!(of("some-other-model"), None);
         assert_eq!(
             all.render("some-other-model", "You are a.".into()),
             "You are a."
         );
-        for model in ["deepseek-v4.1-flash", "kimi-k3.1-pro", "qwen3.5-9b"] {
-            let out = all.render(model, "You are a.".into());
-            assert!(out.contains("You are a.") && out.len() > 40, "{out}");
-        }
+        let out = all.render("deepseek-v4.1-flash", "You are a.".into());
+        assert!(out.contains("You are a.") && out.len() > 40, "{out}");
         assert_eq!(
-            ModelPrompts::off().render("kimi-k3.1-pro", "You are a.".into()),
+            ModelPrompts::off().render("deepseek-v4.1-flash", "You are a.".into()),
             "You are a."
         );
     }
@@ -440,7 +436,10 @@ mod tests {
         .unwrap();
         let all = ModelPrompts::from_setting(Some(&setting)).unwrap();
         assert_eq!(all.render("qwen3.5-9b", "x".into()), "mine x");
-        assert!(all.for_model("kimi-k3.1-pro").is_some(), "the others stay");
+        assert!(
+            all.for_model("deepseek-v4.1-flash").is_some(),
+            "the others stay"
+        );
         std::fs::write(folder.join("bad.md"), "no head").unwrap();
         let problems = ModelPrompts::from_setting(Some(&setting)).unwrap_err();
         assert!(problems[0].contains("bad.md"), "{problems:?}");
@@ -452,13 +451,13 @@ mod tests {
         assert!(
             ModelPrompts::from_setting(None)
                 .unwrap()
-                .for_model("qwen3.5-9b")
+                .for_model("deepseek-v4.1-flash")
                 .is_some()
         );
         assert!(
             ModelPrompts::from_setting(Some("off"))
                 .unwrap()
-                .for_model("qwen3.5-9b")
+                .for_model("deepseek-v4.1-flash")
                 .is_none()
         );
     }

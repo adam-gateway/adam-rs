@@ -10,8 +10,6 @@
       },
       "number": {
         "type": "integer",
-        "format": "uint64",
-        "minimum": 0,
         "description": "The pull request's number"
       },
       "method": {

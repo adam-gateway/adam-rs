@@ -14,7 +14,7 @@ let engine = Engine::builder(store, agent, model, alias)
 (a missing path, a file, a symlink) with `EngineError::Invalid`. The directory is **never owned, cleaned or
 restored**: a write stays and a command's changes stay. The run's listing tells the model what a command changed.
 
-Reads pass without asking. Writes (`write_file`, `edit_file`, `apply_patch`) and commands (`run_command`, `run`) park the
+Reads pass without asking. Writes (`write_file`, `edit_file`, `apply_patch`) and commands (`run_command`) park the
 run in `RunState::AwaitingApproval`; a missing or empty argument still asks. The question names the tool and path,
 the patch's paths (up to 8, then "and N more"), or the shell line and `cwd`.
 

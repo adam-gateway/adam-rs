@@ -90,11 +90,13 @@ pub async fn search_files(
     offset: Option<i64>,
     /// Most matches (at most 100)
     limit: Option<i64>,
+    /// Lines to show around each match, on each side (at most 30): sees a function in place without reading its file
+    context: Option<i64>,
     /// The slot to search in; leave out when there is one
     repo: Option<String>,
 ) -> Outcome {
     adam_code_tools::find::search_files(
-        &*env, ctx, pattern, path, include, literal, offset, limit, repo,
+        &*env, ctx, pattern, path, include, literal, offset, limit, context, repo,
     )
     .await
 }

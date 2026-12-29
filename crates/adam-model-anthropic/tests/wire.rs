@@ -1007,3 +1007,125 @@ fn the_client_says_its_wire() {
     assert_eq!(client.wire(), Wire::Anthropic);
     assert_eq!(Arc::new(client).wire(), Wire::Anthropic);
 }
+
+/// A history with one thinking turn, then its result, then tools the run was given, then a second
+/// thinking turn and its result: what `find_tools` leaves behind.
+async fn after_tools_were_added(client: &AnthropicClient) -> ModelRequest {
+    let mut req = request(&["search"]);
+    for (id, added) in [("toolu_1", true), ("toolu_1", false)] {
+        let answer = client.complete(req.clone()).await.unwrap();
+        let messages = std::sync::Arc::make_mut(&mut req.messages);
+        messages.push(answer.message);
+        messages.push(Message::tool_result(id, "found"));
+        if added {
+            messages.push(Message::ToolsAdded {
+                tools: vec![tool("late")],
+            });
+            req.tools.push(tool("late"));
+        }
+    }
+    req
+}
+
+fn ok() -> Reply {
+    common::json_reply(
+        vec![common::text_block("ok")],
+        "end_turn",
+        &Usage::new(1, 1),
+    )
+}
+
+fn thinking_blocks(body: &Value) -> Vec<usize> {
+    body["messages"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|m| m["role"] == "assistant")
+        .map(|m| {
+            m["content"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .filter(|b| matches!(b["type"].as_str(), Some("thinking" | "redacted_thinking")))
+                .count()
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn thinking_from_before_added_tools_stays_behind_and_later_thinking_goes_back() {
+    let server = serve(
+        "/v1/messages",
+        vec![thinking_turn(), thinking_turn(), ok(), ok(), ok()],
+    )
+    .await;
+    let client = client_at(&server);
+    let req = after_tools_were_added(&client).await;
+    client.complete(req.clone()).await.unwrap();
+    // A deferred tool is outside what the signature covers, so nothing has to go.
+    client
+        .clone()
+        .with_tool_search(Some(ToolSearch::Regex))
+        .complete(req.clone())
+        .await
+        .unwrap();
+    // The models that take a budget don't bind their thinking, and want it back.
+    client
+        .with_thinking(Some(Thinking::Enabled {
+            budget_tokens: 1024,
+        }))
+        .complete(req)
+        .await
+        .unwrap();
+    let bodies = sent(&server).await;
+    assert_eq!(thinking_blocks(&bodies[1]), [0], "the call after the tools");
+    assert_eq!(thinking_blocks(&bodies[2]), [0, 2]);
+    assert_eq!(
+        bodies[2]["messages"][1]["content"][1]["type"], "tool_use",
+        "the words and the call of the old turn stay"
+    );
+    assert_eq!(thinking_blocks(&bodies[3]), [2, 2]);
+    assert_eq!(thinking_blocks(&bodies[4]), [2, 2]);
+}
+
+fn bound_elsewhere() -> Reply {
+    let mut reply = Reply::json(&json!({"type": "error", "error": {
+        "type": "invalid_request_error",
+        "message": "messages.1.content.0: Invalid `signature` in `thinking` block. The block is \
+                    bound to a different conversation. Remove the block.",
+    }}));
+    reply.status = 400;
+    reply
+}
+
+#[tokio::test]
+async fn a_call_refused_for_its_old_thinking_is_sent_once_more_without_it() {
+    let server = serve(
+        "/v1/messages",
+        vec![
+            thinking_turn(),
+            bound_elsewhere(),
+            ok(),
+            bound_elsewhere(),
+            bound_elsewhere(),
+        ],
+    )
+    .await;
+    let client = client_at(&server);
+    let mut req = request(&["search"]);
+    let answer = client.complete(req.clone()).await.unwrap();
+    let messages = std::sync::Arc::make_mut(&mut req.messages);
+    messages.push(answer.message);
+    messages.push(Message::tool_result("toolu_1", "found"));
+    client.complete(req.clone()).await.unwrap();
+    let error = client.stream(req).await.err().expect("refused twice");
+    assert!(
+        matches!(error, ModelError::InvalidRequest { .. }),
+        "{error:?}"
+    );
+    let bodies = sent(&server).await;
+    assert_eq!(bodies.len(), 5, "one more try for each call, never two");
+    assert_eq!(thinking_blocks(&bodies[1]), [2]);
+    assert_eq!(thinking_blocks(&bodies[2]), [0]);
+    assert_eq!(thinking_blocks(&bodies[4]), [0]);
+}
