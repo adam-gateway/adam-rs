@@ -111,7 +111,9 @@ fn strip_titles(schema: &mut Value) {
         return;
     };
     if map.get("title").is_some_and(Value::is_string) {
-        map.remove("title");
+        // Keeps the others' order. It also exists only with serde_json's `preserve_order`, so a
+        // build that would sort a tool's fields does not compile.
+        map.shift_remove("title");
     }
     for (key, value) in map.iter_mut() {
         match key.as_str() {
@@ -211,6 +213,18 @@ mod tests {
         assert!(required.contains(&"question"));
         assert!(!required.contains(&"title"));
         assert!(!required.contains(&"tags"));
+    }
+
+    /// A model writes the fields of a call in the order the schema names them: an edit's `old` text
+    /// before its `new` one. Sorted by name it would write the new text first.
+    #[test]
+    fn the_fields_stay_in_the_order_the_tool_declares_them() {
+        let p = spec_for::<Args>("t", "d").parameters;
+        let named: Vec<&String> = p["properties"].as_object().unwrap().keys().collect();
+        assert_eq!(named, ["question", "title", "tags", "mode", "inner", "map"]);
+        // And in the bytes that a client sends.
+        let sent = serde_json::to_string(&p).unwrap();
+        assert!(sent.find("\"question\"") < sent.find("\"inner\""), "{sent}");
     }
 
     #[test]
