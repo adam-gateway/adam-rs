@@ -84,7 +84,7 @@ const sidebar = [
     text: "Guides",
     collapsed: true,
     items: [
-      { text: "Use", items: pages("how-to", [], ["write-an-agent.md"]) },
+      { text: "Use", items: pages("how-to", [], ["write-an-agent.md", "tune-a-model-prompt.md"]) },
       { text: "Deploy", items: pages("how-to", [], ["run-your-own-agent.md", "deploy-the-coder.md", "back-up-the-coder-database.md", "releases.md"]) },
       {
         text: "Operate",
