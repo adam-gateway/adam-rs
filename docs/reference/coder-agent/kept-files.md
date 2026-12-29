@@ -20,6 +20,7 @@ What stays between two tasks (`crates/adam-coder/src/janitor.rs`):
   its local branches. **`all` deletes work that exists nowhere else.**
 - While less than `WORKSPACE_MIN_FREE_PERCENT` of the disk is free, waiting workspaces go early, the longest quiet first.
   Unpushed work, a conversation with an open task, and `never` are spared.
+- Files in a folder whose git data is broken or gone count as unpushed work.
 - A run the store forgot (`RUN_RETENTION_DAYS`) waits as long, counted from when its directory last changed.
 - A run with no conversation, and a helper's session, always follow the first row.
 - A process that is scaled to zero sweeps when it starts again.
