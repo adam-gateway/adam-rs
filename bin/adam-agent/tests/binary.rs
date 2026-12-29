@@ -2006,3 +2006,151 @@ async fn a_person_sees_and_forgets_what_the_agent_learned_with_them() {
     p.stop_cleanly().await;
     db.finish().await;
 }
+
+/// `context-erase/v1` and the memory, end to end, with the memory in the agent's own database as an
+/// agent with no disk of its own keeps it: a chat that is erased takes what was learned in it along,
+/// also when its runs were forgotten long ago, and also after the memory was switched off. What the
+/// person's other chats and another person's taught stays.
+#[tokio::test]
+async fn an_erased_chat_takes_what_was_learned_in_it_along() {
+    use a2a::SendMessageResponse;
+    use adam_a2a::{CONTEXT_ERASE_EXTENSION, IDENTITY_EXTENSION, MEMORY_EXTENSION};
+    use adam_core::RunId;
+    use adam_person::testkit::{Minter, claims};
+    const ISS: &str = "https://orchestrator.example.test";
+    const AUD: &str = "https://scribe.example.test";
+
+    let Some(db) = TestDb::create().await else {
+        return;
+    };
+    let minter = Minter::new("k1", [7; 32]);
+    let services = MockServer::start().await;
+    let keys = minter.key_set().to_jwks().to_string();
+    Mock::given(method("GET"))
+        .and(path("/jwks.json"))
+        .respond_with(ResponseTemplate::new(200).set_body_string(keys))
+        .mount(&services)
+        .await;
+    Mock::given(method("POST"))
+        .and(path("/responses"))
+        .respond_with(Learner)
+        .mount(&services)
+        .await;
+    let agent = common::folder_with(
+        "---\nname: scribe\ndescription: Writes things down.\n---\nYou write things down.\n",
+    );
+    let mut env = valid_env(&db.url(), agent.path());
+    env.retain(|(k, _)| k != "MODEL_BASE_URL");
+    env.extend([
+        pair("MODEL_BASE_URL", services.uri()),
+        pair("PERSON_MODE", "optional"),
+        pair("PERSON_ISSUER", ISS),
+        pair("PERSON_AUDIENCE", AUD),
+        pair("PERSON_JWKS_URL", format!("{}/jwks.json", services.uri())),
+        pair("A2A_MEMORY", "true"),
+        pair("A2A_CONTEXT_ERASE", "true"),
+        pair("SI_MEMORY_STORE", "database"),
+    ]);
+
+    let send =
+        async |addr: SocketAddr, person: &str, context: &str, call: Option<(&str, Value)>| {
+            let all = [
+                MEMORY_EXTENSION,
+                IDENTITY_EXTENSION,
+                CONTEXT_ERASE_EXTENSION,
+            ]
+            .join(", ");
+            let client = common::a2a_client_activating(addr, A2A_TOKEN, &all).await;
+            let mut message = Message::new(Role::User, vec![Part::text("Fix the build.")]);
+            message.context_id = Some(context.to_owned());
+            let now = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap();
+            let now = i64::try_from(now.as_secs()).unwrap();
+            let claims = claims(ISS, AUD, person, "thread-1", &message.message_id, now, 300);
+            let mut metadata = std::collections::HashMap::from([(
+                IDENTITY_EXTENSION.to_owned(),
+                json!({"assertion": minter.mint(&claims)}),
+            )]);
+            metadata.extend(call.map(|(uri, call)| (uri.to_owned(), call)));
+            message.metadata = Some(metadata);
+            let request = SendMessageRequest {
+                message,
+                configuration: None,
+                metadata: None,
+                tenant: None,
+            };
+            let sent = client.send_message(&request).await;
+            let Ok(SendMessageResponse::Task(mut task)) = sent else {
+                panic!("a task was expected: {sent:?}");
+            };
+            let deadline = Instant::now() + Duration::from_secs(60);
+            while !task.status.state.is_terminal() {
+                assert!(Instant::now() < deadline, "the task never ended");
+                tokio::time::sleep(Duration::from_millis(50)).await;
+                let request = a2a::GetTaskRequest {
+                    id: task.id.clone(),
+                    history_length: None,
+                    tenant: None,
+                };
+                task = client.get_task(&request).await.unwrap();
+            }
+            assert_eq!(task.status.state, TaskState::Completed);
+            task
+        };
+    let data = |task: a2a::Task| {
+        serde_json::to_value(&task.artifacts.unwrap()[0].parts[0]).unwrap()["data"].clone()
+    };
+    // The chats a person's lessons are from.
+    let learned_in = async |addr: SocketAddr, person: &str| {
+        let list = json!({"op": "list", "place": {"kind": "agent", "id": "scribe"}});
+        let call = Some((MEMORY_EXTENSION, list));
+        let page = data(send(addr, person, "the-memory-page", call).await);
+        let entries = page["entries"].as_array().unwrap().iter();
+        let sources = entries.flat_map(|entry| entry["sources"].as_array().unwrap().clone());
+        let mut chats: Vec<String> = sources
+            .map(|source| source["conversation"].as_str().unwrap().to_owned())
+            .collect();
+        chats.sort();
+        chats
+    };
+    let erase = async |addr: SocketAddr, person: &str, context: &str| {
+        let call = Some((CONTEXT_ERASE_EXTENSION, json!({"op": "erase"})));
+        data(send(addr, person, context, call).await)["erased"].clone()
+    };
+
+    let mut p = Proc::spawn(&env);
+    let addr = p.ready().await;
+    for chat in ["ctx-1", "ctx-2", "ctx-3"] {
+        send(addr, "ada", chat, None).await;
+    }
+    let old = send(addr, "ada", "ctx-old", None).await;
+    send(addr, "ben", "ctx-ben", None).await;
+    let all = ["ctx-1", "ctx-2", "ctx-3", "ctx-old"];
+    assert_eq!(learned_in(addr, "ada").await, all, "{}", p.logs());
+
+    assert_eq!(erase(addr, "ada", "ctx-1").await, 1.0);
+    assert_eq!(learned_in(addr, "ada").await, ["ctx-2", "ctx-3", "ctx-old"]);
+
+    // The store forgot the run, as it does after RUN_RETENTION_DAYS. What it taught did not go then.
+    let run = RunId(old.id.parse().unwrap());
+    assert_eq!(db.store().erase_runs(&[run]).await.unwrap(), 1);
+    assert_eq!(erase(addr, "ada", "ctx-old").await, 0.0);
+    assert_eq!(learned_in(addr, "ada").await, ["ctx-2", "ctx-3"]);
+    p.stop_cleanly().await;
+
+    let mut off = env.clone();
+    off.push(pair("SI_MEMORY", "off"));
+    off.retain(|(k, _)| k != "A2A_MEMORY");
+    let mut p = Proc::spawn(&off);
+    let addr = p.ready().await;
+    assert_eq!(erase(addr, "ada", "ctx-2").await, 1.0);
+    p.stop_cleanly().await;
+
+    let mut p = Proc::spawn(&env);
+    let addr = p.ready().await;
+    assert_eq!(learned_in(addr, "ada").await, ["ctx-3"]);
+    assert_eq!(learned_in(addr, "ben").await, ["ctx-ben"]);
+    p.stop_cleanly().await;
+    db.finish().await;
+}
