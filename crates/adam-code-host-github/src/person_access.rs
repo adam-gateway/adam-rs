@@ -10,6 +10,8 @@ use reqwest::header::{ACCEPT, AUTHORIZATION, USER_AGENT};
 use secrecy::{ExposeSecret as _, SecretString};
 use serde::Deserialize;
 
+use crate::github::rate_limit;
+
 const DEFAULT_API_BASE: &str = "https://api.github.com";
 const API_VERSION: &str = "2022-11-28";
 const AGENT: &str = concat!("adam-person-access/", env!("CARGO_PKG_VERSION"));
@@ -21,8 +23,8 @@ const MAX_BODY_BYTES: usize = 256 * 1024;
 ///
 /// Closed on every doubt: a repository the token cannot see (`404`, `403`), one that moved (a
 /// redirect is never followed), one that is named differently, or an answer with no `permissions`
-/// is "may not". `401` is [`RepoAccessError::TokenRejected`]; a transport failure, a timeout, a
-/// `5xx` or an answer that is not JSON is [`RepoAccessError::Unreachable`]. The token is sent to
+/// is "may not". `401` is [`RepoAccessError::TokenRejected`]; a rate limit, a transport failure, a
+/// timeout, a `5xx` or an answer that is not JSON is [`RepoAccessError::Unreachable`]. The token is sent to
 /// the one API root the deployment names, and appears in no error and no log.
 #[derive(Clone)]
 pub struct GitHubRepoAccess {
@@ -84,6 +86,22 @@ fn plain(segment: &str) -> bool {
             .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.'))
 }
 
+/// The body of `response`, up to [`MAX_BODY_BYTES`].
+async fn read_body(response: &mut reqwest::Response) -> Result<Vec<u8>, RepoAccessError> {
+    let mut body = Vec::new();
+    while let Some(chunk) = response
+        .chunk()
+        .await
+        .map_err(|_| RepoAccessError::Unreachable)?
+    {
+        if body.len() + chunk.len() > MAX_BODY_BYTES {
+            return Err(RepoAccessError::Unreachable);
+        }
+        body.extend_from_slice(&chunk);
+    }
+    Ok(body)
+}
+
 #[async_trait]
 impl RepoAccess for GitHubRepoAccess {
     async fn may(
@@ -109,23 +127,24 @@ impl RepoAccess for GitHubRepoAccess {
         match response.status() {
             StatusCode::OK => {}
             StatusCode::UNAUTHORIZED => return Err(RepoAccessError::TokenRejected),
-            // Not visible to this person, or a rate limit or an SSO wall: no. A moved repository
-            // is another one than the one named.
-            StatusCode::NOT_FOUND | StatusCode::FORBIDDEN | StatusCode::GONE => return Ok(false),
+            // A rate limit says nothing about the person: no answer, and the caller refuses. Any
+            // other `403` (an SSO wall) is a no.
+            status @ (StatusCode::FORBIDDEN | StatusCode::TOO_MANY_REQUESTS) => {
+                let headers = response.headers().clone();
+                let body = read_body(&mut response).await?;
+                let said = String::from_utf8_lossy(&body);
+                return match rate_limit(status, &headers, &said, std::time::SystemTime::now()) {
+                    Some(_) => Err(RepoAccessError::Unreachable),
+                    None => Ok(false),
+                };
+            }
+            // Not visible to this person: no. A moved repository is another one
+            // than the one named.
+            StatusCode::NOT_FOUND | StatusCode::GONE => return Ok(false),
             status if status.is_redirection() || status.is_client_error() => return Ok(false),
             _ => return Err(RepoAccessError::Unreachable),
         }
-        let mut body = Vec::new();
-        while let Some(chunk) = response
-            .chunk()
-            .await
-            .map_err(|_| RepoAccessError::Unreachable)?
-        {
-            if body.len() + chunk.len() > MAX_BODY_BYTES {
-                return Err(RepoAccessError::Unreachable);
-            }
-            body.extend_from_slice(&chunk);
-        }
+        let body = read_body(&mut response).await?;
         let repo: Repo = serde_json::from_slice(&body).map_err(|_| RepoAccessError::Unreachable)?;
         if !repo
             .full_name
@@ -201,6 +220,23 @@ mod tests {
                 access.may(&token(), "acme", "alpha", Need::Read).await,
                 Ok(false),
                 "status {status}"
+            );
+        }
+    }
+
+    #[tokio::test]
+    async fn a_rate_limit_gives_no_answer() {
+        for limited in [
+            ResponseTemplate::new(429),
+            ResponseTemplate::new(403).insert_header("x-ratelimit-remaining", "0"),
+            ResponseTemplate::new(403).insert_header("retry-after", "7"),
+            ResponseTemplate::new(403)
+                .set_body_json(json!({"message": "You have exceeded a secondary rate limit."})),
+        ] {
+            let (_server, access) = serving(limited).await;
+            assert_eq!(
+                access.may(&token(), "acme", "alpha", Need::Read).await,
+                Err(RepoAccessError::Unreachable)
             );
         }
     }

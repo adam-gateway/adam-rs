@@ -8,9 +8,9 @@ An `adam_person::RepoAccess` (ADR 0072, second slice). `may(token, owner, name, 
 |---|---|
 | `200` with the permission and the same `full_name` | `Ok(true)` |
 | `200` without it, without `permissions`, or for another name | `Ok(false)` |
-| `404`, `403`, `410`, a redirect, any other `4xx` | `Ok(false)`: an invisible repository looks like a missing one |
+| `404`, `410`, a `403` that is no rate limit, a redirect, any other `4xx` | `Ok(false)`: an invisible repository looks like a missing one |
 | `401` | `Err(TokenRejected)` |
-| transport failure, timeout, `5xx`, unreadable body | `Err(Unreachable)` |
+| a rate limit (`429`, or a `403` that is one), transport failure, timeout, `5xx`, unreadable body | `Err(Unreachable)` |
 
 The caller refuses on every case but the first. An owner or name outside `A-Za-z0-9._-`, or `.` or `..`, is
 never sent. The token is in no error and no log. The API root is the deployment's `GITHUB_API_URL`, so the token
