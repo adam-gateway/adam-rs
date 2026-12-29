@@ -37,6 +37,8 @@ pub(crate) struct RequestOptions<'a> {
     pub(crate) cache: Option<CacheTtl>,
     pub(crate) thinking: Option<Thinking>,
     pub(crate) tool_search: Option<ToolSearch>,
+    /// Send no `thinking` block of an earlier turn: the API refused the ones it was sent.
+    pub(crate) without_thinking: bool,
     /// The profile of the request's model, for a `thinking_budget` reasoning wire.
     pub(crate) profile: Option<&'a ModelProfile>,
 }
@@ -329,12 +331,45 @@ fn push_turn(turns: &mut Vec<Turn>, role: &'static str, blocks: Vec<Value>) {
     }
 }
 
+/// The number of leading messages whose thinking stays behind.
+///
+/// Claude's newest models sign a thinking block for the `system`, the `tools` and the messages in
+/// front of it, and refuse the request when one of them changed (*verified 2026-12-29*, preserved
+/// thinking page, and three of three live runs). A tool that was added without tool search changes
+/// `tools`, so the thinking from before it can't go back. The API takes a history whose oldest
+/// thinking is gone, and the thinking after the addition stays valid. A model that thinks to a
+/// budget does not bind its thinking and wants it back in a round of calls, so nothing is left out.
+fn thinking_left_behind(req: &ModelRequest, options: RequestOptions<'_>) -> usize {
+    if options.without_thinking {
+        return req.messages.len();
+    }
+    let budget = matches!(options.thinking, Some(Thinking::Enabled { .. }))
+        || options
+            .profile
+            .is_some_and(|p| p.reasoning_wire == Some(ReasoningWire::ThinkingBudget));
+    if budget || options.tool_search.is_some() {
+        return 0;
+    }
+    req.messages
+        .iter()
+        .rposition(|m| matches!(m, Message::ToolsAdded { .. }))
+        .unwrap_or(0)
+}
+
+fn is_thinking(block: &Value) -> bool {
+    matches!(
+        block["type"].as_str(),
+        Some("thinking" | "redacted_thinking")
+    )
+}
+
 /// The `messages` of the history, in order. An assistant turn bound to this request's model, wire
 /// and endpoint goes back as the provider's own blocks, value for value; any other renders its
 /// neutral fields.
 fn messages(req: &ModelRequest, options: RequestOptions<'_>) -> Result<Vec<Value>, ModelError> {
     let mut turns: Vec<Turn> = Vec::with_capacity(req.messages.len());
-    for message in req.messages.iter() {
+    let left_behind = thinking_left_behind(req, options);
+    for (at, message) in req.messages.iter().enumerate() {
         match message {
             Message::User { content } => {
                 let blocks = content
@@ -359,7 +394,11 @@ fn messages(req: &ModelRequest, options: RequestOptions<'_>) -> Result<Vec<Value
                     turn.replay_items(&req.model, Wire::Anthropic, options.endpoint)
                 });
                 if let Some(raw) = replay {
-                    push_turn(&mut turns, "assistant", raw.to_vec());
+                    let mut blocks = raw.to_vec();
+                    if at < left_behind {
+                        blocks.retain(|b| !is_thinking(b));
+                    }
+                    push_turn(&mut turns, "assistant", blocks);
                     continue;
                 }
                 let mut blocks = Vec::new();
@@ -424,11 +463,7 @@ fn messages(req: &ModelRequest, options: RequestOptions<'_>) -> Result<Vec<Value
         && let Some(last) = turns.last_mut()
     {
         // Thinking blocks cannot carry `cache_control`: the breakpoint is on the last block that can.
-        if let Some(block) = last
-            .blocks
-            .iter_mut()
-            .rev()
-            .find(|b| !matches!(b["type"].as_str(), Some("thinking" | "redacted_thinking")))
+        if let Some(block) = last.blocks.iter_mut().rev().find(|b| !is_thinking(b))
             && let Some(object) = block.as_object_mut()
         {
             object.insert("cache_control".into(), cache_control(ttl));
@@ -613,6 +648,13 @@ pub(crate) fn refine_http_error(error: ModelError) -> ModelError {
         }
         other => other,
     }
+}
+
+/// Whether the API refused a request because a thinking block in it was signed for another history
+/// (*verified 2026-12-29*: seen live, and on the preserved thinking page).
+pub(crate) fn thinking_is_bound_elsewhere(error: &ModelError) -> bool {
+    matches!(error, ModelError::InvalidRequest { message, .. }
+        if message.contains("bound to a different conversation"))
 }
 
 /// The `error` object of an event or of a `200` with an error body: `{"type": "error", "error":

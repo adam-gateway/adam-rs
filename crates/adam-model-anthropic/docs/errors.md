@@ -7,4 +7,4 @@
 - `authentication_error`, `permission_error`: authentication.
 - `invalid_request_error`, `not_found_error`, `request_too_large`, `billing_error`: invalid.
 
-No retries here.
+No retries here, except one: a `400` that says a thinking block is "bound to a different conversation" is sent [once more without the thinking](cache.md#thinking-and-what-precedes-it).
