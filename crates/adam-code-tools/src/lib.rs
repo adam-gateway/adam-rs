@@ -18,6 +18,7 @@
 pub mod access;
 pub mod commands;
 pub mod confine;
+pub mod envelope;
 pub mod files;
 pub mod find;
 pub mod git;

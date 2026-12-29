@@ -81,7 +81,9 @@ struct Hunk {
     text: String,
 }
 
-fn target(root: &SlotDir, path: &str) -> Option<Target> {
+/// The lines of a text file of `root`, and whether its last one has no line break; `None` for a file
+/// that is not there, is too large or is not text.
+pub(crate) fn file_lines(root: &SlotDir, path: &str) -> Option<(Vec<String>, bool)> {
     let (file, meta) = open_for_read(root, path).ok()?;
     if !meta.is_file() || meta.size() > MAX_FILE {
         return None;
@@ -93,6 +95,11 @@ fn target(root: &SlotDir, path: &str) -> Option<Target> {
     if !open_end {
         lines.pop();
     }
+    Some((lines, open_end))
+}
+
+fn target(root: &SlotDir, path: &str) -> Option<Target> {
+    let (lines, open_end) = file_lines(root, path)?;
     Some(Target {
         shown: path.to_owned(),
         lines,

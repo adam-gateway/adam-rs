@@ -1661,6 +1661,15 @@ async fn apply_in(at: &GitAt, patch: &str) -> Result<Vec<String>, PatchError> {
             "the patch contains a NUL byte: binary patches are not accepted".to_owned(),
         ));
     }
+    // The format of other coding agents, written as the one git reads.
+    let unified = {
+        let (root, patch) = (std::sync::Arc::clone(at.root()), patch.to_owned());
+        tokio::task::spawn_blocking(move || crate::envelope::unified(&root, &patch))
+            .await
+            .map_err(|e| PatchError::Git(io::Error::other(e)))?
+            .map_err(PatchError::Refused)?
+    };
+    let patch = unified.as_deref().unwrap_or(patch);
     // A hunk with no line numbers is placed by its own lines first: git wants the numbers.
     let mut placed = placed(at, patch, false)
         .await?
@@ -3104,7 +3113,77 @@ mod apply_sandbox_tests {
         );
     }
 
-    /// Models leave out the lines after a change. Git alone takes such a hunk only at a file's end.
+    /// The format of other coding agents: every kind of change in one patch.
+    #[tokio::test]
+    async fn a_begin_patch_envelope_is_applied() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let at = GitAt::plain(root);
+        fs::create_dir(root.join("src")).unwrap();
+        fs::write(root.join("src/a.rs"), "fn one\n  go\nfn two\n  go\n").unwrap();
+        fs::write(root.join("b c.txt"), "x\ny").unwrap();
+        fs::write(root.join("gone"), "-- 1\n++ 2").unwrap();
+        let full = root.join("src/a.rs");
+        let patch = format!(
+            "*** Begin Patch\n*** Update File: {}\n@@ mod\n@@ fn two\n-  go\n+  stop\n*** Update File: b c.txt\n x\n-y\n+z\n\
+             *** End of File\n*** Add File: src/new.rs\n+one\n+\n+two\n*** Delete File: ./gone\n*** End Patch",
+            full.display()
+        );
+        let changed = apply_in(&at, &patch).await.unwrap();
+        assert_eq!(changed, ["src/a.rs", "b c.txt", "src/new.rs", "gone"]);
+        let read = |name: &str| fs::read_to_string(root.join(name)).unwrap();
+        assert_eq!(read("src/a.rs"), "fn one\n  go\nfn two\n  stop\n");
+        assert_eq!(read("b c.txt"), "x\nz\n");
+        assert_eq!(read("src/new.rs"), "one\n\ntwo\n");
+        assert!(!root.join("gone").exists());
+    }
+
+    /// What it cannot do changes nothing, and says why.
+    #[tokio::test]
+    async fn a_begin_patch_envelope_that_cannot_be_applied_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let at = GitAt::plain(dir.path());
+        fs::write(dir.path().join("a"), "1\n2\n").unwrap();
+        fs::write(dir.path().join("secret"), "s\n").unwrap();
+        let first = "*** Begin Patch\n*** Update File: a\n@@\n-1\n+one\n";
+        for (rest, why) in [
+            ("*** Update File: b\n@@\n-1\n+2\n", "`b` is not a text file"),
+            ("*** Delete File: b\n", "`b` is not a text file"),
+            (
+                "*** Update File: ../b\n@@\n-1\n+2\n",
+                "`../b` is not a text file",
+            ),
+            ("*** Add File: ../b\n+1\n", "`../b`"),
+            ("*** Add File: .git/hooks/x\n+1\n", ".git"),
+            ("*** Add File: n\nno sign\n", "starts with `+`"),
+            (
+                "*** Update File: secret\n*** Move to: open\n",
+                "cannot move",
+            ),
+            // A file the person was not asked about.
+            (
+                "--- a/secret\n+++ b/secret\n@@\n-s\n+t\n",
+                "start of another file",
+            ),
+            (
+                "diff --git a/secret b/open\nrename from secret\nrename to open\n",
+                "start of another file",
+            ),
+            ("@@\n-9\n+8\n", "is not in the file"),
+        ] {
+            let patch = format!("{first}{rest}*** End Patch\n");
+            match apply_in(&at, &patch).await {
+                Err(PatchError::Refused(said)) => assert!(said.contains(why), "{patch}{said}"),
+                other => panic!("{patch}{other:?}"),
+            }
+            assert_eq!(fs::read_to_string(dir.path().join("a")).unwrap(), "1\n2\n");
+            assert_eq!(
+                fs::read_to_string(dir.path().join("secret")).unwrap(),
+                "s\n"
+            );
+        }
+    }
+
     /// Models close a unified diff with the marks of another agent's patch format.
     #[tokio::test]
     async fn the_closing_marks_of_another_patch_format_are_passed_over() {

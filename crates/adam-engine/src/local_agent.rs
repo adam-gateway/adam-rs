@@ -148,6 +148,9 @@ impl Plugin for AsksBeforeWritingOrCommand {
 /// A deletion's `+++ /dev/null` (the side git shows for a file being removed) is skipped: `-p1`
 /// would turn it into `dev/null`, a path that is not the person's file.
 fn patch_paths(patch: &str) -> Vec<String> {
+    if let Some(paths) = adam_code_tools::envelope::paths(patch) {
+        return paths;
+    }
     let mut out = Vec::new();
     // The `--- ` path of the file the next `+++ ` line pairs with: a deletion names its file there.
     let mut old_side: Option<&str> = None;
@@ -796,6 +799,19 @@ mod tests {
             q.contains("patch") && q.contains("did not name"),
             "a missing patch still asks: {q}"
         );
+    }
+
+    /// The patch format of other coding agents names its files in its own way.
+    #[test]
+    fn a_begin_patch_envelope_names_its_files_in_the_question() {
+        let patch = "*** Begin Patch\n*** Update File: src/a.rs\n@@\n-old\n+++ b/x\n*** Add File: b.rs\n+new\n\
+                     *** Delete File: c.rs\n*** End Patch";
+        let mut args = json!({ "patch": patch });
+        let q = ask("apply_patch", &mut args);
+        for name in ["src/a.rs", "b.rs", "c.rs"] {
+            assert!(q.contains(name), "{name} is named: {q}");
+        }
+        assert!(!q.contains("b/x"), "a line of the change is no file: {q}");
     }
 
     /// A deletion's `+++ /dev/null` does not become `dev/null` in the question: `-p1` would strip
