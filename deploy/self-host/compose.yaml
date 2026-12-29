@@ -12,7 +12,7 @@ services:
     build:
       args:
         # A release writes its number here. The suffix stands apart, below: the tool would take it for a part of the number.
-        ADAM_VERSION: 0.54.0 # x-release-please-version
+        ADAM_VERSION: 0.56.0 # x-release-please-version
         ADAM_PACKAGES: ${ADAM_PACKAGES:-ca-certificates curl jq python3 ripgrep unzip}
       dockerfile_inline: |
         ARG ADAM_VERSION

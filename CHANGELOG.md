@@ -1,5 +1,46 @@
 # Changelog
 
+## [0.56.0](https://github.com/vymalo/another-adam-rs/compare/v0.55.0...v0.56.0) (2026-12-29)
+
+
+### Features
+
+* **agent:** a folder and a message say when a history is summarised (ADR 0119) ([#1157](https://github.com/vymalo/another-adam-rs/issues/1157)) ([e5356e4](https://github.com/vymalo/another-adam-rs/commit/e5356e441ee7b189b18e6c8fec3fd5e785729063))
+* **agent:** run Adam alone on a server, and talk to it with adam-agent chat ([#1153](https://github.com/vymalo/another-adam-rs/issues/1153)) ([bcdf83b](https://github.com/vymalo/another-adam-rs/commit/bcdf83b5ec813793879bc9c14005da1f1071cfdc))
+* **code-tools:** forgive small slips in patches and edits, show a run's output ([#1158](https://github.com/vymalo/another-adam-rs/issues/1158)) ([85c5769](https://github.com/vymalo/another-adam-rs/commit/85c5769dfb481e84cf998a582207f04f4d05edc4))
+* **engine:** the local agent reads the project's own instructions ([#1156](https://github.com/vymalo/another-adam-rs/issues/1156)) ([147317b](https://github.com/vymalo/another-adam-rs/commit/147317b97b1cef4ea49695fb2fcc42e7b263b4e6))
+
+
+### Bug Fixes
+
+* **code-tools:** place a hunk with wrong numbers, and list a small repository whole ([#1166](https://github.com/vymalo/another-adam-rs/issues/1166)) ([2f43d1a](https://github.com/vymalo/another-adam-rs/commit/2f43d1ae7bff685db70a1c2bc687c83ea188e9d9))
+* **coder:** a full disk is named, and files of a forgotten run do not stay for good ([#1162](https://github.com/vymalo/another-adam-rs/issues/1162)) ([81e0d24](https://github.com/vymalo/another-adam-rs/commit/81e0d245b3a2ead4472c845ec8cdbff62fb5a045))
+* **llm-agent:** compaction bounds a long conversation, not the carry cap ([#1154](https://github.com/vymalo/another-adam-rs/issues/1154)) ([74c0026](https://github.com/vymalo/another-adam-rs/commit/74c00269cafba060b82b89f329344e62562c09a3))
+* **runtime:** logged errors name their cause, and a store that is down is asked less often ([#1161](https://github.com/vymalo/another-adam-rs/issues/1161)) ([3339417](https://github.com/vymalo/another-adam-rs/commit/3339417ce4a41525226686fa89d76c534bb58d23))
+* **self-host:** a release keeps the slim image ([#1159](https://github.com/vymalo/another-adam-rs/issues/1159)) ([6fe9ccb](https://github.com/vymalo/another-adam-rs/commit/6fe9ccbfda39ffe1bd9cab17fc968b35d629c0db))
+* **workspace:** files with broken git data are kept, and a stopped take-over is finished ([#1164](https://github.com/vymalo/another-adam-rs/issues/1164)) ([d6b08ed](https://github.com/vymalo/another-adam-rs/commit/d6b08edb1e87093c680e536d1c6f02e79e80b3cb))
+
+
+### Tests
+
+* **coder:** the janitor's new test passes clippy ([#1163](https://github.com/vymalo/another-adam-rs/issues/1163)) ([6d3b5e3](https://github.com/vymalo/another-adam-rs/commit/6d3b5e3dcc4c4eebaca0bdb43c4e225c77a8f9c2))
+
+
+### Continuous Integration
+
+* **security:** scan no Go, the only Go files are test fixtures ([#1167](https://github.com/vymalo/another-adam-rs/issues/1167)) ([5d0d494](https://github.com/vymalo/another-adam-rs/commit/5d0d4949678a06f0e84a3dff19325e39b1df9736))
+* **security:** scan the code weekly with CodeQL and Scorecard ([#1160](https://github.com/vymalo/another-adam-rs/issues/1160)) ([135ea55](https://github.com/vymalo/another-adam-rs/commit/135ea554522967752eb87f0b2228cbfad818e98e))
+
+
+### Chores
+
+* **deploy:** bump coder to sha-135ea55 ([177e308](https://github.com/vymalo/another-adam-rs/commit/177e30814b1caf8a48d0b3a99adf038952ca948d))
+* **deploy:** bump coder to sha-2de196c ([6f62ace](https://github.com/vymalo/another-adam-rs/commit/6f62acee08248216c6890d7d91b7c7d0dc4a921e))
+* **deploy:** bump coder to sha-2f43d1a ([1ad68ec](https://github.com/vymalo/another-adam-rs/commit/1ad68ecdfe45ee6f1a71bc3ece355965ca514046))
+* **deploy:** bump coder to sha-74c0026 ([9490357](https://github.com/vymalo/another-adam-rs/commit/94903571b801dbb3eb8681d490514818b4d98dd7))
+* **deploy:** bump coder to sha-d6b08ed ([78f183c](https://github.com/vymalo/another-adam-rs/commit/78f183c142a28de6a1f641d252c696d980fd5ead))
+* **deploy:** bump coder to sha-eed09c4 ([f215ece](https://github.com/vymalo/another-adam-rs/commit/f215ece0b17f0ba0d4f6ec8a66923bbfb5871f6b))
+
 ## [0.55.0](https://github.com/vymalo/another-adam-rs/compare/v0.54.0...v0.55.0) (2026-12-28)
 
 
