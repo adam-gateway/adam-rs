@@ -183,6 +183,8 @@ pub const KEYS: &[Key] = &[
     // Whole seconds, or a number with `s`, `m`, `h` or `d`: a string.
     k("model.park_limit", "MODEL_PARK_LIMIT", Kind::String).default_value("24h"),
     k("model.switch_confirm", "MODEL_SWITCH_CONFIRM", Kind::String).default_value("on"),
+    // ADR 0120: `built-in`, `off`, or a folder of prompts that come before the built-in ones.
+    k("model.prompts", "MODEL_PROMPTS", Kind::String).default_value("built-in"),
     // ADR 0098, slice D1: what a call may wait for. A word each; an unknown one is exit 78.
     k(
         "model.urgency.ceiling",

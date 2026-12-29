@@ -374,6 +374,8 @@ pub struct LlmAgent {
     job_poll: Duration,
     /// Whether a run asks before it calls another model, gateway or wire ([`LlmAgentBuilder::model_switch_confirm`]).
     switch_confirm: adam_model::SwitchConfirm,
+    /// The system prompt of each model ([`LlmAgentBuilder::model_prompts`]).
+    model_prompts: adam_model::ModelPrompts,
     /// The model a run continues on when its model is locked ([`LlmAgentBuilder::model_fallback`]).
     fallback: Option<ModelBinding>,
     /// The models a message may pick ([`LlmAgentBuilder::model_choices`]).
@@ -552,6 +554,7 @@ impl LlmAgent {
             urgency_policy: UrgencyPolicy::default(),
             job_poll: DEFAULT_JOB_POLL,
             switch_confirm: adam_model::SwitchConfirm::default(),
+            model_prompts: adam_model::ModelPrompts::off(),
             fallback: None,
             choices: Vec::new(),
             admission: None,
@@ -580,8 +583,13 @@ impl LlmAgent {
 
     /// The system prompt of a request ([`system_prompt`]): the folder's own text, the skills
     /// section for the session's `skills` (the folder's own when it names none), the tail, then
-    /// the session's `instructions` under their heading ([`with_session_instructions`]).
-    fn system_for(&self, config: Option<&adam_runtime::SessionConfig>) -> Option<String> {
+    /// the session's `instructions` under their heading ([`with_session_instructions`]), all of it as
+    /// `model` reads it ([`LlmAgentBuilder::model_prompts`]): the same bytes for the same model.
+    fn system_for(
+        &self,
+        model: &str,
+        config: Option<&adam_runtime::SessionConfig>,
+    ) -> Option<String> {
         let selected = config.and_then(|c| c.skills.as_deref());
         let catalog = self
             .catalog
@@ -593,6 +601,7 @@ impl LlmAgent {
             self.tail.as_deref(),
         );
         with_session_instructions(system, config)
+            .map(|system| self.model_prompts.render(model, system))
     }
 
     /// The most tool calls of a turn that run at the same time

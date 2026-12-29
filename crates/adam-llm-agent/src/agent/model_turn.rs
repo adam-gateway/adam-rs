@@ -149,7 +149,7 @@ impl LlmAgent {
             }
         }
         let mut request = ModelRequest::new(live_alias.clone());
-        request.system = self.system_for(state.config());
+        request.system = self.system_for(&live_alias, state.config());
         // What is sent about an image is decided here, from the reference and the deployment's
         // settings now, and recorded nowhere: the same settings give the same lines every turn.
         let image_limits = self.model.input_modalities(&live_alias).images;

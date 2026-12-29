@@ -11,6 +11,7 @@ Implementations **never retry**. `Classify::is_retryable` and `retry_after` ([`a
 - [Jobs](docs/jobs.md) and [extras](docs/job-extras.md): a call that takes minutes to a day.
 - [Urgency policy](docs/urgency-policy.md): fields added by ADR 0098.
 - [Profiles](docs/profiles.md) and [their refusals](docs/profile-rules.md): per-model settings, `MODEL_ALIASES_FILE`.
+- [Model prompts](../../docs/reference/model-prompts.md): `ModelPrompts`, the system prompt of each model, in `prompts/`.
 - [Refusals](docs/refusals.md): parking a run, and the person's signature.
 - Own model names: `is_own_model_alias` tells the shape of `own.<provider>.<slug>`, the name of a person's own model; the gateway decides whose it is.
 

@@ -159,6 +159,7 @@ async fn comment_as(binary: &PathBuf, caller: &str, access: &str) -> Outcome {
         max_parallel: 10,
         parking: adam_llm_agent::ModelParking::default(),
         switch_confirm: adam_model::SwitchConfirm::default(),
+        model_prompts: adam_model::ModelPrompts::built_in(),
         urgency: adam_model::UrgencyPolicy::default(),
         inline_upload_threshold: adam_a2a::DEFAULT_UPLOADS_INLINE_MAX_BYTES,
         max_access_tier: adam_a2a::AccessTier::Auto,

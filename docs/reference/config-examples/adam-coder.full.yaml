@@ -343,6 +343,8 @@ model:
   provider: "together"
   # `off` or `conversation`: with `conversation` every request carries `prompt_cache_key`, the first 32 hex digits of the SHA-256 of the conversation id (never the id; an unsalted hash, so whoever can guess an id can confirm it, and it goes ...
   prompt_cache_key: "off"
+  # the system prompt each model reads the agent's own prompt in (ADR 0120): `built-in` (the collection in the binary), `off`, or a folder of prompt files
+  prompts: "built-in"
   # a cheaper service tier that may wait for capacity, for a `deferred` call (ADR 0098, slice D7): `flex` or `spot`; `MODEL_WIRE=chat` only, unset sends none
   service_tier: "flex"
   # whether a run asks its person before its first call on **another model, gateway or wire** than its last call's (ADR 0097, decision 5, amended 2026-11-29)

@@ -122,6 +122,8 @@ pub struct WorkerParts<'a> {
     /// Whether a run asks before it switches model, gateway or wire (`MODEL_SWITCH_CONFIRM`, ADR
     /// 0097).
     pub switch_confirm: adam_model::SwitchConfirm,
+    /// The system prompt of each model (`MODEL_PROMPTS`, ADR 0120).
+    pub model_prompts: adam_model::ModelPrompts,
     /// What every agent's model calls may wait for (`MODEL_URGENCY_*`, ADR 0098): the ceiling, the
     /// fallback and the retention policy.
     pub urgency: adam_model::UrgencyPolicy,
@@ -236,6 +238,7 @@ pub async fn assemble_limited_with_profiles(
         profiles,
         ModelParking::default(),
         adam_model::SwitchConfirm::default(),
+        adam_model::ModelPrompts::built_in(),
         adam_model::UrgencyPolicy::default(),
         // A host that passes no hooks: the binaries pass the deployment's (`WorkerParts::hooks`).
         HookSet::new(),
@@ -263,6 +266,7 @@ async fn assemble_parked(
     profiles: ModelProfiles,
     parking: ModelParking,
     switch_confirm: adam_model::SwitchConfirm,
+    model_prompts: adam_model::ModelPrompts,
     urgency: adam_model::UrgencyPolicy,
     hooks: HookSet,
     approval_tools: ApprovalTools,
@@ -308,6 +312,7 @@ async fn assemble_parked(
         .model_parking(parking)
         .approval_limit(APPROVAL_LIMIT)
         .model_switch_confirm(switch_confirm)
+        .model_prompts(model_prompts)
         .urgency_policy(urgency)
         // The access tier of the message (`access-tier/v1`): a call to a tool above it is refused.
         .tool_source(adam::assembly::AccessTierSource::new(max_access_tier))
@@ -399,6 +404,7 @@ pub async fn agents(
                 profiles.clone(),
                 parts.parking,
                 parts.switch_confirm,
+                parts.model_prompts,
                 parts.urgency,
                 parts.hooks,
                 parts.approval_tools,

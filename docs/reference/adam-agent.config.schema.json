@@ -1116,6 +1116,12 @@
           "type": "string",
           "x-adam-env": "MODEL_PROMPT_CACHE_KEY"
         },
+        "prompts": {
+          "default": "built-in",
+          "description": "the system prompt of each model (ADR 0120): `built-in` puts the agent's own prompt into the one that names the model of the call (model prompts); `off` sends the agent's own to every model; a folder puts its `*.md` files before the built...",
+          "type": "string",
+          "x-adam-env": "MODEL_PROMPTS"
+        },
         "provider": {
           "description": "which provider's own terms the endpoint is held to (ADR 0098, slice D6): `deepinfra`, `openrouter` or `together`",
           "type": "string",

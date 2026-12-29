@@ -12,4 +12,5 @@
 | [Embed in an application](../how-to/embed-in-an-app.md) | a desktop or phone app, no server |
 | [Embed a local agent](../how-to/embed-a-local-agent.md) | work over a person's directory |
 | [Embed with MCP servers](../how-to/embed-with-mcp-servers.md) | the MCP servers the host allows |
+| [Tune a model's prompt](../how-to/tune-a-model-prompt.md) | a model misreads its instructions, or is new |
 | [Store adapters](../reference/store-adapters.md) | a new database behind `Store` |

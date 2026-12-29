@@ -522,3 +522,17 @@ fn model_park_limit_is_a_day_by_default_and_a_minute_to_thirty_days() {
         );
     }
 }
+
+#[test]
+fn model_prompts_are_the_built_in_ones_unless_the_deployment_says_otherwise() {
+    use adam_model::ModelPrompts;
+    let mut vars = model_vars();
+    assert_eq!(model_problems(&vars).0.prompts, ModelPrompts::built_in());
+    vars.insert("MODEL_PROMPTS", "off");
+    let (model, problems) = model_problems(&vars);
+    assert!(problems.is_empty(), "{problems:?}");
+    assert_eq!(model.prompts, ModelPrompts::off());
+    vars.insert("MODEL_PROMPTS", "/no/such/folder");
+    let (_, problems) = model_problems(&vars);
+    assert!(mentions(&problems, "MODEL_PROMPTS"), "{problems:?}");
+}
