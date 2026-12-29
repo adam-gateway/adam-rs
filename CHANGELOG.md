@@ -1,5 +1,41 @@
 # Changelog
 
+## [0.58.0](https://github.com/vymalo/another-adam-rs/compare/v0.57.0...v0.58.0) (2026-12-29)
+
+
+### Features
+
+* **code-tools:** apply_patch takes the patch format of other coding agents ([#1187](https://github.com/vymalo/another-adam-rs/issues/1187)) ([f75db6f](https://github.com/vymalo/another-adam-rs/commit/f75db6f33f73f8af3f2f8fd5c68873674ca1d19c))
+* **llm-agent:** sub-agents work in the background and side by side ([#1194](https://github.com/vymalo/another-adam-rs/issues/1194)) ([714efe4](https://github.com/vymalo/another-adam-rs/commit/714efe491f46c5cf86f1f08a96d0756294124c42))
+
+
+### Bug Fixes
+
+* **agent:** one short sentence before a switch of model ([#1193](https://github.com/vymalo/another-adam-rs/issues/1193)) ([511913c](https://github.com/vymalo/another-adam-rs/commit/511913c9a44ad05937ff0d3363ec3df59e69fe94))
+* **llm-agent:** a model that only thought is asked to go on ([#1190](https://github.com/vymalo/another-adam-rs/issues/1190)) ([84f97cf](https://github.com/vymalo/another-adam-rs/commit/84f97cf11483bc83e80338da01425f9df4264536))
+* **llm-agent:** a run waits longer for a model that stays busy ([#1189](https://github.com/vymalo/another-adam-rs/issues/1189)) ([1646ac8](https://github.com/vymalo/another-adam-rs/commit/1646ac8eb476cb6bbcdffe51918181a8d84eb7ac))
+* **memory:** loading the memory reads it, and a saved lesson says what it saved ([#1196](https://github.com/vymalo/another-adam-rs/issues/1196)) ([22332fa](https://github.com/vymalo/another-adam-rs/commit/22332fa2c4cd6dc50ed5048cff46d6abd6c7a43a))
+* **model-anthropic:** a tool added in a run no longer breaks it on Claude ([#1192](https://github.com/vymalo/another-adam-rs/issues/1192)) ([278a84b](https://github.com/vymalo/another-adam-rs/commit/278a84bc6db0467e46920b7dfd7e02ae16de41f8))
+
+
+### Tests
+
+* **assembly:** two helpers side by side may ask the model in either order ([#1197](https://github.com/vymalo/another-adam-rs/issues/1197)) ([8603a55](https://github.com/vymalo/another-adam-rs/commit/8603a555962c6e7fd5ee0a7827efd3221fa1291e))
+
+
+### Continuous Integration
+
+* name every action by its commit ([#1183](https://github.com/vymalo/another-adam-rs/issues/1183)) ([fe1f0d2](https://github.com/vymalo/another-adam-rs/commit/fe1f0d239e7b02b5803efe4b19f5618cfced38ea))
+
+
+### Chores
+
+* **deploy:** bump coder to sha-278a84b ([898328e](https://github.com/vymalo/another-adam-rs/commit/898328e43c8ce7f9b6fbdb1468e3785eaf15ccbc))
+* **deploy:** bump coder to sha-714efe4 ([0f713ef](https://github.com/vymalo/another-adam-rs/commit/0f713ef66d0ffaf196b2d9ea824a1c73449ba0ca))
+* **deploy:** bump coder to sha-eb45b65 ([b9a3df7](https://github.com/vymalo/another-adam-rs/commit/b9a3df7df8363ccf28e94fe21ca25e82f19818d5))
+* **deploy:** bump coder to sha-f75db6f ([7fc95fe](https://github.com/vymalo/another-adam-rs/commit/7fc95fee2667b37c2a521547acc377c078a2318f))
+* **deploy:** bump coder to sha-fe1f0d2 ([5338892](https://github.com/vymalo/another-adam-rs/commit/533889224d6779443164d20e034345583f4f60df))
+
 ## [0.57.0](https://github.com/vymalo/another-adam-rs/compare/v0.56.0...v0.57.0) (2026-12-29)
 
 
