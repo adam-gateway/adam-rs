@@ -255,8 +255,8 @@ pub use model_job::{DEFAULT_JOB_POLL, ModelJob};
 pub use model_reviewer::ModelReviewer;
 pub use model_wait::{
     BUSY_REASON, BusyWait, DEFAULT_MODEL_BUSY_ATTEMPTS, DEFAULT_MODEL_BUSY_CAP,
-    DEFAULT_MODEL_PARK_LIMIT, MAX_MODEL_BACKOFF, MODEL_RESUME_KIND, ModelPark, ModelParking,
-    ModelWait,
+    DEFAULT_MODEL_PARK_LIMIT, MAX_MODEL_BACKOFF, MAX_MODEL_BUSY_STEP, MODEL_RESUME_KIND, ModelPark,
+    ModelParking, ModelWait,
 };
 pub use order::{AFTER_PREVIOUS, INSTRUCTION as AFTER_PREVIOUS_INSTRUCTION};
 pub use plan::{MAX_PLAN_ITEMS, Plan, PlanItem, PlanStatus};

@@ -301,8 +301,9 @@ impl LlmAgent {
         Ok(Some(Flow::Sleep(wake_at)))
     }
 
-    /// A model that answered busy (`429`, [`ModelError::ModelBusy`]): the run waits **exactly** what
-    /// the gateway said and makes the same call again, and nothing else. It is a bounded job of its
+    /// A model that answered busy (`429`, [`ModelError::ModelBusy`]): the run waits what
+    /// the gateway said, and longer each time it is busy again ([`busy_wait`]), then makes the same
+    /// call again, and nothing else. It is a bounded job of its
     /// own, not the backoff of a park: at most [`ModelParking::busy_attempts`] waits, and the waits
     /// in all from the first busy answer within [`ModelParking::busy_cap`] on the journaled clock (a
     /// wait that would pass it is not started). With no wait said, or past a bound, the run fails
@@ -337,19 +338,20 @@ impl LlmAgent {
                 "model call failed: the model is busy: no room after waiting {max} times; try again in a moment"
             )));
         }
+        let wait = busy_wait(attempt, asked);
         let parked_since = previous.as_ref().map_or(now, |w| w.parked_since);
         let spent = Duration::try_from(now - parked_since).unwrap_or(Duration::ZERO);
         let cap = self.model_parking.busy_cap;
-        if spent.saturating_add(asked) > cap {
-            tracing::info!(%run, wait_secs = asked.as_secs(), "the next wait on the busy model would pass the cap: the run fails");
+        if spent.saturating_add(wait) > cap {
+            tracing::info!(%run, wait_secs = wait.as_secs(), "the next wait on the busy model would pass the cap: the run fails");
             return Ok(Flow::Fail(format!(
-                "model call failed: the model is busy: it asked for another {} and the run waits at most {} in all; try again in a moment",
-                words_of(asked),
+                "model call failed: the model is busy: the next wait would be {} and the run waits at most {} in all; try again in a moment",
+                words_of(wait),
                 words_of(cap)
             )));
         }
-        let wake_at = now + adam_core::time::span_of(asked);
-        tracing::info!(%run, attempt, wait_secs = asked.as_secs(), "the model is busy: the run waits as the gateway said, then asks again");
+        let wake_at = now + adam_core::time::span_of(wait);
+        tracing::info!(%run, attempt, wait_secs = wait.as_secs(), "the model is busy: the run waits, then asks again");
         state.model_wait = Some(ModelWait {
             reason: BUSY_REASON.to_owned(),
             status: Some(429),
@@ -361,7 +363,7 @@ impl LlmAgent {
             busy: Some(BusyWait {
                 attempt,
                 max_attempts: max,
-                retry_after_secs: asked.as_secs() + u64::from(asked.subsec_nanos() > 0),
+                retry_after_secs: wait.as_secs() + u64::from(wait.subsec_nanos() > 0),
             }),
         });
         Ok(Flow::Sleep(wake_at))
