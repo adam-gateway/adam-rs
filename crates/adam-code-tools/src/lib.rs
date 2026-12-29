@@ -29,6 +29,7 @@ pub mod make;
 mod osbytes;
 pub mod output;
 pub mod person;
+pub mod project_skills;
 pub mod redact;
 pub mod sandbox;
 pub mod shell;
