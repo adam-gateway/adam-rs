@@ -1324,7 +1324,8 @@ impl LlmAgent {
                         (approvable, helper_of),
                         &mut hooks_run,
                         &mut step_action,
-                    )?;
+                    )
+                    .await?;
                     if let Some(refusal) = refusal {
                         return Ok(refusal);
                     }
