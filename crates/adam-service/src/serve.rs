@@ -783,7 +783,7 @@ fn no_delay(
     use axum::serve::ListenerExt as _;
     listener.tap_io(|stream| {
         if let Err(e) = stream.set_nodelay(true) {
-            tracing::debug!(error = %e, "cannot set TCP_NODELAY on an accepted connection");
+            tracing::debug!(error = %adam_error::report(&e), "cannot set TCP_NODELAY on an accepted connection");
         }
     })
 }

@@ -794,7 +794,7 @@ impl Workspaces {
                 Ok(true) => sweep.removed.push(run.clone()),
                 Ok(false) => sweep.kept.push(run.clone()),
                 Err(e) => {
-                    tracing::warn!(run = %run, error = %e, "kept a workspace that could not be checked");
+                    tracing::warn!(run = %run, error = %adam_error::report(&e), "kept a workspace that could not be checked");
                     sweep.kept.push(run.clone());
                 }
             }
@@ -1445,7 +1445,7 @@ impl Workspaces {
             .run()
             .await;
         if let Err(e) = noted {
-            tracing::warn!(error = %e, "cannot record the first commit in the mirror");
+            tracing::warn!(error = %adam_error::report(&e), "cannot record the first commit in the mirror");
         }
         Ok(sha)
     }
@@ -2619,7 +2619,7 @@ impl Inner {
                         recorded.admin_gen = Some(new_generation());
                         generation.clone_from(&recorded.admin_gen);
                         if let Err(e) = self.write_meta_at(meta_path, &recorded).await {
-                            tracing::warn!(error = %e, "cannot record the worktree's git directory");
+                            tracing::warn!(error = %adam_error::report(&e), "cannot record the worktree's git directory");
                         }
                     }
                     Some(_) => {}

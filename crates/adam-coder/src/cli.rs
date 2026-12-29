@@ -143,7 +143,7 @@ async fn export_runs(args: Vec<std::ffi::OsString>, settings: &Settings) -> Exit
             ExitCode::SUCCESS
         }
         Err(e) => {
-            tracing::error!(error = %e, code = EX_USAGE, usage = %usage("adam-agent"), "adam-agent export: wrong command line");
+            tracing::error!(error = %adam_error::report(&e), code = EX_USAGE, usage = %usage("adam-agent"), "adam-agent export: wrong command line");
             ExitCode::from(EX_USAGE)
         }
         Ok(Command::Export(args)) => match crate::export::run_with(&args, lookup(settings)).await {
@@ -184,7 +184,7 @@ fn shutdown_signal() -> impl Future<Output = ()> + Send {
                 }
             }
             Err(e) => {
-                tracing::warn!(error = %e, "cannot install the SIGTERM handler; Ctrl-C only");
+                tracing::warn!(error = %adam_error::report(&e), "cannot install the SIGTERM handler; Ctrl-C only");
                 let _ = tokio::signal::ctrl_c().await;
             }
         }
@@ -219,7 +219,7 @@ fn shutdown_signal() -> impl Future<Output = ()> + Send {
                 }
             }
             Err(e) => {
-                tracing::warn!(error = %e, "cannot install the console handlers; Ctrl-C only");
+                tracing::warn!(error = %adam_error::report(&e), "cannot install the console handlers; Ctrl-C only");
                 let _ = tokio::signal::ctrl_c().await;
             }
         }

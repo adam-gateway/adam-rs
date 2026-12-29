@@ -923,7 +923,7 @@ impl Worktree {
         }
         .await;
         if let Err(e) = noted {
-            tracing::warn!(error = %e, branch, "cannot record the pushed tip in the mirror");
+            tracing::warn!(error = %adam_error::report(&e), branch, "cannot record the pushed tip in the mirror");
         }
     }
 

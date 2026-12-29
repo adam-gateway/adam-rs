@@ -604,7 +604,7 @@ async fn open_in(
                     .map_err(|e| notes_error(&e))?;
             }
             Err(e) => {
-                tracing::warn!(error = %e, "cannot comment on the pull request");
+                tracing::warn!(error = %adam_error::report(&e), "cannot comment on the pull request");
                 comment_failed = Some(e.to_string());
             }
         }

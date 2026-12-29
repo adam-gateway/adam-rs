@@ -106,7 +106,7 @@ async fn lessons(env: &ToolEnv, ctx: &ToolCtx, slot: &Slot) -> Option<String> {
         Ok(lessons) => lessons,
         Err(error) => {
             tracing::warn!(
-                %error,
+                error = %adam_error::report(&error),
                 slot = %slot.dir(),
                 "the repository's lessons cannot be read; the run goes on without them"
             );

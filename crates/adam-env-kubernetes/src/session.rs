@@ -196,7 +196,7 @@ impl EnvSession for KubeSession {
             ),
             Err(e) => tracing::warn!(
                 exec = %exec,
-                error = %e,
+                error = %adam_error::report(&e),
                 "could not stop what the command left in the pod"
             ),
         }

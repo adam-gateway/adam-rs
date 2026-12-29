@@ -529,12 +529,12 @@ async fn l2_memory(
                         Arc::clone(scopes),
                     )),
                     Err(error) => {
-                        tracing::warn!(%error, "the L2 memory table cannot be created; runs serve no lessons");
+                        tracing::warn!(error = %adam_error::report(&error), "the L2 memory table cannot be created; runs serve no lessons");
                         None
                     }
                 },
                 Err(error) => {
-                    tracing::warn!(%error, "the L2 memory cannot be reached; runs serve no lessons");
+                    tracing::warn!(error = %adam_error::report(&error), "the L2 memory cannot be reached; runs serve no lessons");
                     None
                 }
             }
@@ -553,7 +553,7 @@ async fn l2_memory(
                     Arc::clone(scopes),
                 )),
                 Err(error) => {
-                    tracing::warn!(%error, "the L2 memory cannot be reached; runs serve no lessons");
+                    tracing::warn!(error = %adam_error::report(&error), "the L2 memory cannot be reached; runs serve no lessons");
                     None
                 }
             }
@@ -576,7 +576,7 @@ fn redis_l2(
     match adam_memory_redis::RedisMemory::open(url, settings, scope) {
         Ok(l2) => Some(l2),
         Err(error) => {
-            tracing::warn!(%error, "the L2 memory cannot be reached; runs serve no lessons");
+            tracing::warn!(error = %adam_error::report(&error), "the L2 memory cannot be reached; runs serve no lessons");
             None
         }
     }

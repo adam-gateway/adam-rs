@@ -561,7 +561,7 @@ impl Inner {
                 // the batch size: a batch of 32 must not swallow the first one.
                 if should_log(statements) {
                     tracing::warn!(
-                        error = %e,
+                        error = %adam_error::report(&*e),
                         batch = count,
                         failed = items,
                         statements,
@@ -603,7 +603,7 @@ impl Inner {
                         Session::Failed(e) => e,
                     }
                 }
-                Err(e) => e.to_string(),
+                Err(e) => adam_error::report(&e).to_string(),
             };
             if self.pool.is_closed() {
                 return Err(NotifyError::PoolClosed);
@@ -645,7 +645,7 @@ impl Inner {
                         self.listening.send_replace(true);
                         self.fanout.resync();
                     }
-                    Err(e) => return Session::Failed(e.to_string()),
+                    Err(e) => return Session::Failed(adam_error::report(&e).to_string()),
                 },
                 message = poll_fn(|cx| driver.poll_message(cx)) => match message {
                     Some(Ok(AsyncMessage::Notification(n))) => {
@@ -656,7 +656,7 @@ impl Inner {
                     }
                     // `AsyncMessage` is non-exhaustive; a future variant is not a notification.
                     Some(Ok(_)) => {}
-                    Some(Err(e)) => return Session::Failed(e.to_string()),
+                    Some(Err(e)) => return Session::Failed(adam_error::report(&e).to_string()),
                     // The connection task ended: the session is gone, and what it missed with it.
                     None => return Session::Failed("the notification connection closed".to_owned()),
                 },
@@ -675,13 +675,17 @@ impl Inner {
                     }
                 }
                 Ok(e) => tracing::debug!(version = e.v, "ignoring an event of another version"),
-                Err(e) => tracing::debug!(error = %e, "ignoring an unreadable event payload"),
+                Err(e) => {
+                    tracing::debug!(error = %adam_error::report(&e), "ignoring an unreadable event payload")
+                }
             }
         } else if channel == self.signals_channel {
             match serde_json::from_str::<SignalIn>(payload) {
                 Ok(s) if s.v == WIRE_VERSION => self.fanout.publish(s.signal).await,
                 Ok(s) => tracing::debug!(version = s.v, "ignoring a signal of another version"),
-                Err(e) => tracing::debug!(error = %e, "ignoring an unreadable signal payload"),
+                Err(e) => {
+                    tracing::debug!(error = %adam_error::report(&e), "ignoring an unreadable signal payload")
+                }
             }
         }
     }

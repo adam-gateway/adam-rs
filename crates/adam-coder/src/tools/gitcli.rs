@@ -427,7 +427,7 @@ pub(crate) async fn working_tree_id(at: &GitAt) -> Option<String> {
     {
         Ok(copy) => copy,
         Err(e) => {
-            tracing::warn!(index = %index.display(), error = %e, "the index is not copied");
+            tracing::warn!(index = %index.display(), error = %adam_error::report(&e), "the index is not copied");
             return None;
         }
     };

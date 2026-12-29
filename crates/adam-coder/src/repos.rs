@@ -123,7 +123,7 @@ pub async fn bot_identity(
     match reader.bot_identity().await {
         Ok(bot) => Some(bot),
         Err(e) => {
-            tracing::warn!(error = %e, "the GitHub App's bot identity could not be read; commits keep the default author");
+            tracing::warn!(error = %adam_error::report(&e), "the GitHub App's bot identity could not be read; commits keep the default author");
             None
         }
     }

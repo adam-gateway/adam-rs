@@ -755,7 +755,7 @@ impl CoderAgent {
                 true
             }
             Err(e) => {
-                tracing::warn!(%run, error = %e, "cannot take over the repositories of the conversation");
+                tracing::warn!(%run, error = %report(&*e), "cannot take over the repositories of the conversation");
                 false
             }
         }

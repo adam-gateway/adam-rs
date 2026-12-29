@@ -170,7 +170,7 @@ pub async fn maintain_once(pool: &Pool, settings: &PoolSettings) -> usize {
             match pool.get().await {
                 Ok(conn) => held.push(conn),
                 Err(e) => {
-                    tracing::warn!(error = %e, "the pool could not open its minimum connections");
+                    tracing::warn!(error = %adam_error::report(&e), "the pool could not open its minimum connections");
                     break;
                 }
             }

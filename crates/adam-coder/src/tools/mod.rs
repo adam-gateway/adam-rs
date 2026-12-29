@@ -619,7 +619,7 @@ impl ToolEnv {
                 })
                 .await;
             if let Err(err) = recorded {
-                tracing::warn!(error = %err, "cannot record the credential failure in the run notes");
+                tracing::warn!(error = %report(&err), "cannot record the credential failure in the run notes");
             }
         }
         workspace_error(e)

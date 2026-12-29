@@ -484,7 +484,7 @@ async fn consume(inner: Weak<Inner>, index: usize) {
             Ok(false) => failures = 0,
             Err(error) => {
                 failures = failures.saturating_add(1);
-                tracing::warn!(queue = %inner.names[index], %error, "a write-queue consumer failed");
+                tracing::warn!(queue = %inner.names[index], error = %adam_error::report(&error), "a write-queue consumer failed");
             }
         }
         if index == 0 && last_sweep.elapsed() >= SWEEP_EVERY {
@@ -539,7 +539,7 @@ async fn apply_one(inner: &Inner, index: usize) -> StoreResult<bool> {
         Ok(envelope) => envelope,
         Err(error) => {
             // Nobody can be waiting on a message with no key: set it aside.
-            tracing::error!(queue = %queue, msg_id, %error, "an unreadable write-queue message");
+            tracing::error!(queue = %queue, msg_id, error = %adam_error::report(&error), "an unreadable write-queue message");
             let archive: &[&(dyn ToSql + Sync)] = &[queue, &msg_id];
             tx.query_one(inner.sql.archive, archive)
                 .await

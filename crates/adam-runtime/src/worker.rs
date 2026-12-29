@@ -113,6 +113,8 @@ impl Runtime {
         let mut wake = inner.wake.subscribe();
         let mut tasks: JoinSet<()> = JoinSet::new();
         let in_flight: InFlight = Arc::default();
+        // Claims the store failed since the last one it answered.
+        let mut failed_claims: u32 = 0;
         // Only full agents are claimed: a starter-only registration can start
         // a run but has no `step`, so its runs are left to a worker that has.
         let agents: Vec<String> = inner
@@ -170,6 +172,10 @@ impl Runtime {
                     .await;
                 match claimed {
                     Ok(leases) => {
+                        if failed_claims > 0 {
+                            tracing::info!(failed_claims, "claiming due runs works again");
+                            failed_claims = 0;
+                        }
                         for lease in leases {
                             let run = lease.run.id;
                             if !in_flight.with(|state| state.insert(run)) {
@@ -181,7 +187,7 @@ impl Runtime {
                                 if let Err(e) =
                                     inner.store.release_lease(run, &inner.cfg.worker_id).await
                                 {
-                                    tracing::warn!(%run, error = %e, "releasing the lease failed");
+                                    tracing::warn!(%run, error = %report(&e), "releasing the lease failed");
                                 }
                                 continue;
                             }
@@ -192,7 +198,10 @@ impl Runtime {
                             tasks.spawn(advance(inner.clone(), lease, guard));
                         }
                     }
-                    Err(e) => tracing::error!(error = %e, "claiming due runs failed"),
+                    Err(e) => {
+                        failed_claims = failed_claims.saturating_add(1);
+                        tracing::error!(failed_claims, error = %report(&e), "claiming due runs failed");
+                    }
                 }
             }
 
@@ -209,7 +218,7 @@ impl Runtime {
                 () = &mut shutdown => break,
                 Some(res) = joined => log_join(res),
                 _ = wake.changed(), if has_capacity => {}
-                () = tokio::time::sleep(inner.cfg.poll_interval), if has_capacity => {}
+                () = tokio::time::sleep(claim_pause(inner.cfg.poll_interval, failed_claims)), if has_capacity => {}
             }
         }
 
@@ -240,12 +249,23 @@ impl Runtime {
             while tasks.join_next().await.is_some() {}
             for run in left {
                 if let Err(e) = inner.store.release_lease(run, &inner.cfg.worker_id).await {
-                    tracing::warn!(%run, error = %e, "releasing the lease failed; it will expire");
+                    tracing::warn!(%run, error = %report(&e), "releasing the lease failed; it will expire");
                 }
             }
         }
         Ok(())
     }
+}
+
+/// The longest wait between two claims while the store does not answer them.
+const MAX_CLAIM_PAUSE: Duration = Duration::from_secs(5);
+
+/// How long the worker waits before it claims again after `failed` claims in a row failed: the poll interval, then
+/// twice as long each time up to [`MAX_CLAIM_PAUSE`], so that a store that is down is not asked, and the log not
+/// written, four times a second. A wake-up still ends the wait.
+fn claim_pause(poll: Duration, failed: u32) -> Duration {
+    let doubled = poll.saturating_mul(1 << failed.saturating_sub(1).min(16));
+    doubled.min(MAX_CLAIM_PAUSE.max(poll))
 }
 
 fn log_join(res: Result<(), tokio::task::JoinError>) {
@@ -296,7 +316,7 @@ fn spawn_renewer(inner: Arc<Inner>, run: RunId) -> AbortOnDrop {
                     tracing::warn!(%run, "lease lost while stepping; the commit will be rejected if another worker advanced the run");
                     return;
                 }
-                Err(e) => tracing::warn!(%run, error = %e, "lease renewal failed"),
+                Err(e) => tracing::warn!(%run, error = %report(&e), "lease renewal failed"),
             }
         }
     }))
@@ -342,7 +362,7 @@ async fn recheck_in_flight(inner: &Inner) {
         match inner.store.run_header(run).await {
             Ok(Some(header)) if header.status.is_open() => {}
             Ok(_) => inner.fire_cancel(run),
-            Err(e) => tracing::debug!(%run, error = %e, "resync could not read the run"),
+            Err(e) => tracing::debug!(%run, error = %report(&e), "resync could not read the run"),
         }
     }
 }
@@ -378,7 +398,7 @@ async fn parent_has_ended(inner: &Inner, parent: RunId) -> bool {
             false
         }
         Err(e) => {
-            tracing::debug!(%parent, error = %e, "could not read the parent run; carrying on");
+            tracing::debug!(%parent, error = %report(&e), "could not read the parent run; carrying on");
             false
         }
     }
@@ -482,7 +502,9 @@ fn spawn_cancel_watch(
                     token.cancel();
                     return;
                 }
-                Err(e) => tracing::debug!(%run, error = %e, "cancel watch could not read the run"),
+                Err(e) => {
+                    tracing::debug!(%run, error = %report(&e), "cancel watch could not read the run")
+                }
             }
         }
     }))
@@ -541,7 +563,7 @@ async fn advance(inner: Arc<Inner>, lease: Lease, guard: InFlightGuard) {
     // dropped, so no claim of ours can have taken a new lease that this release, which matches
     // on the worker and not on the claim, would then clear.
     if release && let Err(e) = inner.store.release_lease(run, &inner.cfg.worker_id).await {
-        tracing::warn!(%run, error = %e, "releasing the lease failed; it will expire");
+        tracing::warn!(%run, error = %report(&e), "releasing the lease failed; it will expire");
     }
     drop(guard);
 }
@@ -706,6 +728,7 @@ async fn transition_inner(
             return false;
         }
         Err(e) => {
+            // Not its causes: they can quote the state, which holds the words of a chat.
             tracing::error!(run = %run, error = %e, "failing run with unreadable state");
             // The document is unreadable, so it is stored as it is — except a head, which stays
             // the head and keeps the tombstone for its state: it was readable, its body was not.
@@ -2058,7 +2081,7 @@ async fn observe_commit(inner: &Inner, committed: &RunRecord, next: &Next) {
             tracing::warn!(%run, failed = report.failed, dropped = report.dropped, "an observer failed or was too slow");
         }
         Ok(_) => {}
-        Err(e) => tracing::warn!(%run, error = %e, "observers did not finish"),
+        Err(e) => tracing::warn!(%run, error = %report(&e), "observers did not finish"),
     }
 }
 
@@ -2653,5 +2676,22 @@ mod bound_text_tests {
         assert_eq!(bound_text("boom"), "boom");
         let exact = "x".repeat(MAX_ERROR_CHARS);
         assert_eq!(bound_text(&exact), exact);
+    }
+}
+
+#[cfg(test)]
+mod claim_pause_tests {
+    use super::*;
+
+    #[test]
+    fn a_store_that_does_not_answer_is_asked_less_and_less_often() {
+        let poll = Duration::from_millis(250);
+        let waits: Vec<u128> = [0, 1, 2, 3, 5, 6, 40, u32::MAX]
+            .map(|failed| claim_pause(poll, failed).as_millis())
+            .into();
+        assert_eq!(waits, [250, 250, 500, 1000, 4000, 5000, 5000, 5000]);
+        // a worker that polls more slowly than that keeps its own pace
+        let slow = Duration::from_secs(30);
+        assert_eq!(claim_pause(slow, 9), slow);
     }
 }

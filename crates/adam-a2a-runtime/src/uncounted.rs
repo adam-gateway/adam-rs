@@ -42,7 +42,7 @@ impl RuntimeTaskBackend {
                         state.insert(name.to_owned(), value);
                     }
                     Err(error) => {
-                        tracing::warn!(task = %view.id, %error, "the helpers' totals could not be added");
+                        tracing::warn!(task = %view.id, error = %adam_error::report(&error), "the helpers' totals could not be added");
                     }
                 }
             }

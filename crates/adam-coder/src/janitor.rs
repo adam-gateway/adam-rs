@@ -498,7 +498,7 @@ impl Janitor {
                     < u128::from(disk.total) * u128::from(self.min_free_percent)
             }
             Ok(Err(e)) => {
-                tracing::warn!(error = %e, "cannot read the free space of the workspaces' disk");
+                tracing::warn!(error = %adam_error::report(&e), "cannot read the free space of the workspaces' disk");
                 false
             }
             Err(_) => false,
@@ -560,7 +560,7 @@ impl Janitor {
                     }
                 },
                 Err(e) => {
-                    tracing::warn!(%scope, error = %e, "cannot decide about the images of a conversation; they stay");
+                    tracing::warn!(%scope, error = %adam_error::report(&*e), "cannot decide about the images of a conversation; they stay");
                 }
             }
         }

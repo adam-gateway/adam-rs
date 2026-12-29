@@ -80,7 +80,7 @@ pub(super) async fn on_base(
         Ok(Some(base)) => base,
         Ok(None) => return Ok(OnBase::Unknown),
         Err(e) => {
-            tracing::warn!(error = %e, "cannot tell what the base commit is");
+            tracing::warn!(error = %adam_error::report(&e), "cannot tell what the base commit is");
             return Ok(OnBase::Unknown);
         }
     };
@@ -97,7 +97,7 @@ pub(super) async fn on_base(
         Ok(Some(checkout)) => checkout,
         Ok(None) => return Ok(OnBase::Unknown),
         Err(e) => {
-            tracing::warn!(error = %e, "cannot check the base out");
+            tracing::warn!(error = %adam_error::report(&e), "cannot check the base out");
             return Ok(OnBase::Unknown);
         }
     };
@@ -117,13 +117,13 @@ pub(super) async fn on_base(
         Err(_) => None,
     };
     if let Err(e) = wt.remove_base_checkout(&checkout).await {
-        tracing::warn!(error = %e, "cannot remove the base checkout");
+        tracing::warn!(error = %adam_error::report(&e), "cannot remove the base checkout");
     }
     let outcome = match ran {
         Some(Ok(outcome)) => outcome,
         Some(Err(RunError::Cancelled)) => return Err(super::cancelled("the command was stopped")),
         Some(Err(e)) => {
-            tracing::warn!(error = %e, "the command could not be run on the base");
+            tracing::warn!(error = %adam_error::report(&e), "the command could not be run on the base");
             return Ok(OnBase::Unknown);
         }
         None => return Ok(OnBase::Unknown),

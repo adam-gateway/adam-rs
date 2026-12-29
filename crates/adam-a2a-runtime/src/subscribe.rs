@@ -699,7 +699,7 @@ async fn pump(
             .round_of(caller, task_id)
             .await
             .inspect_err(|e| {
-                tracing::warn!(error = %e, "the round could not be read: its stream carries no session object");
+                tracing::warn!(error = %adam_error::report(e), "the round could not be read: its stream carries no session object");
             })
             .ok()
             .flatten()
@@ -813,7 +813,7 @@ async fn pump(
             Ok(None) => return Err(BackendError::TaskNotFound(task_id.to_owned())),
             Err(e) => {
                 failures += 1;
-                tracing::warn!(%run, error = %e, failures, "reading the run failed; retrying");
+                tracing::warn!(%run, error = %adam_error::report(&e), failures, "reading the run failed; retrying");
                 if failures >= MAX_READ_FAILURES {
                     return Err(map_err(e));
                 }

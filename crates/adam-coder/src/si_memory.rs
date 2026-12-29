@@ -80,7 +80,7 @@ pub fn with_si_memory_parts(
         Ok(memory) => Arc::new(memory),
         Err(error @ adam_memory::MemoryError::Locked { .. }) => return Err(error),
         Err(error) => {
-            tracing::warn!(%error, dir = %dir.display(), "the self-improvement memory's folder cannot be opened; runs go on without it");
+            tracing::warn!(error = %adam_error::report(&error), dir = %dir.display(), "the self-improvement memory's folder cannot be opened; runs go on without it");
             return Ok((def, None));
         }
     };
