@@ -178,14 +178,32 @@ fn changed_the_worktree(command: &str, outcome: &ShellOutcome, restored: bool) -
          may differ): run `git status` with run_command to see the worktree before you go on."
     };
     format!(
-        "`{command}` changed the worktree (files, HEAD, the branch, a ref or the git \
+        "`{}` changed the worktree (files, HEAD, the branch, a ref or the git \
          configuration), and run_command is for looking around only. {what} To make something with a command use `run`; to change code use write_file, edit_file or apply_patch. Output of the \
          command, for what it is worth:\n{}",
+        named(command),
         outcome.tail
     )
 }
 
-/// The command, how it ended, and its output as `mode` shows it ([`output::section_as`]). A
+/// How many characters of a command's first line a result repeats. The model wrote the command a
+/// moment ago and reads the result again with every later call, so a script is not said twice.
+const SHOWN_COMMAND_CHARS: usize = 100;
+
+/// `command` as a result repeats it: whole when it is one short line, else the start of its first
+/// line and `…`.
+fn named(command: &str) -> String {
+    let command = command.trim();
+    let first = command.lines().next().unwrap_or_default();
+    let kept: String = first.chars().take(SHOWN_COMMAND_CHARS).collect();
+    if kept.len() == command.len() {
+        kept
+    } else {
+        format!("{} …", kept.trim_end())
+    }
+}
+
+/// The start of the command, how it ended, and its output as `mode` shows it ([`output::section_as`]). A
 /// non-zero exit is said plainly: for a command that only looks, it is an answer ("no such file"),
 /// not a tool error (its step is drawn failed only from exit 2 up, see [`run_command`]). `run` ([`make::run`](crate::make::run)) starts its result with it too.
 pub fn render(command: &str, outcome: &ShellOutcome, mode: OutputMode) -> String {
@@ -199,7 +217,7 @@ pub fn render(command: &str, outcome: &ShellOutcome, mode: OutputMode) -> String
             None => "killed by a signal".to_owned(),
         }
     };
-    let mut text = format!("$ {command}\n{how}\n");
+    let mut text = format!("$ {}\n{how}\n", named(command));
     text.push_str(&output::section_as(outcome, mode));
     text
 }
@@ -247,6 +265,24 @@ mod tests {
         assert!(slow.contains("timed out"), "{slow}");
         let sig = render("x", &outcome(None, "", false, false), OutputMode::OnError);
         assert!(sig.contains("killed by a signal"), "{sig}");
+    }
+
+    #[test]
+    fn a_result_does_not_repeat_a_script_the_model_just_wrote() {
+        let done = outcome(Some(0), "ok", false, false);
+        let script = "cat > a.py <<'E'\nprint(1)\nE\npython3 a.py";
+        let said = render(script, &done, OutputMode::Full);
+        assert_eq!(
+            said,
+            "$ cat > a.py <<'E' …\nexit code 0\n--- output ---\nok\n"
+        );
+        let long = format!("echo {}", "é".repeat(300));
+        let said = render(&long, &done, OutputMode::Full);
+        let first = said.lines().next().unwrap();
+        assert_eq!(first, format!("$ echo {} …", "é".repeat(95)));
+        // Exactly at the limit, it is whole.
+        let whole = "x".repeat(100);
+        assert!(render(&whole, &done, OutputMode::Full).starts_with(&format!("$ {whole}\nexit")));
     }
 
     #[test]
