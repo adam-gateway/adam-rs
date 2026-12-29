@@ -1441,14 +1441,26 @@ async fn a_forgotten_run_waits_and_then_goes_as_the_others() {
             .with_workspace_keep(KeepWorkspace::Idle(idle), removes)
     };
     let report = sweep_with(&janitor(30 * DAY, IdleRemoves::All), &store).await;
-    assert_eq!(report.waiting, [forgotten.clone()], "{report:?}");
+    assert_eq!(
+        report.waiting,
+        std::slice::from_ref(&forgotten),
+        "{report:?}"
+    );
 
     tokio::time::sleep(Duration::from_millis(60)).await;
     let short = Duration::from_millis(30);
     let report = sweep_with(&janitor(short, IdleRemoves::Pushed), &store).await;
-    assert_eq!(report.kept_unpushed, [forgotten.clone()], "{report:?}");
+    assert_eq!(
+        report.kept_unpushed,
+        std::slice::from_ref(&forgotten),
+        "{report:?}"
+    );
     let report = sweep_with(&janitor(short, IdleRemoves::All), &store).await;
-    assert_eq!(report.removed, [forgotten.clone()], "{report:?}");
+    assert_eq!(
+        report.removed,
+        std::slice::from_ref(&forgotten),
+        "{report:?}"
+    );
     assert!(!workspace_dir(&fx, &forgotten).exists());
 }
 
