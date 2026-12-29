@@ -189,7 +189,7 @@ impl ModelPrompts {
         Self(prompts.into_iter().chain(self.0.iter().cloned()).collect())
     }
 
-    /// What `MODEL_PROMPTS` names: [`BUILT_IN`] (also unset), [`OFF`], or a folder whose `*.md` files
+    /// What `MODEL_PROMPTS` names: `built-in` (also unset), `off`, or a folder whose `*.md` files
     /// come before the built-in ones, to try a prompt without a build.
     ///
     /// # Errors
