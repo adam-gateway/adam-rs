@@ -1421,6 +1421,37 @@ async fn a_quiet_conversation_loses_what_the_deployment_says() {
     assert!(workspace_dir(&fx, &busy.to_string()).join("site").is_dir());
 }
 
+/// A run the store forgot (`RUN_RETENTION_DAYS` before the idle time, or a worker that slept past both)
+/// waits as long as the others, and then goes with its unpushed work instead of staying for good.
+#[tokio::test]
+async fn a_forgotten_run_waits_and_then_goes_as_the_others() {
+    let fx = Fixture::new().await;
+    let store: DynStore = Arc::new(MemoryStore::new());
+    let forgotten = RunId::new().to_string();
+    workspace_of(&fx, &forgotten).await;
+    fx.env
+        .workspaces
+        .run(&forgotten)
+        .unwrap()
+        .add_scratch("site", &fx.env.settings.identity)
+        .await
+        .unwrap();
+    let janitor = |idle, removes| {
+        Janitor::new(fx.env.workspaces.clone(), None)
+            .with_workspace_keep(KeepWorkspace::Idle(idle), removes)
+    };
+    let report = sweep_with(&janitor(30 * DAY, IdleRemoves::All), &store).await;
+    assert_eq!(report.waiting, [forgotten.clone()], "{report:?}");
+
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    let short = Duration::from_millis(30);
+    let report = sweep_with(&janitor(short, IdleRemoves::Pushed), &store).await;
+    assert_eq!(report.kept_unpushed, [forgotten.clone()], "{report:?}");
+    let report = sweep_with(&janitor(short, IdleRemoves::All), &store).await;
+    assert_eq!(report.removed, [forgotten.clone()], "{report:?}");
+    assert!(!workspace_dir(&fx, &forgotten).exists());
+}
+
 /// `never`: the files outlive the store's memory of the run, and only an erase removes them, with
 /// everything else of the run and nothing of another conversation.
 #[tokio::test]

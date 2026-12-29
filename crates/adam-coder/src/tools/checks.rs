@@ -76,7 +76,7 @@
 use adam::Artifact;
 use adam::prelude::*;
 use adam_llm_agent::sha256_hex;
-use adam_workspace::{EnvDescription, EnvKind, EnvSession};
+use adam_workspace::{DiskSpace, EnvDescription, EnvKind, EnvSession, FreeSpace as _, HostDisk};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -661,6 +661,27 @@ pub(crate) fn missing_tool_text(
     )
 }
 
+/// Less free space than this and the disk counts as full: git cannot write the objects of a commit.
+const DISK_FULL_BELOW: u64 = 16 * 1024 * 1024;
+
+/// What the model is told when the tree the checks ran on could not be read, on a disk that has `space`.
+fn unrecorded_text(space: Option<DiskSpace>) -> String {
+    match space {
+        Some(space) if space.free < DISK_FULL_BELOW => format!(
+            "\nThe disk of this workspace is full ({} MiB of {} MiB free), so these results could not be tied to the \
+             code and a pull request will be refused as unchecked. Do not run the checks again yet: first remove build \
+             output or caches that you made in this workspace, never files you did not make. If that does not free \
+             enough, stop and tell the person that the disk is full.\n",
+            space.free / (1024 * 1024),
+            space.total / (1024 * 1024),
+        ),
+        _ => "\nThe state of the files could not be read from git, so these results could not be tied to the code and a \
+              pull request will be refused as unchecked. Look at `git status` before you run the checks again; if git \
+              does not work here, stop and tell the person.\n"
+            .to_owned(),
+    }
+}
+
 /// The command, its verdict, and its output as `mode` shows it.
 fn render(
     command: &str,
@@ -1233,6 +1254,12 @@ pub async fn run_checks(
     for (n, outcome) in outcomes.iter().enumerate() {
         text.push_str(&render(&shown[n], outcome, timeout, mode));
     }
+    // Without the tree nothing binds these results to the code: a pull request is refused as unchecked, however often
+    // the checks pass. The model has to know why, or it runs them again for ever.
+    if tree.is_none() && slot.worktree().is_some() {
+        let space = HostDisk.probe(slot.path()).ok();
+        text.push_str(&unrecorded_text(space));
+    }
     let failures = notes.record_check(CheckRecord {
         call_id: call,
         command: named.clone(),
@@ -1325,6 +1352,24 @@ mod tests {
 
     const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
     const TREE: &str = "fedcba9876543210fedcba9876543210fedcba98";
+
+    #[test]
+    fn a_full_disk_is_named_as_the_reason() {
+        let mib = 1024 * 1024;
+        let space = |free| {
+            Some(DiskSpace {
+                free,
+                total: 10_240 * mib,
+            })
+        };
+        let full = unrecorded_text(space(3 * mib));
+        assert!(full.contains("is full (3 MiB of 10240 MiB free)"), "{full}");
+        for other in [space(500 * mib), None] {
+            let said = unrecorded_text(other);
+            assert!(!said.contains("is full"), "{said}");
+            assert!(said.contains("git status"), "{said}");
+        }
+    }
 
     fn outcome(code: Option<i32>, tail: &str) -> ShellOutcome {
         ShellOutcome {

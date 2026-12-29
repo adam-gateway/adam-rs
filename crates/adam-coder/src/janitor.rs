@@ -36,7 +36,8 @@
 //! With [`Janitor::with_workspace_keep`] (`WORKSPACE_IDLE_DAYS`) the workspace of a finished run
 //! **waits for the next task of its conversation** instead, which takes it over in its first step: for
 //! that many days after the conversation's last task, or for as long as the conversation is there.
-//! `WORKSPACE_IDLE_REMOVES=all` then removes it whatever it holds. While the disk is nearly full
+//! `WORKSPACE_IDLE_REMOVES=all` then removes it whatever it holds. A run the store no longer knows is
+//! judged by when its directory last changed. While the disk is nearly full
 //! ([`Janitor::with_min_free`], `WORKSPACE_MIN_FREE_PERCENT`) the longest waiting ones go early, but
 //! never with work no remote has. Erasing a conversation removes everything of it at once: the janitor
 //! is the coder's [`ConversationFiles`](adam_runtime::ConversationFiles).
@@ -434,6 +435,17 @@ impl Janitor {
                             return Ok(Fate::Waits(Some(quiet)));
                         }
                         Activity::Quiet(_) => everything = self.idle_removes == IdleRemoves::All,
+                    }
+                }
+                // The store forgot the run (its retention is shorter than the idle time, or the
+                // worker slept past both), and its conversation with it. A later task would have
+                // taken the files over, so they are as quiet as their directory.
+                (KeepWorkspace::Idle(idle), None) if record.is_none() => {
+                    match untouched_for(workspace.path()).await {
+                        Some(quiet) if quiet >= idle => {
+                            everything = self.idle_removes == IdleRemoves::All;
+                        }
+                        quiet => return Ok(Fate::Waits(quiet)),
                     }
                 }
                 _ => {}
@@ -842,6 +854,21 @@ impl adam_runtime::ConversationFiles for Janitor {
             }
         }
         Ok(())
+    }
+}
+
+/// How long ago something was last added to or removed from the directory `dir`; `None` when its
+/// time cannot be read or lies ahead, so that nothing goes on a guess.
+async fn untouched_for(dir: &std::path::Path) -> Option<Duration> {
+    let changed = tokio::fs::symlink_metadata(dir)
+        .await
+        .and_then(|meta| meta.modified());
+    match changed {
+        Ok(at) => SystemTime::now().duration_since(at).ok(),
+        Err(e) => {
+            tracing::warn!(error = %adam_error::report(&e), "cannot read when a waiting workspace last changed; it stays");
+            None
+        }
     }
 }
 

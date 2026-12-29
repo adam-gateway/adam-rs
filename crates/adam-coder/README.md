@@ -31,7 +31,8 @@ One process serves A2A and runs workers; replicas share one Postgres. `ROLE` spl
 | [Exit codes](docs/exit-codes.md) | errors, `sysexits` |
 
 A conversation finds its checkouts and projects again at its next message, for as long as `WORKSPACE_IDLE_DAYS` says
-([kept files](../../docs/reference/coder-agent/kept-files.md)).
+([kept files](../../docs/reference/coder-agent/kept-files.md)). When the files of a check cannot be recorded, the result of
+`run_checks` says so, and names a full disk when that is the reason.
 
 With `LEAF_SOURCE` the process signs model calls itself (`MODEL_AUTH=leaf`;
 [settings](../../docs/reference/environment/04-a2a-features-signing-traces-and-notifications-05.md#the-processs-own-leaf-and-the-signature-of-a-model-call)).
