@@ -144,7 +144,9 @@ impl<T: IntoToolOutput, E: Into<ToolError>> IntoToolResult for Result<T, E> {
 /// which the model reads and corrects. Return it as the tool's output.
 ///
 /// `null` is read as an empty object, because models often send it for a tool
-/// without parameters. Never panics.
+/// without parameters. Arguments that do not fit get a second reading: a number,
+/// a boolean, a list or an object that the model put in quotes is read as itself,
+/// and a field that is `null` as one left out. Never panics.
 ///
 /// ```
 /// use adam_llm_agent::parse_args;
@@ -167,8 +169,50 @@ pub fn parse_args<A: DeserializeOwned>(tool: &str, args: Value) -> Result<A, Too
     } else {
         args
     };
-    serde_json::from_value(args)
-        .map_err(|e| ToolOutput::error(format!("invalid arguments for `{tool}`: {e}")))
+    A::deserialize(&args).or_else(|e| {
+        reread(&args)
+            .ok_or_else(|| ToolOutput::error(format!("invalid arguments for `{tool}`: {e}")))
+    })
+}
+
+/// Most fields of a refused call that are read again: each doubles the readings tried.
+const MAX_REREAD: usize = 6;
+
+/// A second reading of arguments that did not fit: a number, a boolean, a list or an object the
+/// model put in quotes is read as itself, and a `null` as a field left out. The reading that changes
+/// the fewest fields and fits is the one. A field the tool takes as text is never changed, because
+/// the changed value would not fit it.
+fn reread<A: DeserializeOwned>(args: &Value) -> Option<A> {
+    let fields = args.as_object()?;
+    let other: Vec<(&String, Option<Value>)> = fields
+        .iter()
+        .filter_map(|(name, value)| match value {
+            Value::Null => Some((name, None)),
+            Value::String(text) => serde_json::from_str::<Value>(text)
+                .ok()
+                .filter(|read| !read.is_string() && !read.is_null())
+                .map(|read| (name, Some(read))),
+            _ => None,
+        })
+        .collect();
+    if other.is_empty() || other.len() > MAX_REREAD {
+        return None;
+    }
+    let mut choices: Vec<u32> = (1..1 << other.len()).collect();
+    choices.sort_by_key(|choice| choice.count_ones());
+    choices.into_iter().find_map(|choice| {
+        let mut fields = fields.clone();
+        for (at, (name, value)) in other.iter().enumerate() {
+            if choice & (1 << at) == 0 {
+                continue;
+            }
+            match value {
+                Some(value) => fields.insert((*name).clone(), value.clone()),
+                None => fields.shift_remove(*name),
+            };
+        }
+        A::deserialize(Value::Object(fields)).ok()
+    })
 }
 
 #[cfg(test)]
@@ -205,6 +249,34 @@ mod tests {
         );
         let args: Args = parse_args("t", json!({"name": "a"})).unwrap();
         assert_eq!(args.count, None);
+    }
+
+    /// Smaller models put a number, a list or a yes in quotes, and send `null` for what they leave out.
+    #[test]
+    fn a_quoted_value_and_a_null_are_read_as_what_the_tool_takes() {
+        let read = |args| parse_args::<Args>("t", args).unwrap();
+        let wanted = Args {
+            name: "a".into(),
+            count: Some(2),
+            tags: vec!["x".into()],
+        };
+        assert_eq!(
+            read(json!({"name": "a", "count": "2", "tags": "[\"x\"]"})),
+            wanted
+        );
+        assert_eq!(read(json!({"name": "a", "tags": null})).tags, [""; 0]);
+        // Text stays text, whatever it looks like: only the field that is wrong is read again.
+        assert_eq!(read(json!({"name": "7", "count": "2"})).name, "7");
+        assert_eq!(read(json!({"name": "[1]", "count": "2"})).name, "[1]");
+        // What still does not fit is refused in the words of the arguments as they came.
+        let out = parse_args::<Args>("t", json!({"name": "a", "count": "many"})).unwrap_err();
+        assert!(out.content.contains("invalid type: string \"many\""));
+        let out = parse_args::<Args>("t", json!({"name": null})).unwrap_err();
+        assert!(
+            out.content.contains("invalid type: null"),
+            "{}",
+            out.content
+        );
     }
 
     #[test]
