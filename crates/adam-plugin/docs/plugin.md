@@ -12,7 +12,8 @@
 - A plugin whose `before_tool` may `Ask` names those tools with `asks_about(tool)` (default `false`). The loop runs such
   a call alone, so a reply of several is asked one by one, in the model's order.
 - `approves_for_helper(&HelperAsk)`: a helper's call was asked about and nobody can answer. `true` runs it, in the place
-  of a person who chose so before. The default is `false`, and a panic or a missed deadline is `false` too.
+  of a person who chose so before. The call waits for the answer, however long it takes. The default is `false`, and a
+  panic is `false` too.
 
 ## `Decision`
 

@@ -51,7 +51,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use adam_error::ErrorClass;
-use futures::future::BoxFuture;
+use futures::future::{BoxFuture, FutureExt as _};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -357,8 +357,11 @@ pub trait Plugin: Send + Sync {
     ///
     /// It is asked only for a helper whose main run a person started, only after every hook had its
     /// say, and never over a [`Decision::Deny`]. The default is `false`: the call is refused.
-    fn approves_for_helper(&self, _ask: &HelperAsk<'_>) -> bool {
-        false
+    ///
+    /// The call waits for the answer, so a host may first do what must come before a change, such as
+    /// a copy to go back to. [`HookLimits::deadline`] does not bound it: the host does.
+    fn approves_for_helper<'a>(&'a self, _ask: &'a HelperAsk<'a>) -> BoxFuture<'a, bool> {
+        Box::pin(std::future::ready(false))
     }
 
     /// After the tool answered: rewrite what the model will read, or refuse it.
@@ -654,21 +657,18 @@ impl HookSet {
     }
 
     /// The first plugin that says yes to a helper's call in the person's place
-    /// ([`Plugin::approves_for_helper`]). A plugin that panics or misses the set's deadline said no.
-    #[must_use]
-    pub fn approves_for_helper(&self, ask: &HelperAsk<'_>) -> Option<&str> {
-        self.plugins
-            .iter()
-            .find(|plugin| {
-                let mut yes = false;
-                guard(plugin.name(), self.limits.deadline, || {
-                    yes = plugin.approves_for_helper(ask);
-                    Ok(Decision::Continue)
-                })
-                .is_ok()
-                    && yes
-            })
-            .map(|plugin| plugin.name())
+    /// ([`Plugin::approves_for_helper`]). A plugin that panics said no.
+    pub async fn approves_for_helper(&self, ask: &HelperAsk<'_>) -> Option<&str> {
+        for plugin in &self.plugins {
+            // Two guards: the method itself may panic, and so may the future it returns.
+            let answer = catch_unwind(AssertUnwindSafe(|| plugin.approves_for_helper(ask)));
+            if let Ok(answer) = answer
+                && let Ok(true) = AssertUnwindSafe(answer).catch_unwind().await
+            {
+                return Some(plugin.name());
+            }
+        }
+        None
     }
 
     /// Runs every plugin's `before_tool` in order, until one denies or stops.
@@ -838,14 +838,14 @@ mod tests {
         }
     }
 
-    struct Answers(fn() -> bool);
+    struct Answers(fn() -> BoxFuture<'static, bool>);
 
     impl Plugin for Answers {
         fn name(&self) -> &str {
             "answers"
         }
 
-        fn approves_for_helper(&self, _ask: &HelperAsk<'_>) -> bool {
+        fn approves_for_helper<'a>(&'a self, _ask: &'a HelperAsk<'a>) -> BoxFuture<'a, bool> {
             (self.0)()
         }
     }
@@ -857,17 +857,19 @@ mod tests {
             tool: "write_file",
             arguments: &Value::Null,
         };
-        let says = |answers: fn() -> bool| {
-            HookSet::new()
+        let says = |answers: fn() -> BoxFuture<'static, bool>| {
+            let set = HookSet::new()
                 .with(Arc::new(Counter(std::sync::atomic::AtomicUsize::new(0))))
-                .with(Arc::new(Answers(answers)))
-                .approves_for_helper(&ask)
-                .map(str::to_owned)
+                .with(Arc::new(Answers(answers)));
+            futures::executor::block_on(set.approves_for_helper(&ask)).map(str::to_owned)
         };
-        assert_eq!(HookSet::new().approves_for_helper(&ask), None);
-        assert_eq!(says(|| false), None);
+        assert_eq!(says(|| Box::pin(async { false })), None);
         assert_eq!(says(|| panic!("no answer")), None);
-        assert_eq!(says(|| true).as_deref(), Some("answers"));
+        assert_eq!(says(|| Box::pin(async { panic!("no answer") })), None);
+        assert_eq!(
+            says(|| Box::pin(async { true })).as_deref(),
+            Some("answers")
+        );
     }
 
     #[test]

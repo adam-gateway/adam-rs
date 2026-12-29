@@ -26,6 +26,7 @@ use adam_engine::adam_model::{
 };
 use adam_engine::{Engine, EngineBuilder, EngineEvent, Say};
 use futures::StreamExt;
+use futures::future::BoxFuture;
 use serde_json::{Value, json};
 use tokio::time::timeout;
 
@@ -431,7 +432,7 @@ impl Plugin for HostAnswers {
         "host-answers"
     }
 
-    fn approves_for_helper(&self, ask: &HelperAsk<'_>) -> bool {
+    fn approves_for_helper<'a>(&'a self, ask: &'a HelperAsk<'a>) -> BoxFuture<'a, bool> {
         self.asked.with(|asked| {
             asked.push((
                 ask.root_run.to_owned(),
@@ -439,7 +440,7 @@ impl Plugin for HostAnswers {
                 ask.arguments.clone(),
             ));
         });
-        self.yes
+        Box::pin(std::future::ready(self.yes))
     }
 }
 
