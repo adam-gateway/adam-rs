@@ -547,7 +547,8 @@ impl RunWorkspace {
 
     /// Whether removing the workspace would lose work: a repository slot with uncommitted changes
     /// or commits that were never pushed ([`Worktree::has_unpushed_work`]), or a scratch project,
-    /// which no remote has and which is kept whatever it holds.
+    /// which no remote has and which is kept whatever it holds. Files of a slot that cannot be opened
+    /// (a command of the run broke its `.git`) count as work: nobody can say a remote has them.
     ///
     /// # Errors
     ///
@@ -560,6 +561,35 @@ impl RunWorkspace {
                 SlotKind::Scratch(_) => true,
             };
             if held {
+                return Ok(true);
+            }
+        }
+        self.holds_unlisted_files().await
+    }
+
+    /// Whether a slot the metadata names, and [`slots`](Self::slots) leaves out, still has files.
+    async fn holds_unlisted_files(&self) -> WorkspaceResult<bool> {
+        let inner = self.inner();
+        let mut named: Vec<(String, PathBuf)> = inner
+            .read_slot_metas(&self.run)
+            .await?
+            .iter()
+            .filter(|meta| !matches!(meta, SlotMeta::Reference(_)) && is_slot_name(meta.dir()))
+            .map(|meta| {
+                let dir = meta.dir().to_owned();
+                let path = inner.slot_path(&self.run, &dir);
+                (dir, path)
+            })
+            .collect();
+        if let Some(meta) = inner.read_meta(&self.run).await? {
+            let loc = RepoRef::new(&meta.url, &meta.base_branch).locate()?;
+            let path = inner.legacy_target(&self.run, &loc).path;
+            named.push((slot_name(&loc.name), path));
+        }
+        let listed = self.slots().await?;
+        for (dir, path) in named {
+            if !listed.iter().any(|slot| slot.path == path) && has_entries(&path).await? {
+                tracing::warn!(run = %self.run, %dir, "a slot whose git data cannot be used still has files: it is kept");
                 return Ok(true);
             }
         }
@@ -1071,6 +1101,17 @@ impl RunWorkspace {
         let mine = inner.read_slot_metas(&self.run).await?;
         let legacy = inner.read_meta(&self.run).await?;
         let mut names = self.taken_names(&mine, legacy.as_ref()).await?;
+        // The note is written before the files move: one with no files is a move that stopped there.
+        for meta in &mine {
+            if let SlotMeta::Scratch(m) = meta
+                && m.conversation.as_deref() == Some(conversation)
+                && lstat_if_exists(&inner.slot_path(&self.run, &m.dir))
+                    .await?
+                    .is_none()
+            {
+                names.remove(&m.dir);
+            }
+        }
         let mut seq = mine.iter().map(SlotMeta::seq).max().unwrap_or(0);
         let mut moved = Vec::new();
         for meta in theirs {
@@ -1667,6 +1708,19 @@ fn validate_scratch_dir(dir: &str) -> WorkspaceResult<()> {
              ending in .git"
         )))
     }
+}
+
+/// Whether `path` is a directory itself (not a link to one) with something in it.
+async fn has_entries(path: &Path) -> WorkspaceResult<bool> {
+    if !lstat_if_exists(path)
+        .await?
+        .is_some_and(|found| found.is_dir())
+    {
+        return Ok(false);
+    }
+    let cannot = |e| WorkspaceError::io(format!("cannot list {}", path.display()), e);
+    let mut entries = tokio::fs::read_dir(path).await.map_err(cannot)?;
+    Ok(entries.next_entry().await.map_err(cannot)?.is_some())
 }
 
 /// What is at `path`, without following a link; `None` when there is nothing.
