@@ -940,7 +940,7 @@ mod session_instructions_tests {
             .skill_catalog(Fixed)
             .prompt_tail("Child sessions guide.")
             .build();
-        let root = agent.system_for(None).expect("a prompt");
+        let root = agent.system_for("m", None).expect("a prompt");
         assert!(root.starts_with("You are the coder."), "{root}");
         assert!(root.contains("catalog: alpha, beta"), "{root}");
         assert!(root.ends_with("Child sessions guide."), "{root}");
@@ -949,7 +949,7 @@ mod session_instructions_tests {
             "instructions": "Answer in one paragraph."
         }))
         .expect("a config");
-        let out = agent.system_for(Some(&config)).expect("a prompt");
+        let out = agent.system_for("m", Some(&config)).expect("a prompt");
         // ADR 0044's prefix: everything the root's prompt holds before the catalog is the
         // session's too, unchanged, and only the catalog differs after it.
         let before_catalog = root
@@ -1080,5 +1080,34 @@ mod own_model_tests {
         other.model_switch = state.model_switch.clone();
         assert_eq!(agent.live_model(&other).alias, "lite");
         assert!(!agent.on_own_model(&other));
+    }
+}
+
+/// The system prompt of each model (ADR 0120).
+mod model_prompt_tests {
+    use super::*;
+
+    #[test]
+    fn a_run_that_changes_its_model_reads_the_prompt_of_that_model() {
+        let model: DynModel = Arc::new(adam_model::MockModel::new());
+        let built = |prompts| {
+            LlmAgent::builder("a", Arc::clone(&model), "qwen3.5-9b")
+                .instructions("You are the coder.")
+                .model_prompts(prompts)
+                .build()
+        };
+        let agent = built(adam_model::ModelPrompts::built_in());
+        let of = |alias: &str| agent.system_for(alias, None).expect("a prompt");
+        assert!(of("qwen3.5-9b").starts_with("You are the coder."));
+        assert_ne!(of("qwen3.5-9b"), of("kimi-k3.1-pro"));
+        // A model with no file reads the agent's own prompt.
+        let plain = built(adam_model::ModelPrompts::off());
+        let own = plain.system_for("qwen3.5-9b", None).expect("a prompt");
+        assert_eq!(of("a-model-nobody-named"), own);
+        // What the prompt adds is counted before the first summary.
+        assert_eq!(
+            agent.fixed_chars() - plain.fixed_chars(),
+            of("qwen3.5-9b").chars().count() - own.chars().count()
+        );
     }
 }

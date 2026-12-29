@@ -57,6 +57,7 @@ pub struct BoundDef {
     model_parking: Option<ModelParking>,
     approval_limit: Option<Duration>,
     switch_confirm: Option<adam_model::SwitchConfirm>,
+    model_prompts: adam_model::ModelPrompts,
     urgency_policy: Option<adam_model::UrgencyPolicy>,
     admission: Option<DynAdmission>,
     session_limits: SessionLimits,
@@ -137,6 +138,7 @@ impl BoundDef {
             model_parking: None,
             approval_limit: None,
             switch_confirm: None,
+            model_prompts: adam_model::ModelPrompts::built_in(),
             urgency_policy: None,
             admission: None,
             session_limits,
@@ -296,6 +298,15 @@ impl BoundDef {
     #[must_use]
     pub fn model_switch_confirm(mut self, confirm: adam_model::SwitchConfirm) -> Self {
         self.switch_confirm = Some(confirm);
+        self
+    }
+
+    /// The system prompt of each model ([`LlmAgentBuilder::model_prompts`], ADR 0120): the
+    /// deployment's `MODEL_PROMPTS`. Without it the library's own collection
+    /// ([`adam_model::ModelPrompts::built_in`]).
+    #[must_use]
+    pub fn model_prompts(mut self, prompts: adam_model::ModelPrompts) -> Self {
+        self.model_prompts = prompts;
         self
     }
 
@@ -489,6 +500,7 @@ impl BoundDef {
                         .as_deref(),
                     node.tail.as_deref(),
                 )
+                .map(|system| self.model_prompts.render(&alias, system))
                 .unwrap_or_default(),
                 compaction_prompt: node.compaction.clone(),
                 tools: {
@@ -1109,6 +1121,7 @@ impl BoundDef {
             .max_parallel(self.parallel_of(node))
             .reasoning_effort(effort)
             .compaction(compaction)
+            .model_prompts(self.model_prompts.clone())
             .model_choices(choices);
         // The skills catalog and the session tools' guide are rendered per run, after the folder's
         // text (ADR 0054 slice 7): the loop composes them, with a session's selection when it has

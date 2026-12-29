@@ -122,6 +122,7 @@ fn each_key_alone_in_a_file_equals_its_variable_alone() {
         ("MODEL_WIRE", "chat"),
         ("MODEL_PARK_LIMIT", "2h"),
         ("MODEL_SWITCH_CONFIRM", "off"),
+        ("MODEL_PROMPTS", "off"),
         ("MODEL_URGENCY_CEILING", "deferred"),
         ("MODEL_URGENCY_DEFERRED_ORDER", "off-peak-first"),
         ("MODEL_URGENCY_FALLBACK", "fail"),

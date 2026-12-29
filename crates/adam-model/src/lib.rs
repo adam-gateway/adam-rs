@@ -93,6 +93,7 @@ mod error;
 mod jobs;
 mod mock;
 mod mock_jobs;
+mod model_prompts;
 mod own_model;
 mod peak;
 mod profiles;
@@ -116,6 +117,7 @@ pub use error::ModelError;
 pub use jobs::{JobId, JobKey, JobPoll, JobScope, ModelJobs};
 pub use mock::{MockModel, RecordedCall};
 pub use mock_jobs::MockJobs;
+pub use model_prompts::{ModelPrompt, ModelPrompts, Sections};
 pub use own_model::{MAX_OWN_MODEL_NAME, OWN_MODEL_PREFIX, is_own_model_alias};
 pub use peak::{OffPeakClient, PeakHours, PeakHoursError};
 pub use profiles::{

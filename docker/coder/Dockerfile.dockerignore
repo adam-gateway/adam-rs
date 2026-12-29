@@ -13,3 +13,5 @@ dev
 # Crate READMEs are compiled in as rustdoc (`#![doc = include_str!("../README.md")]`).
 !crates/*/README.md
 !bin/*/README.md
+# The system prompt of each model, compiled in by crates/adam-model/src/model_prompts.rs.
+!crates/adam-model/prompts/*.md

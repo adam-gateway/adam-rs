@@ -37,6 +37,7 @@ pub struct LlmAgentBuilder {
     pub(super) urgency_policy: UrgencyPolicy,
     pub(super) job_poll: Duration,
     pub(super) switch_confirm: adam_model::SwitchConfirm,
+    pub(super) model_prompts: adam_model::ModelPrompts,
     pub(super) fallback: Option<ModelBinding>,
     pub(super) choices: Vec<ModelBinding>,
     pub(super) admission: Option<DynAdmission>,
@@ -484,6 +485,15 @@ impl LlmAgentBuilder {
         self
     }
 
+    /// The system prompt of each model (ADR 0120): the agent's whole prompt goes through the one that
+    /// names the model of the call, so a run that continues on another model reads that model's. None by
+    /// default: an agent built by hand sends its own words.
+    #[must_use]
+    pub fn model_prompts(mut self, prompts: adam_model::ModelPrompts) -> Self {
+        self.model_prompts = prompts;
+        self
+    }
+
     /// How the step of a tool call reports what the tool was given and what it answered: the
     /// arguments on the report that starts the step, the result (or the error) on the one that ends
     /// it, each scrubbed by [`StepIo::redact`] and then cut to the contract's bounds (4 KiB in, 8 KiB
@@ -630,7 +640,8 @@ impl LlmAgentBuilder {
             instructions.as_deref(),
             fixed_catalog.as_deref(),
             self.tail.as_deref(),
-        );
+        )
+        .map(|system| self.model_prompts.render(&self.model_alias, system));
         let fixed_chars = fixed_system.as_deref().map_or(0, |s| s.chars().count())
             + serde_json::to_string(&shown).map_or(0, |s| s.chars().count());
         let model = crate::gate::admitted(self.model, self.admission.as_ref(), &self.name);
@@ -668,6 +679,7 @@ impl LlmAgentBuilder {
             urgency_policy: self.urgency_policy,
             job_poll: self.job_poll,
             switch_confirm: self.switch_confirm,
+            model_prompts: self.model_prompts,
             fallback: self.fallback,
             choices: self.choices.into(),
             images_cache: Arc::new(Cell::new(ImageCache::new())),

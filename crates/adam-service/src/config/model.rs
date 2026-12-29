@@ -46,6 +46,10 @@ pub struct ModelConfig {
     /// parks the run on a question, `off` tells and goes on. Given to every agent
     /// (`LlmAgentBuilder::model_switch_confirm`).
     pub switch_confirm: adam_model::SwitchConfirm,
+    /// `MODEL_PROMPTS`: the system prompt of each model (ADR 0120): `built-in` (the default), `off`, or
+    /// a folder whose files come before the built-in ones. Given to every agent
+    /// (`LlmAgentBuilder::model_prompts`).
+    pub prompts: adam_model::ModelPrompts,
     /// `MODEL_URGENCY_CEILING`, `MODEL_URGENCY_FALLBACK`, `MODEL_URGENCY_RETENTION`: what a model
     /// call may wait for and what to do when its client cannot serve it (ADR 0098, slice D1). The
     /// default asks nothing of a call: [`adam_model::UrgencyPolicy::default`]. Read at startup and
@@ -166,6 +170,7 @@ impl std::fmt::Debug for ModelConfig {
         debug
             .field("park_limit", &self.park_limit)
             .field("switch_confirm", &self.switch_confirm)
+            .field("prompts", &self.prompts)
             .field("urgency", &self.urgency)
             .field("background_window", &self.background_window)
             .field("batch", &self.batch)
@@ -323,6 +328,7 @@ impl ModelConfig {
             ca_roots: parse_ca_file(&get, problems),
             park_limit: parse_park_limit(&get("MODEL_PARK_LIMIT"), problems),
             switch_confirm: parse_switch_confirm(&get("MODEL_SWITCH_CONFIRM"), problems),
+            prompts: parse_prompts(&get("MODEL_PROMPTS"), problems),
             urgency,
             background_window,
             batch,

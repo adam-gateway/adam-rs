@@ -6,6 +6,7 @@
 | [Extensions](../reference/extensions.md) | every extension URI a card can list |
 | [A busy model](../reference/model-busy.md) | a gateway answers `429` with a wait |
 | [Environment variables](../reference/environment.md) | every variable of binaries, stack and tests |
+| [Model prompts](../reference/model-prompts.md) | the system prompt of each model, and its file |
 | [Agent files and `#[tool]`](../reference/agent-files.md) | folder layout, formats, skills, MCP, the macro |
 | [Hook programs](../reference/hooks-protocol.md) | `adam-hooks/1`: the JSON lines on stdio |
 | [The chart](../../deploy/coder/README.md) | every Helm value of the coder |

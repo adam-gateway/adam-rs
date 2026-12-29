@@ -306,6 +306,8 @@ pub struct CoderSettings {
     pub model_parking: adam_llm_agent::ModelParking,
     /// Whether a run asks before it switches model, gateway or wire (`MODEL_SWITCH_CONFIRM`, ADR 0097).
     pub model_switch_confirm: adam_model::SwitchConfirm,
+    /// The system prompt of each model (`MODEL_PROMPTS`, ADR 0120).
+    pub model_prompts: adam_model::ModelPrompts,
     /// What every agent's model calls may wait for (`MODEL_URGENCY_*`, ADR 0098): the ceiling, the
     /// fallback and the retention policy.
     pub model_urgency: adam_model::UrgencyPolicy,
@@ -390,6 +392,7 @@ impl CoderSettings {
             max_parallel_tool_calls: adam_llm_agent::DEFAULT_MAX_PARALLEL,
             model_parking: adam_llm_agent::ModelParking::default(),
             model_switch_confirm: adam_model::SwitchConfirm::default(),
+            model_prompts: adam_model::ModelPrompts::built_in(),
             model_urgency: adam_model::UrgencyPolicy::default(),
             memory: None,
             admission: None,

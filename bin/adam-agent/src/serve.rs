@@ -153,6 +153,7 @@ pub async fn serve(
             parking: ModelParking::new(worker.model.park_limit)
                 .when_unreachable(worker.model.parks_when_unreachable()),
             switch_confirm: worker.model.switch_confirm,
+            model_prompts: worker.model.prompts.clone(),
             urgency: worker.model.urgency,
             // The number the card is served under: the folder's `limits.max_inline_upload_bytes`,
             // else `UPLOADS_INLINE_MAX_BYTES`, else 10 MiB.

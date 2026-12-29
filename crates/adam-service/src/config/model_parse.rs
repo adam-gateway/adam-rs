@@ -617,6 +617,18 @@ pub(super) fn parse_switch_confirm(
     })
 }
 
+/// `MODEL_PROMPTS` (ADR 0120): `built-in` (also unset), `off` or a folder. A folder or a file that
+/// cannot be read is a startup problem, never a silent fallback to other words.
+pub(super) fn parse_prompts(
+    raw: &Option<String>,
+    problems: &mut Vec<String>,
+) -> adam_model::ModelPrompts {
+    adam_model::ModelPrompts::from_setting(raw.as_deref()).unwrap_or_else(|found| {
+        problems.extend(found.iter().map(|one| format!("MODEL_PROMPTS: {one}")));
+        adam_model::ModelPrompts::built_in()
+    })
+}
+
 /// `MODEL_URGENCY_CEILING`, `MODEL_URGENCY_FALLBACK` and `MODEL_URGENCY_RETENTION` (ADR 0098):
 /// each a word, unset meaning the default of [`adam_model::UrgencyPolicy`]; any other word is a
 /// startup problem, never a silent fallback to a call that waits (or does not).
