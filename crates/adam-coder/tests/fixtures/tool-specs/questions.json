@@ -20,10 +20,6 @@
         "items": {
           "type": "object",
           "properties": {
-            "id": {
-              "type": "string",
-              "pattern": "^[A-Za-z0-9_.:-]{1,64}$"
-            },
             "kind": {
               "enum": [
                 "single",
@@ -36,7 +32,6 @@
             },
             "prompt": {
               "type": "string",
-              "minLength": 1,
               "maxLength": 200,
               "description": "The question in one plain line"
             },
@@ -55,13 +50,8 @@
               "items": {
                 "type": "object",
                 "properties": {
-                  "id": {
-                    "type": "string",
-                    "pattern": "^[A-Za-z0-9_.:-]{1,64}$"
-                  },
                   "label": {
                     "type": "string",
-                    "minLength": 1,
                     "maxLength": 120,
                     "description": "A few words"
                   },
@@ -72,7 +62,6 @@
                   },
                   "code": {
                     "type": "string",
-                    "minLength": 1,
                     "maxLength": 2048,
                     "description": "The lines it stands for"
                   },
@@ -89,8 +78,7 @@
                       "type": "object",
                       "properties": {
                         "sha256": {
-                          "type": "string",
-                          "pattern": "^[0-9a-f]{64}$"
+                          "type": "string"
                         },
                         "caption": {
                           "type": "string"

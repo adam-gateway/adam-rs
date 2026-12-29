@@ -87,21 +87,21 @@ struct Args {
 
 const DESCRIPTION: &str = "Ask the person and wait for the answers: only when you cannot go on without them, or for consent before something that cannot be undone. Ask everything in ONE call. Never write the options in your reply text. Keep `prompt` short; the detail goes in `description`, and a sensible default gets `recommended: true`. `kind` is `single` (pick one, or write an own answer; a yes or no is this), `multiple`, `text` (only for what the person alone can write), `number`, `date` (YYYY-MM-DD) or `file`. `single` and `multiple` need `options`. Put a limit in its member (`max: 2` for \"pick up to 2\"): one that only a text names is not enforced. You get a short summary back; after Not now, carry on without the answers.";
 
+/// What the model is offered. It is short, because every model call carries it: the `id`s it may give
+/// are not named (they are made when left out), and what a set may hold is checked when it is asked.
 fn parameters() -> Value {
-    let id = json!({"type": "string", "pattern": "^[A-Za-z0-9_.:-]{1,64}$"});
     let option = json!({
         "type": "object",
         "properties": {
-            "id": id,
-            "label": {"type": "string", "minLength": 1, "maxLength": limits::MAX_LABEL_CHARS, "description": "A few words"},
+            "label": {"type": "string", "maxLength": limits::MAX_LABEL_CHARS, "description": "A few words"},
             "description": {"type": "string", "maxLength": limits::MAX_OPTION_DESCRIPTION_CHARS, "description": "What it means or costs"},
-            "code": {"type": "string", "minLength": 1, "maxLength": limits::MAX_CODE_BYTES, "description": "The lines it stands for"},
+            "code": {"type": "string", "maxLength": limits::MAX_CODE_BYTES, "description": "The lines it stands for"},
             "recommended": {"type": "boolean", "description": "The default you suggest, one at most"},
             "attachments": {
                 "type": "array", "minItems": 1, "maxItems": limits::MAX_ATTACHMENTS_PER_OPTION,
                 "description": "Files you uploaded in this conversation",
                 "items": {"type": "object", "properties": {
-                    "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+                    "sha256": {"type": "string"},
                     "caption": {"type": "string"}},
                     "required": ["sha256"]}}
         },
@@ -117,9 +117,8 @@ fn parameters() -> Value {
                 "items": {
                     "type": "object",
                     "properties": {
-                        "id": id,
                         "kind": {"enum": ["single", "multiple", "text", "number", "date", "file"]},
-                        "prompt": {"type": "string", "minLength": 1, "maxLength": limits::MAX_PROMPT_CHARS, "description": "The question in one plain line"},
+                        "prompt": {"type": "string", "maxLength": limits::MAX_PROMPT_CHARS, "description": "The question in one plain line"},
                         "description": {"type": "string", "description": "Why you ask (Markdown)"},
                         "required": {"type": "boolean", "description": "true by default"},
                         "options": {"type": "array", "minItems": limits::MIN_OPTIONS, "maxItems": limits::MAX_OPTIONS, "items": option, "description": "single, multiple"},

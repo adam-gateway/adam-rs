@@ -24,9 +24,6 @@ pub const INSTRUCTION: &str = "The tool calls of one reply may run at the same t
     `\"after_previous\": true` when it must start only after every call before it in the reply has \
     finished.";
 
-/// The description of the injected property.
-const DESCRIPTION: &str = "Wait for the earlier calls of this reply.";
-
 /// Whether the top level of `parameters` is an object schema we can add a property to: `type` is
 /// `"object"`, or there is no `type` and `properties` is an object.
 fn is_object_schema(parameters: &Value) -> bool {
@@ -45,7 +42,8 @@ pub(crate) fn has_own(spec: &ToolSpec) -> bool {
         .is_some_and(|properties| properties.contains_key(AFTER_PREVIOUS))
 }
 
-/// Give every tool of `specs` the optional property (when `inject`) and return the names of the tools
+/// Give every tool of `specs` the optional property (when `inject`), with no description, since every
+/// tool has it and [`INSTRUCTION`] says once what it does, and return the names of the tools
 /// whose own schema has one, which are left as they are. A schema that is not an object is left alone
 /// too: that tool is ordered by its class only.
 pub(crate) fn prepare(specs: &mut [ToolSpec], inject: bool) -> Vec<String> {
@@ -61,10 +59,7 @@ pub(crate) fn prepare(specs: &mut [ToolSpec], inject: bool) -> Vec<String> {
         if let Some(parameters) = spec.parameters.as_object_mut() {
             let properties = parameters.entry("properties").or_insert_with(|| json!({}));
             if let Some(properties) = properties.as_object_mut() {
-                properties.insert(
-                    AFTER_PREVIOUS.to_owned(),
-                    json!({"type": "boolean", "description": DESCRIPTION}),
-                );
+                properties.insert(AFTER_PREVIOUS.to_owned(), json!({"type": "boolean"}));
             }
         }
     }
