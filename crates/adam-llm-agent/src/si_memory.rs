@@ -310,10 +310,13 @@ impl Tool for SiRecord {
             provenance = provenance.person(person.as_str()).agent(agent);
         }
         let draft = AttemptDraft::new(root_cause, attempt.clone(), provenance);
-        let draft = match optional_text(&args, "remedy") {
-            Ok(Some(remedy)) => draft.remedy(remedy),
-            Ok(None) => draft,
+        let remedy = match optional_text(&args, "remedy") {
+            Ok(remedy) => remedy,
             Err(why) => return Ok(ToolOutput::error(why)),
+        };
+        let draft = match &remedy {
+            Some(remedy) => draft.remedy(remedy.clone()),
+            None => draft,
         };
         let draft = match optional_text(&args, "rationale") {
             Ok(Some(rationale)) => draft.rationale(rationale),
@@ -335,11 +338,7 @@ impl Tool for SiRecord {
                         scope,
                     );
                 }
-                Ok(ToolOutput::text(format!(
-                    "recorded: {} now holds {} attempt(s)",
-                    problem.root_cause,
-                    problem.attempts.len()
-                )))
+                Ok(ToolOutput::text(kept(&problem, remedy.as_deref())))
             }
             Err(error) => Err(refuse(error)),
         }
@@ -367,15 +366,27 @@ fn refuse(error: MemoryError) -> ToolError {
     }
 }
 
+/// What a write answers. A person reads it too, under the step in their chat, so it says what was
+/// saved in plain words and no count of attempts.
+fn kept(problem: &Problem, remedy: Option<&str>) -> String {
+    // The store may have scrubbed the text, so the answer repeats what it holds, not what was sent.
+    let held = problem
+        .attempts
+        .iter()
+        .map(|attempt| attempt.remedy.as_str())
+        .find(|held| Some(*held) == remedy);
+    match held {
+        Some(remedy) => format!("Saved: {}\nWhat to do: {remedy}", problem.root_cause),
+        None => format!("Saved: {}", problem.root_cause),
+    }
+}
+
 /// The problems as text: bounded by the store's own limits, so a page is never unbounded.
 fn render(problems: &[Problem]) -> String {
     if problems.is_empty() {
-        return "no problem recorded in this scope yet".to_owned();
+        return "No lesson is saved here yet.".to_owned();
     }
-    let mut out = format!(
-        "{} problem(s) in this scope, freshest first:",
-        problems.len()
-    );
+    let mut out = format!("Saved lessons, newest first ({}):", problems.len());
     for problem in problems {
         out.push_str("\n\n- ");
         out.push_str(&problem.root_cause);
@@ -395,7 +406,7 @@ fn render(problems: &[Problem]) -> String {
                     out.push_str(" | observed: ");
                     out.push_str(&observation.detail);
                 }
-                None => out.push_str(" | not observed yet"),
+                None => out.push_str(" | not checked yet"),
             }
         }
     }
@@ -525,7 +536,26 @@ mod tests {
             text.contains("the build resolves its dependencies"),
             "{text}"
         );
-        assert!(text.contains("not observed yet"), "{text}");
+        assert!(text.contains("not checked yet"), "{text}");
+    }
+
+    /// The answer to a write is read by the person as well: what was saved, and no count.
+    #[tokio::test]
+    async fn a_write_says_in_plain_words_what_it_saved() {
+        let handle = handle(memory());
+        let args = json!({
+            "root_cause": "The answers were too long.",
+            "remedy": "Answer in two sentences.",
+        });
+        let said = record(&handle, "call-1", args).await.expect("a record");
+        assert_eq!(
+            said.content,
+            "Saved: The answers were too long.\nWhat to do: Answer in two sentences."
+        );
+        let bare = record(&handle, "call-2", json!({ "root_cause": "It rained." }))
+            .await
+            .expect("a record");
+        assert_eq!(bare.content, "Saved: It rained.");
     }
 
     /// A text that still holds a secret is refused, nothing is stored, and the run goes on: the
@@ -552,7 +582,7 @@ mod tests {
         .await
         .expect("a readable memory");
         assert!(
-            read.content.contains("no problem recorded"),
+            read.content.contains("No lesson is saved here yet"),
             "{}",
             read.content
         );
@@ -576,7 +606,7 @@ mod tests {
         .await
         .expect("a readable memory");
         assert!(
-            read.content.contains("1 problem(s)"),
+            read.content.contains("newest first (1)"),
             "a retried call opens no second problem: {}",
             read.content
         );
