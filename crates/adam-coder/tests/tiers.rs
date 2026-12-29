@@ -1768,6 +1768,97 @@ async fn a_repository_is_renamed_to_a_valid_new_name_and_the_new_address_is_gran
     assert_eq!(notes.renamed_repos.len(), 1);
 }
 
+/// A rig at `bypass` whose host creates for the organisation `acme` and remembers what it renamed
+/// and deleted, in a conversation whose person named `acme/fib` and `acme/fob`.
+async fn changing_rig() -> (Rig, Arc<common::CreatingHost>, Arc<MemoryCodeHost>) {
+    let changes = Arc::new(MemoryCodeHost::new());
+    let dyn_host: DynCodeHost = changes.clone();
+    let (fx, host) = Fixture::new()
+        .await
+        .hosted_by(dyn_host)
+        .creating(&["acme"], &["acme"], None);
+    let rig = Rig::new(fx);
+    rig.tier(AccessTier::Bypass).await;
+    rig.say("work on acme/fib and acme/fob").await;
+    (rig, host, changes)
+}
+
+/// Each call must reach the host: the answer of an earlier one is not true any more.
+#[tokio::test]
+async fn a_repository_deleted_and_made_again_is_really_made_and_really_deleted() {
+    let (rig, host, changes) = changing_rig().await;
+    for round in 1..=2 {
+        let made = rig
+            .call("create_repository", json!({"owner": "acme", "name": "fib"}))
+            .await
+            .unwrap();
+        assert!(!made.is_error, "{}", made.content);
+        assert_eq!(host.created().len(), round, "made in round {round}");
+        let gone = rig
+            .call(
+                "delete_repository",
+                json!({"repo": "acme/fib", "confirm": "acme/fib"}),
+            )
+            .await
+            .unwrap();
+        assert!(!gone.is_error, "{}", gone.content);
+        assert_eq!(changes.deletions().len(), round, "deleted in round {round}");
+    }
+}
+
+#[tokio::test]
+async fn a_name_a_rename_gave_up_can_be_taken_and_given_up_again() {
+    let (rig, host, changes) = changing_rig().await;
+    let rename = |from: &'static str, to: &'static str| {
+        rig.call(
+            "rename_repository",
+            json!({"repo": format!("acme/{from}"), "new_name": to}),
+        )
+    };
+    let create = || rig.call("create_repository", json!({"owner": "acme", "name": "fib"}));
+    assert!(!create().await.unwrap().is_error);
+    // There, back, and there again.
+    for (n, (from, to)) in [("fib", "fob"), ("fob", "fib"), ("fib", "fob")]
+        .into_iter()
+        .enumerate()
+    {
+        let out = rename(from, to).await.unwrap();
+        assert!(
+            out.content.starts_with(&format!("Renamed to acme/{to}")),
+            "{}",
+            out.content
+        );
+        assert_eq!(changes.renames().len(), n + 1, "{from} to {to}");
+    }
+    // The first name is free: a repository is made there, and it can be renamed too.
+    assert!(!create().await.unwrap().is_error);
+    assert_eq!(host.created().len(), 2);
+    rename("fib", "fab").await.unwrap();
+    assert_eq!(changes.renames().len(), 4);
+}
+
+/// Which repositories the run only reads is in the workspace's files. While they cannot be read,
+/// the merge may be into one of those.
+#[tokio::test]
+async fn nothing_is_merged_while_the_workspace_cannot_be_read() {
+    let rig = Rig::new(Fixture::new().await);
+    rig.tier(AccessTier::Bypass).await;
+    let meta = rig.fx.root.join("meta").join(rig.ctx.run_id().to_string());
+    std::fs::create_dir_all(&meta).unwrap();
+    std::fs::write(meta.join("design.json"), "{").unwrap();
+    let out = rig
+        .call(
+            "merge_pull_request",
+            json!({"repo": "octo/widgets", "number": 7}),
+        )
+        .await;
+    let Err(ToolError::Permanent(why)) = out else {
+        panic!("{out:?}");
+    };
+    assert!(why.contains("is not valid metadata"), "{why}");
+    assert!(rig.requests("PUT").await.is_empty());
+}
+
 // ---------------------------------------------------------------------------- creating
 
 /// A rig for a GitHub App installed on `accounts`, with no `CREATE_REPO_OWNERS`, whose host creates
