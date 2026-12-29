@@ -1,5 +1,59 @@
 # Changelog
 
+## [0.57.0](https://github.com/vymalo/another-adam-rs/compare/v0.56.0...v0.57.0) (2026-12-29)
+
+
+### ⚠ BREAKING CHANGES
+
+* **engine:** a local agent whose definition names the tool `run` does not start: name `run_command`. `adam_code_tools::find::search_files` takes one more argument, `context`.
+
+### Features
+
+* **engine:** a smaller first request for the local agent, and fewer refused edits ([#1184](https://github.com/vymalo/another-adam-rs/issues/1184)) ([e2c0679](https://github.com/vymalo/another-adam-rs/commit/e2c06797eb76deb86dfc9603d68547c4c5ba4138))
+* **llm-agent:** a value the model put in quotes is read as what the tool takes ([#1178](https://github.com/vymalo/another-adam-rs/issues/1178)) ([00fbac0](https://github.com/vymalo/another-adam-rs/commit/00fbac071ed0fd9616e5c48488b5311c6961e430))
+* **local-agent:** the agent is told of the skills in the person's folder ([#1170](https://github.com/vymalo/another-adam-rs/issues/1170)) ([f562fce](https://github.com/vymalo/another-adam-rs/commit/f562fce64b0654245ad405dd69ca8a27b3a5e1b0))
+* **memory:** an erased conversation takes its lessons along ([#1181](https://github.com/vymalo/another-adam-rs/issues/1181)) ([54009f9](https://github.com/vymalo/another-adam-rs/commit/54009f966691c7990c542c7cc1c8561fc0c26c0f))
+* **model:** each model reads the agent's prompt inside a prompt of its own ([#1171](https://github.com/vymalo/another-adam-rs/issues/1171)) ([abdbfb9](https://github.com/vymalo/another-adam-rs/commit/abdbfb9bbae1698746b7f1092d5fe672717f6ee0))
+* **model:** only DeepSeek keeps words of its own, the others did not earn theirs ([#1185](https://github.com/vymalo/another-adam-rs/issues/1185)) ([daa4df3](https://github.com/vymalo/another-adam-rs/commit/daa4df31fbc5d5417f144840507f05c92e48c502))
+* **plugin:** the host may approve a helper's call in the person's place ([#1179](https://github.com/vymalo/another-adam-rs/issues/1179)) ([6b99443](https://github.com/vymalo/another-adam-rs/commit/6b99443b493e553c09227e0843c22d33e756db5d))
+* **plugin:** the host may work before it approves a helper's call ([#1180](https://github.com/vymalo/another-adam-rs/issues/1180)) ([b880343](https://github.com/vymalo/another-adam-rs/commit/b8803434ad79cce4d989da3778e61fafad957d23))
+
+
+### Bug Fixes
+
+* **code-tools:** a patch may end with the marks of another patch format ([#1175](https://github.com/vymalo/another-adam-rs/issues/1175)) ([5c729d6](https://github.com/vymalo/another-adam-rs/commit/5c729d6b596ef171d4c74b2468f6b710e89ff353))
+* **coder:** a repository made, renamed or deleted twice reaches the host each time ([#1177](https://github.com/vymalo/another-adam-rs/issues/1177)) ([3f67f84](https://github.com/vymalo/another-adam-rs/commit/3f67f840c9c772f3ca26ebb1b8930c36b6f0f719))
+* **deps:** clear the known vulnerabilities that have a fix ([#1172](https://github.com/vymalo/another-adam-rs/issues/1172)) ([82d66bd](https://github.com/vymalo/another-adam-rs/commit/82d66bd0be6a9e8dde43bd5b6850495a37607caa))
+* **github:** a request to slow down is waited for, not a refused credential ([#1165](https://github.com/vymalo/another-adam-rs/issues/1165)) ([45afbfa](https://github.com/vymalo/another-adam-rs/commit/45afbfa00b89f52584473c6838129b0faec8d6c5))
+* **llm-agent:** a tool's fields reach the model in the order the tool declares them ([#1174](https://github.com/vymalo/another-adam-rs/issues/1174)) ([4a2410d](https://github.com/vymalo/another-adam-rs/commit/4a2410d1af343460fe91fcca0a34dbdda0453e53))
+* **store-sqlite:** a waiting call nobody polls does not stop the store ([#1168](https://github.com/vymalo/another-adam-rs/issues/1168)) ([2789cea](https://github.com/vymalo/another-adam-rs/commit/2789ceadd01079d0bfdf6fa4e88458f5af41ca48))
+
+
+### Documentation
+
+* **site:** the sidebar lists how to tune a model's prompt ([#1173](https://github.com/vymalo/another-adam-rs/issues/1173)) ([05df01d](https://github.com/vymalo/another-adam-rs/commit/05df01dba0ad4f441aa92fda5aca1d003e6bb07d))
+
+
+### Tests
+
+* **agent:** an erased chat takes its lessons along, end to end ([#1182](https://github.com/vymalo/another-adam-rs/issues/1182)) ([221caf9](https://github.com/vymalo/another-adam-rs/commit/221caf9baa9022897139cafe45b539606d3f3c85))
+* **store-sqlite:** the unpolled call's test takes an answer that is there at once ([#1186](https://github.com/vymalo/another-adam-rs/issues/1186)) ([db70cf4](https://github.com/vymalo/another-adam-rs/commit/db70cf45c647661afd7547702b85b569583db9f7))
+* the expected tool specs follow the shorter texts ([#1188](https://github.com/vymalo/another-adam-rs/issues/1188)) ([1e5d105](https://github.com/vymalo/another-adam-rs/commit/1e5d105715342528d9b99a9c13c869437fbadb1e))
+
+
+### Continuous Integration
+
+* a download that a busy host refuses once is tried again ([#1176](https://github.com/vymalo/another-adam-rs/issues/1176)) ([205d745](https://github.com/vymalo/another-adam-rs/commit/205d745bb2722bc269e3ffeda7c4084c65d171fe))
+
+
+### Chores
+
+* **deploy:** bump coder to sha-221caf9 ([976d72e](https://github.com/vymalo/another-adam-rs/commit/976d72ec208cb4aec5e7686ca0b3d4ea73614ea6))
+* **deploy:** bump coder to sha-2789cea ([60211b4](https://github.com/vymalo/another-adam-rs/commit/60211b448aa2e301b6e8ef055d69865ae06909e1))
+* **deploy:** bump coder to sha-3f67f84 ([4f00879](https://github.com/vymalo/another-adam-rs/commit/4f008797e1e404619ab7aa567d72a76e3e5bd8f5))
+* **deploy:** bump coder to sha-db70cf4 ([93930e9](https://github.com/vymalo/another-adam-rs/commit/93930e9edb2d2b7794a1b502e13c03cba8488658))
+* **deploy:** bump coder to sha-e43e89c ([58c5820](https://github.com/vymalo/another-adam-rs/commit/58c5820425fc5c906101110ee0fd81c5abfad774))
+
 ## [0.56.0](https://github.com/vymalo/another-adam-rs/compare/v0.55.0...v0.56.0) (2026-12-29)
 
 
