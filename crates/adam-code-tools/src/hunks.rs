@@ -222,19 +222,20 @@ impl Target {
     }
 }
 
-/// `patch` with the numbers of every hunk written from the files of `root`, when a hunk has none;
-/// `None` when git can be given the patch as it is (every hunk is numbered, or a file is one this
-/// cannot read: git says what is wrong with it).
+/// `patch` with the numbers of every hunk written from the files of `root`, when a hunk has none, or
+/// `always`; `None` when git can be given the patch as it is (every hunk is numbered, or a file is one
+/// this cannot read: git says what is wrong with it).
 ///
 /// # Errors
 ///
 /// Why a hunk has no place, for the model.
-pub(crate) fn placed(root: &SlotDir, patch: &str) -> Result<Option<String>, String> {
+pub(crate) fn placed(root: &SlotDir, patch: &str, always: bool) -> Result<Option<String>, String> {
     let lines: Vec<&str> = patch.lines().collect();
     // Only a header before which a file was named is one: a line of a body starts with its sign.
-    if !lines
-        .iter()
-        .any(|line| matches!(header(line), Some(Header::Bare(_))))
+    if !always
+        && !lines
+            .iter()
+            .any(|line| matches!(header(line), Some(Header::Bare(_))))
     {
         return Ok(None);
     }
@@ -303,7 +304,17 @@ mod tests {
     fn a_numbered_patch_is_gits() {
         let (_dir, root) = dir(&[("a", "1\n2\n")]);
         let patch = "--- a/a\n+++ b/a\n@@ -1,2 +1,2 @@\n 1\n-2\n+3\n";
-        assert_eq!(placed(&root, patch).unwrap(), None);
+        assert_eq!(placed(&root, patch, false).unwrap(), None);
+    }
+
+    #[test]
+    fn wrong_numbers_are_written_again_when_asked() {
+        let (_dir, root) = dir(&[("a", "1\n2\n")]);
+        let patch = "--- a/a\n+++ b/a\n@@ -9,7 +9,7 @@\n-2\n+3\n";
+        assert_eq!(
+            placed(&root, patch, true).unwrap().unwrap(),
+            "--- a/a\n+++ b/a\n@@ -2,1 +2,1 @@\n-2\n+3\n"
+        );
     }
 
     #[test]
@@ -311,7 +322,7 @@ mod tests {
         let (_dir, root) = dir(&[("a", "1\n2\n3\n4\n5\n6\n"), ("b", "x\n")]);
         let patch = "--- a/a\n+++ b/a\n@@\n 2\n+two and a half\n 3\n@@\n-5\n\n--- a/b\n+++ b/b\n@@\n-x\n+y\n";
         assert_eq!(
-            placed(&root, patch).unwrap().unwrap(),
+            placed(&root, patch, false).unwrap().unwrap(),
             "--- a/a\n+++ b/a\n@@ -2,2 +2,3 @@\n 2\n+two and a half\n 3\n@@ -5,1 +5,0 @@\n-5\n\
              --- a/b\n+++ b/b\n@@ -1,1 +1,1 @@\n-x\n+y\n"
         );
@@ -320,13 +331,18 @@ mod tests {
     #[test]
     fn a_hunk_that_fits_twice_is_refused_and_the_line_of_its_header_settles_it() {
         let (_dir, root) = dir(&[("a", "fn one\n  go\nfn two\n  go\n")]);
-        let refused = placed(&root, "--- a/a\n+++ b/a\n@@\n-  go\n+  stop\n").unwrap_err();
+        let refused = placed(&root, "--- a/a\n+++ b/a\n@@\n-  go\n+  stop\n", false).unwrap_err();
         assert!(refused.contains("lines 2, 4"), "{refused}");
-        let settled = placed(&root, "--- a/a\n+++ b/a\n@@ fn two\n-  go\n+  stop\n").unwrap();
+        let settled = placed(
+            &root,
+            "--- a/a\n+++ b/a\n@@ fn two\n-  go\n+  stop\n",
+            false,
+        )
+        .unwrap();
         assert!(settled.unwrap().contains("@@ -4,1 +4,1 @@"));
-        let nowhere = placed(&root, "--- a/a\n+++ b/a\n@@\n-  come\n").unwrap_err();
+        let nowhere = placed(&root, "--- a/a\n+++ b/a\n@@\n-  come\n", false).unwrap_err();
         assert!(nowhere.contains("nothing was changed"), "{nowhere}");
-        let bare = placed(&root, "--- a/a\n+++ b/a\n@@\n+new\n").unwrap_err();
+        let bare = placed(&root, "--- a/a\n+++ b/a\n@@\n+new\n", false).unwrap_err();
         assert!(bare.contains("only added lines"), "{bare}");
     }
 
@@ -334,13 +350,13 @@ mod tests {
     fn the_file_keeps_its_line_endings_and_its_open_end() {
         let (_dir, root) = dir(&[("a", "1  \r\n2\r\n"), ("b", "x\ny")]);
         assert_eq!(
-            placed(&root, "--- a/a\n+++ b/a\n@@\n 1\n-2\n+3\n")
+            placed(&root, "--- a/a\n+++ b/a\n@@\n 1\n-2\n+3\n", false)
                 .unwrap()
                 .unwrap(),
             "--- a/a\n+++ b/a\n@@ -1,2 +1,2 @@\n 1  \r\n-2\r\n+3\r\n"
         );
         assert_eq!(
-            placed(&root, "--- a/b\n+++ b/b\n@@\n y\n+z\n")
+            placed(&root, "--- a/b\n+++ b/b\n@@\n y\n+z\n", false)
                 .unwrap()
                 .unwrap(),
             "--- a/b\n+++ b/b\n@@ -2,1 +2,2 @@\n-y\n\\ No newline at end of file\n+y\n+z\n"

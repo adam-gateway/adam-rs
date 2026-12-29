@@ -10,8 +10,8 @@ pub(super) use adam_code_tools::find::search_files_in;
 
 use super::{Outcome, ToolEnv};
 
-/// List one directory of your worktree (not recursive), sorted; a directory ends in /, a link in
-/// @. Names are shown escaped (\n, \t, \\ and \xNN for other control or non-UTF-8 bytes).
+/// List one directory of your worktree, sorted; a directory ends in /, a link in @. In a small
+/// repository the files of the directories below are listed too. Names are shown escaped (\n, \t, \\ and \xNN for other control or non-UTF-8 bytes).
 /// Example: {"path":"src"}
 #[tool(
     label = "List a directory",

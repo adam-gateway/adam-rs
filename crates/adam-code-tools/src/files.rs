@@ -1433,6 +1433,9 @@ const MAX_LISTED: usize = 40;
 
 /// The flag of the second reading of a patch ([`apply_in`]).
 const RECOUNT: &str = "--recount";
+/// `git apply`: take a hunk with no line after its change where its numbers say. Without it git wants
+/// such a hunk at the end of the file. For a patch whose numbers this crate wrote from the file.
+const PLACED: &str = "--unidiff-zero";
 
 /// Why a patch was not applied.
 #[derive(Debug)]
@@ -1554,8 +1557,8 @@ fn summary_has_link(summary: &str) -> bool {
 struct Plan {
     /// The files it changes.
     paths: Vec<String>,
-    /// Whether it must be applied with `--recount`.
-    recount: bool,
+    /// The flag it was read with, and must be applied with.
+    reading: Option<&'static str>,
 }
 
 /// Read `patch` the way `git apply` does and check everything about it that does not need the
@@ -1563,13 +1566,9 @@ struct Plan {
 ///
 /// `PatchError::Unreadable` is git saying it cannot read or apply the patch (the one thing
 /// `--recount` may cure); `PatchError::Refused` is a rule of ours, which no flag changes.
-async fn plan(at: &GitAt, patch: &str, recount: bool) -> Result<Plan, PatchError> {
+async fn plan(at: &GitAt, patch: &str, reading: Option<&'static str>) -> Result<Plan, PatchError> {
     let with = |flags: &[&'static str]| -> Vec<&'static str> {
-        let mut all = flags.to_vec();
-        if recount {
-            all.push(RECOUNT);
-        }
-        all
+        flags.iter().copied().chain(reading).collect()
     };
     let listed = git_apply(at, &with(&["--numstat", "-z"]), patch).await?;
     if !listed.success {
@@ -1606,7 +1605,19 @@ async fn plan(at: &GitAt, patch: &str, recount: bool) -> Result<Plan, PatchError
             clipped(&check.stderr)
         )));
     }
-    Ok(Plan { paths, recount })
+    Ok(Plan { paths, reading })
+}
+
+/// [`crate::hunks::placed`] off the runtime's threads: it reads files.
+async fn placed(
+    at: &GitAt,
+    patch: &str,
+    always: bool,
+) -> Result<Result<Option<String>, String>, PatchError> {
+    let (root, patch) = (std::sync::Arc::clone(at.root()), patch.to_owned());
+    tokio::task::spawn_blocking(move || crate::hunks::placed(&root, &patch, always))
+        .await
+        .map_err(|e| PatchError::Git(io::Error::other(e)))
 }
 
 /// Check `patch` and apply it in `root`; the files it changed.
@@ -1634,28 +1645,36 @@ async fn apply_in(at: &GitAt, patch: &str) -> Result<Vec<String>, PatchError> {
         ));
     }
     // A hunk with no line numbers is placed by its own lines first: git wants the numbers.
-    let placed = {
-        let (root, patch) = (std::sync::Arc::clone(at.root()), patch.to_owned());
-        tokio::task::spawn_blocking(move || crate::hunks::placed(&root, &patch))
-            .await
-            .map_err(|e| PatchError::Git(io::Error::other(e)))?
-            .map_err(PatchError::Refused)?
+    let mut placed = placed(at, patch, false)
+        .await?
+        .map_err(PatchError::Refused)?;
+    let first = match &placed {
+        Some(placed) => plan(at, placed, Some(PLACED)).await,
+        None => plan(at, patch, None).await,
     };
-    let patch = placed.as_deref().unwrap_or(patch);
-    let Plan { paths, recount } = match plan(at, patch, false).await {
+    let Plan { paths, reading } = match first {
         Ok(plan) => plan,
-        Err(PatchError::Unreadable(first)) => match plan(at, patch, true).await {
-            Ok(plan) => plan,
-            Err(PatchError::Git(e)) => return Err(PatchError::Git(e)),
-            // Neither reading works: the first one, as git said it, is the one to act on.
-            Err(_) => return Err(PatchError::Refused(first)),
-        },
+        Err(PatchError::Unreadable(first)) if placed.is_none() => {
+            match plan(at, patch, Some(RECOUNT)).await {
+                Ok(plan) => plan,
+                Err(PatchError::Git(e)) => return Err(PatchError::Git(e)),
+                // Its numbers may be wrong where its lines are right.
+                Err(_) => {
+                    placed = self::placed(at, patch, true).await?.unwrap_or(None);
+                    match &placed {
+                        Some(placed) => plan(at, placed, Some(PLACED)).await.ok(),
+                        None => None,
+                    }
+                    // No reading works: the first one, as git said it, is the one to act on.
+                    .ok_or(PatchError::Refused(first))?
+                }
+            }
+        }
+        Err(PatchError::Unreadable(first)) => return Err(PatchError::Refused(first)),
         Err(e) => return Err(e),
     };
-    let mut flags = vec!["--whitespace=nowarn"];
-    if recount {
-        flags.push(RECOUNT);
-    }
+    let patch = placed.as_deref().unwrap_or(patch);
+    let flags: Vec<&str> = ["--whitespace=nowarn"].into_iter().chain(reading).collect();
     let applied = git_apply(at, &flags, patch).await?;
     if !applied.success {
         return Err(PatchError::Refused(format!(
@@ -3066,5 +3085,28 @@ mod apply_sandbox_tests {
             3,
             "all three went through the server: {ran:?}"
         );
+    }
+
+    /// Models leave out the lines after a change. Git alone takes such a hunk only at a file's end.
+    #[tokio::test]
+    async fn a_hunk_with_no_line_after_its_change_is_applied_where_its_lines_are() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("a"), "1\n2\n3\n4\n5\n6\n").unwrap();
+        fs::write(dir.path().join("b"), "x\ny\nz\n").unwrap();
+        let at = GitAt::plain(dir.path());
+        for patch in [
+            // One file's hunks are bare, the other's numbered.
+            "--- a/a\n+++ b/a\n@@\n 1\n-2\n+two\n@@\n-5\n--- a/b\n+++ b/b\n@@ -1,2 +1,2 @@\n x\n-y\n+why\n",
+            // All are numbered, and wrong.
+            "--- a/a\n+++ b/a\n@@ -1,7 +1,7 @@\n 1\n-two\n+2\n@@ -9,2 +9,2 @@\n 4\n+5\n--- a/b\n+++ b/b\n@@ -2 +2 @@\n-why\n+y\n",
+        ] {
+            let Ok(paths) = apply_in(&at, patch).await else {
+                panic!("{patch}")
+            };
+            assert_eq!(paths, ["a", "b"]);
+        }
+        let read = |name: &str| fs::read_to_string(dir.path().join(name)).unwrap();
+        assert_eq!(read("a"), "1\n2\n3\n4\n5\n6\n");
+        assert_eq!(read("b"), "x\ny\nz\n");
     }
 }

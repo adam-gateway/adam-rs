@@ -444,6 +444,27 @@ fn list_in(
     })
 }
 
+/// The most files of the directories below that a listing names too, and the most bytes of them.
+const BELOW_FILES: usize = 200;
+const BELOW_BYTES: usize = 8 * 1024;
+
+/// The files in the directories below `rel`, for the start of a listing: in a small project one call
+/// then shows where everything is. `None` where git does not say what is ignored, where there are too
+/// many, and where there are none.
+async fn below(at: &GitAt, rel: &Path) -> Option<String> {
+    let listed = gitcli::list_files_within(at, rel, BELOW_FILES, BELOW_BYTES)
+        .await
+        .ok()?;
+    let depth = rel.components().count();
+    let deeper: Vec<String> = listed
+        .iter()
+        .filter(|path| path.iter().filter(|b| **b == b'/').count() > depth)
+        .map(|path| paging::escape_item_name(path))
+        .collect();
+    (!deeper.is_empty())
+        .then(|| format!("In the directories here:\n{}\n\nHere:\n", deeper.join("\n")))
+}
+
 /// The tool `list_files` over `ws`. Its description is the caller's own declaration (the coder's
 /// `tools::find`).
 pub async fn list_files(
@@ -471,10 +492,17 @@ pub async fn list_files(
     let root = Arc::clone(place.root());
     let stop = Arc::new(AtomicBool::new(false));
     let dir = path.clone();
+    let whole = offset.is_none() && limit.is_none();
     let work = async {
-        tokio::task::spawn_blocking(move || list_in(&root, path.as_deref(), offset, limit))
-            .await
-            .map_err(|e| format!("the listing was interrupted: {e}"))?
+        let (at, scoped) = (place.git(), path.clone());
+        let (text, rel) = tokio::task::spawn_blocking(move || {
+            let text = list_in(&root, path.as_deref(), offset, limit)?;
+            Ok::<_, String>((text, scope(&root, scoped.as_deref())?))
+        })
+        .await
+        .map_err(|e| format!("the listing was interrupted: {e}"))??;
+        let below = if whole { below(at, &rel).await } else { None };
+        Ok(below.unwrap_or_default() + &text)
     };
     match within(DEADLINE, &stop, work).await {
         Ok(text) => with_nested(ws, ctx, &place, dir.as_deref(), Target::Dir, text).await,
@@ -1004,6 +1032,47 @@ mod tests {
         let mut lines: Vec<&str> = page.split('\n').collect();
         lines.pop();
         lines
+    }
+
+    #[tokio::test]
+    async fn a_small_repository_is_listed_with_the_files_below() {
+        let dir = tempfile::tempdir().unwrap();
+        let put = |name: &str| {
+            let path = dir.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "x").unwrap();
+        };
+        put("a.txt");
+        put("src/b.rs");
+        let at = GitAt::plain(dir.path());
+        let below = async |rel: &str| super::below(&at, Path::new(rel)).await;
+        assert_eq!(
+            below("").await,
+            None,
+            "no repository: what is ignored is not known"
+        );
+        let made = std::process::Command::new("git")
+            .args(["init", "-q"])
+            .current_dir(dir.path())
+            .status();
+        assert!(made.unwrap().success());
+        put(".gitignore");
+        std::fs::write(dir.path().join(".gitignore"), "out\n").unwrap();
+        put("src/deep/c.rs");
+        put("out/big.bin");
+        assert_eq!(
+            below("").await.unwrap(),
+            "In the directories here:\nsrc/b.rs\nsrc/deep/c.rs\n\nHere:\n"
+        );
+        assert_eq!(
+            below("src").await.unwrap(),
+            "In the directories here:\nsrc/deep/c.rs\n\nHere:\n"
+        );
+        assert_eq!(below("src/deep").await, None);
+        for n in 0..=BELOW_FILES {
+            put(&format!("many/{n}"));
+        }
+        assert_eq!(below("").await, None);
     }
 
     #[test]
