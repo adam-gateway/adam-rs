@@ -1,5 +1,5 @@
 //! A model whose slots are full: the gateway answered `429` with a `Retry-After`
-//! ([`ModelError::ModelBusy`]). The run waits exactly that long on a timer and asks again, at most
+//! ([`ModelError::ModelBusy`]). The run waits that long on a timer, longer each time, and asks again, at most
 //! `busy_attempts` times and `busy_cap` in all; it asks again for nothing it was not told to wait
 //! for; a cancel ends the wait with no further request; while it waits, its record says so
 //! (`model_wait.busy`), and the answer clears it. A scripted `MockModel`, a `ManualClock` and a real
@@ -186,6 +186,28 @@ async fn a_busy_model_is_waited_for_exactly_then_asked_again() {
         rig.state(run).await.model_wait.is_none(),
         "answered: cleared"
     );
+    rig.stop().await;
+}
+
+/// A gateway whose places are all taken says "1 second" each time. The run waits longer each time, so
+/// it is still there when a long call of its own sub-agents ends, minutes later.
+#[tokio::test]
+async fn a_model_that_stays_busy_is_waited_for_longer_each_time() {
+    let rig = Rig::new(ModelParking::default());
+    let waits = [1, 2, 4, 8, 15, 15, 15, 15];
+    for _ in waits {
+        rig.mock.push_error(busy(Some(1)));
+    }
+    rig.mock.push_text("answered");
+    let run = rig.start().await;
+    for (i, secs) in waits.into_iter().enumerate() {
+        let (_, state) = rig.waiting(run, u32::try_from(i).unwrap() + 1).await;
+        let wait = state.model_wait.unwrap().busy.unwrap();
+        assert_eq!(wait.retry_after_secs, secs, "wait {}", i + 1);
+        rig.clock.advance(Duration::from_secs(secs));
+    }
+    let view = rig.done(run).await;
+    assert_eq!(text_of(&view).as_deref(), Some("answered"));
     rig.stop().await;
 }
 

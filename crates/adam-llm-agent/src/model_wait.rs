@@ -22,12 +22,26 @@ pub const DEFAULT_MODEL_PARK_LIMIT: Duration = Duration::from_secs(24 * 60 * 60)
 /// longer (`Retry-After`) is that long.
 pub const MAX_MODEL_BACKOFF: Duration = Duration::from_secs(15 * 60);
 
-/// The most times a run asks again of a model that answered busy (`429` with a `Retry-After`): 5.
-pub const DEFAULT_MODEL_BUSY_ATTEMPTS: u32 = 5;
+/// The most times a run asks again of a model that answered busy (`429` with a `Retry-After`): 40.
+/// With the growing waits, [`DEFAULT_MODEL_BUSY_CAP`] ends the job first.
+pub const DEFAULT_MODEL_BUSY_ATTEMPTS: u32 = 40;
 
 /// The most time a run spends waiting on a busy model in all, from the first busy answer to the
-/// last wait's end: 2 minutes.
-pub const DEFAULT_MODEL_BUSY_CAP: Duration = Duration::from_secs(120);
+/// last wait's end: 5 minutes. A run whose own sub-agents hold every place waits for one of their
+/// calls to end, and a call that thinks for long takes minutes.
+pub const DEFAULT_MODEL_BUSY_CAP: Duration = Duration::from_secs(5 * 60);
+
+/// The longest wait on a busy model that the run chooses itself: 15 seconds. A gateway that asks for
+/// more is given what it asks.
+pub const MAX_MODEL_BUSY_STEP: Duration = Duration::from_secs(15);
+
+/// The `attempt`-th wait (from 1) on a busy model that asked for `asked`: never less than that, and
+/// at least 1, 2, 4, 8, then [`MAX_MODEL_BUSY_STEP`] seconds. A gateway whose places are all taken
+/// says "in 1 second" each time, without knowing when a call ends.
+pub(crate) fn busy_wait(attempt: u32, asked: Duration) -> Duration {
+    let step = Duration::from_secs(1u64 << attempt.saturating_sub(1).min(4));
+    asked.max(step.min(MAX_MODEL_BUSY_STEP))
+}
 
 /// What a person reads while the run waits on a busy model ([`ModelWait::reason`]).
 pub const BUSY_REASON: &str = "busy, you're in the queue";
@@ -39,7 +53,8 @@ pub struct BusyWait {
     pub attempt: u32,
     /// The most waits a run makes ([`ModelParking::busy_attempts`]).
     pub max_attempts: u32,
-    /// How long this wait is, in whole seconds, rounded up: what the gateway asked.
+    /// How long this wait is, in whole seconds, rounded up: what the gateway asked, or longer when it
+    /// was busy several times in a row.
     pub retry_after_secs: u64,
 }
 
@@ -56,7 +71,7 @@ pub struct ModelParking {
     /// parks (`MODEL_AUTH=injector`), whose gateway may be away for longer than a retry waits.
     pub when_unreachable: bool,
     /// How many times a run asks again of a model that answered busy ([`ModelError::ModelBusy`]
-    /// with a wait), each time after exactly the wait the gateway said. `0` asks again never.
+    /// with a wait), each time after at least the wait the gateway said. `0` asks again never.
     /// [`DEFAULT_MODEL_BUSY_ATTEMPTS`] by default.
     pub busy_attempts: u32,
     /// The most time the waits on a busy model take in all, from the first busy answer: a wait that
@@ -144,7 +159,7 @@ pub struct ModelWait {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub wake_at: Option<Timestamp>,
     /// Present when the wait is for a model that answered busy (`429` with a `Retry-After`): the
-    /// run asks again after exactly the wait, and a front shows "busy, you're in the queue". The
+    /// run asks again after the wait, and a front shows "busy, you're in the queue". The
     /// A2A task is `working` with `adam.wait: "model_busy"` while it lasts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub busy: Option<BusyWait>,
