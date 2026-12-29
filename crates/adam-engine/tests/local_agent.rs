@@ -37,7 +37,7 @@ fn agent() -> AgentDef {
     std::fs::create_dir_all(dir.path().join("agent")).unwrap();
     std::fs::write(
         dir.path().join("agent/instructions.md"),
-        "---\nname: local-agent\ntools: [write_file, read_file, edit_file, apply_patch, run_command, run, list_files, find_files, search_files]\n---\nYou edit files.\n",
+        "---\nname: local-agent\ntools: [write_file, read_file, edit_file, apply_patch, run_command, list_files, find_files, search_files, read_output]\n---\nYou edit files.\n",
     )
     .unwrap();
     AgentDef::from_source(&Dir::new(dir.path()), Strictness::Lenient)
@@ -121,7 +121,7 @@ fn apply_patch_call(id: &str, patch: &str) -> ToolCall {
 fn run_call(id: &str, command: &str) -> ToolCall {
     ToolCall {
         id: id.into(),
-        name: "run".into(),
+        name: "run_command".into(),
         arguments: json!({ "command": command }),
         ..Default::default()
     }
@@ -307,6 +307,74 @@ async fn a_yes_runs_the_command_and_a_refusal_does_not() {
         "the command's file should not exist"
     );
     shutdown(engine_no).await;
+}
+
+/// A file's full name works as its name in the folder does, for a read, a search and a listing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_full_name_inside_the_folder_is_taken() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("src")).unwrap();
+    std::fs::write(dir.path().join("src/a.txt"), "needle\n").unwrap();
+    let full = |rest: &str| dir.path().join(rest).to_str().unwrap().to_owned();
+    let mock = Arc::new(MockModel::new());
+    mock.push_tool_calls(vec![
+        read_call("c1", &full("src/a.txt")),
+        call(
+            "c2",
+            "search_files",
+            json!({"pattern": "needle", "path": full("src")}),
+        ),
+        call("c3", "list_files", json!({"path": full("")})),
+        read_call("c4", "/etc/hostname"),
+    ])
+    .push_text("done");
+    let model: DynModel = mock.clone();
+    let store: DynStore = Arc::new(MemoryStore::new());
+    let engine = Engine::builder(store, agent(), model, "m")
+        .local_agent(dir.path())
+        .start()
+        .await
+        .expect("the engine starts");
+    let turn = engine.send(None, Say::new("look")).await.unwrap();
+    wait_for(&engine, turn.run, RunState::Done).await;
+    let last = mock.requests().last().map(|r| format!("{r:?}")).unwrap();
+    assert!(last.contains("src/a.txt:1:needle"), "{last}");
+    assert_eq!(last.matches("is an absolute path").count(), 1, "{last}");
+    shutdown(engine).await;
+}
+
+/// The id a long command output names is one `read_output` reads, in the same run.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn read_output_reads_what_a_command_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let mock = Arc::new(MockModel::new());
+    mock.push_tool_calls(vec![run_command_call("c1", "seq 1 20000")]);
+    let model: DynModel = mock.clone();
+    let store: DynStore = Arc::new(MemoryStore::new());
+    let engine = Engine::builder(store, agent(), model, "m")
+        .local_agent(dir.path())
+        .start()
+        .await
+        .expect("the engine starts");
+    let turn = engine.send(None, Say::new("count")).await.unwrap();
+    wait_for(&engine, turn.run, RunState::AwaitingApproval).await;
+    let id = adam_engine::adam_llm_agent::output_id(&turn.run.to_string(), "c1");
+    mock.push_tool_calls(vec![call(
+        "c2",
+        "read_output",
+        json!({"id": id, "offset": 9000, "limit": 2}),
+    )])
+    .push_text("done");
+    engine
+        .approve(turn.run, "c1", Decision::Approve)
+        .await
+        .unwrap();
+    wait_for(&engine, turn.run, RunState::Done).await;
+    let last = mock.requests().last().map(|r| format!("{r:?}")).unwrap();
+    assert!(last.contains(&id), "the command names the id: {last}");
+    assert!(last.contains("9000\\n9001\\n[more:"), "{last}");
+    shutdown(engine).await;
 }
 
 // ---------------------------------------------------------------------------
@@ -615,10 +683,10 @@ async fn a_command_that_times_out_on_windows_is_killed_with_its_tree() {
 }
 
 // ---------------------------------------------------------------------------
-// 5e. The hook asks for `run` and a refusal does not run
+// 5e. The hook asks for a command and a refusal does not run
 // ---------------------------------------------------------------------------
 
-/// `run` parks the run on an ask; a yes runs the command and the file appears; a refusal leaves
+/// A command parks the run on an ask; a yes runs the command and the file appears; a refusal leaves
 /// the directory unchanged. Unix only: the command is `touch`.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
@@ -633,7 +701,7 @@ async fn a_run_asks_and_a_refusal_does_not_run() {
     let turn_yes = engine_yes.send(None, Say::new("run it")).await.unwrap();
     let parked_yes = wait_for(&engine_yes, turn_yes.run, RunState::AwaitingApproval).await;
     let approval_yes = parked_yes.approval.as_ref().unwrap();
-    assert_eq!(approval_yes.tool, "run");
+    assert_eq!(approval_yes.tool, "run_command");
     assert!(
         approval_yes.question.contains("touch by_run_yes.txt"),
         "the question names the command: {}",
@@ -804,7 +872,7 @@ async fn list_find_and_search_read_at_once_and_stay_in_the_folder() {
 // 6. Exposed pieces
 // ---------------------------------------------------------------------------
 
-/// `tool_set` lists the eleven tools, in order (`read_output` pages what `run_command` keeps); `plugin` is the asking hook.
+/// `tool_set` lists the ten tools, in order (`read_output` pages what `run_command` keeps); `plugin` is the asking hook.
 #[test]
 fn tool_set_and_plugin_are_exposed() {
     let tool_set = adam_engine::local_agent::tool_set();
@@ -821,7 +889,6 @@ fn tool_set_and_plugin_are_exposed() {
             "edit_file".to_owned(),
             "apply_patch".to_owned(),
             "run_command".to_owned(),
-            "run".to_owned(),
             "read_output".to_owned(),
         ]
     );

@@ -29,7 +29,7 @@
 use crate::access::ToolAccess;
 use adam_cell::Cell;
 use std::borrow::Cow;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::fmt::Write as _;
 use std::io::Cursor;
 use std::sync::Arc;
@@ -148,6 +148,18 @@ pub struct KeptStore(pub Arc<dyn KeptOutputs>);
 impl std::fmt::Debug for KeptStore {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("KeptStore")
+    }
+}
+
+/// Where the tools of a workspace keep, for an agent with no [`KeptStore`]: its other long results
+/// stay in the run's own state, and [`ReadOutput`] looks here for an id that is not there. The
+/// local agent's: the person's folder keeps what a command printed.
+#[derive(Clone)]
+pub struct WorkspaceKept(pub Arc<dyn KeptOutputs>);
+
+impl std::fmt::Debug for WorkspaceKept {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("WorkspaceKept")
     }
 }
 
@@ -815,18 +827,16 @@ impl Tool for ReadOutput {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: READ_OUTPUT.into(),
-            description: "Read a kept output page by page: the output of a command, or a long \
-                          tool result, whose result named its id (o- and 16 hex characters). You \
-                          get its lines, then a last line that says where the next page starts. The \
-                          same id and offset give the same page: a third call in a row with the \
-                          same arguments, after two identical results, is not run. Example: {\"id\":\"o-3f9c2a17b0d4e8a1\",\"offset\":2001}"
+            description: "Read a kept output page by page: a long command output or tool result, \
+                          whose result named its id. The last line says where the next page starts; the \
+                          same call gives the same page."
                 .into(),
             parameters: json!({
                 "type": "object",
                 "properties": {
                     "id": {
                         "type": "string",
-                        "description": "The output id from the result that kept it"
+                        "description": "The id, like o-3f9c2a17b0d4e8a1"
                     },
                     "offset": {
                         "type": "integer",
@@ -867,16 +877,21 @@ impl Tool for ReadOutput {
             Ok(window) => window,
             Err(reason) => return Ok(ToolOutput::error(reason)),
         };
+        let run = ctx.root_run_id().to_string();
         let page = if let Some(store) = ctx.state::<KeptStore>() {
-            let run = ctx.root_run_id().to_string();
             store.0.page(&run, id, offset, limit).await
+        } else if let Some(text) = ctx.kept_text(id) {
+            // A secret the agent learned after the text was kept: scrubbed at read, as the
+            // layer around this tool scrubs its results (no hook: the text as it is).
+            page_of(id, &ctx.scrub(text), offset, limit)
+        } else if let Some(store) = ctx.state::<WorkspaceKept>() {
+            store
+                .0
+                .page(&run, id, offset, limit)
+                .await
+                .map(|page| ctx.scrub(&page))
         } else {
-            match ctx.kept_text(id) {
-                // A secret the agent learned after the text was kept: scrubbed at read, as the
-                // layer around this tool scrubs its results (no hook: the text as it is).
-                Some(text) => page_of(id, &ctx.scrub(text), offset, limit),
-                None => Err(KeptError::NotFound(id.to_owned())),
-            }
+            Err(KeptError::NotFound(id.to_owned()))
         };
         Ok(match page {
             Ok(page) => ToolOutput::text(page),
@@ -885,12 +900,44 @@ impl Tool for ReadOutput {
     }
 }
 
-/// A [`KeptOutputs`] in memory, for tests and for the conformance of the trait.
+/// A [`KeptOutputs`] in memory: for tests, for the conformance of the trait, and for a person's
+/// folder ([`WorkspaceKept`]). It ends with the process.
 #[derive(Default)]
 pub struct MemoryKept {
-    kept: Cell<HashMap<(String, String), String>>,
+    kept: Cell<Held>,
     scrub: Option<Scrub>,
     margin: usize,
+    most: Option<usize>,
+}
+
+/// What a [`MemoryKept`] holds: the texts, and their keys from the oldest to the newest.
+#[derive(Default)]
+struct Held {
+    texts: HashMap<(String, String), String>,
+    order: VecDeque<(String, String)>,
+    bytes: usize,
+}
+
+impl Held {
+    /// Hold `text` under `key` as the newest, then drop the oldest ones until at most `most` bytes
+    /// are held. The newest always stays.
+    fn put(&mut self, key: (String, String), text: String, most: Option<usize>) {
+        self.bytes += text.len();
+        if let Some(old) = self.texts.insert(key.clone(), text) {
+            self.bytes -= old.len();
+            self.order.retain(|held| *held != key);
+        }
+        self.order.push_back(key);
+        while most.is_some_and(|most| self.bytes > most) && self.order.len() > 1 {
+            if let Some(old) = self
+                .order
+                .pop_front()
+                .and_then(|key| self.texts.remove(&key))
+            {
+                self.bytes -= old.len();
+            }
+        }
+    }
 }
 
 type Scrub = Arc<dyn Fn(&str) -> String + Send + Sync>;
@@ -906,6 +953,14 @@ impl MemoryKept {
     #[must_use]
     pub fn with_margin(mut self, longest: usize) -> Self {
         self.margin = longest;
+        self
+    }
+
+    /// Hold at most `bytes` of text: the oldest outputs go first, and the newest always stays. With
+    /// no bound (the default) every output is held until the process ends.
+    #[must_use]
+    pub fn holding_at_most(mut self, bytes: usize) -> Self {
+        self.most = Some(bytes);
         self
     }
 
@@ -945,8 +1000,9 @@ impl KeptOutputs for MemoryKept {
             lines: count_lines(&prepared),
             cut,
         };
+        let key = (run.to_owned(), id.to_owned());
         self.kept
-            .with(|state| state.insert((run.to_owned(), id.to_owned()), prepared.into_owned()));
+            .with(|held| held.put(key, prepared.into_owned(), self.most));
         Ok(info)
     }
 
@@ -960,11 +1016,12 @@ impl KeptOutputs for MemoryKept {
         if !is_output_id(id) {
             return Err(KeptError::Malformed(id.to_owned()));
         }
-        self.kept
-            .with(|kept| match kept.get(&(run.to_owned(), id.to_owned())) {
+        self.kept.with(
+            |held| match held.texts.get(&(run.to_owned(), id.to_owned())) {
                 Some(text) => page_of(id, text, offset, limit),
                 None => Err(KeptError::NotFound(id.to_owned())),
-            })
+            },
+        )
     }
 }
 
@@ -1100,6 +1157,28 @@ pub type KeptMap = BTreeMap<String, String>;
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_bounded_keeper_drops_the_oldest_and_never_the_newest() {
+        let store = MemoryKept::new().holding_at_most(10);
+        let ids: Vec<String> = (0..3).map(|n| output_id("r", &format!("c{n}"))).collect();
+        store.keep("r", &ids[0], "one\n", 0).await.unwrap();
+        store.keep("r", &ids[1], "two\n", 0).await.unwrap();
+        // Kept again, the first is the newest.
+        store.keep("r", &ids[0], "one\n", 0).await.unwrap();
+        store.keep("r", &ids[2], "six\n", 0).await.unwrap();
+        assert!(store.page("r", &ids[0], 1, 10).await.is_ok());
+        assert!(matches!(
+            store.page("r", &ids[1], 1, 10).await,
+            Err(KeptError::NotFound(_))
+        ));
+        store
+            .keep("r", &ids[1], "longer than all of it\n", 0)
+            .await
+            .unwrap();
+        assert!(store.page("r", &ids[1], 1, 10).await.is_ok());
+        assert!(store.page("r", &ids[2], 1, 10).await.is_err());
+    }
 
     #[tokio::test]
     async fn the_memory_keeper_passes_the_conformance() {

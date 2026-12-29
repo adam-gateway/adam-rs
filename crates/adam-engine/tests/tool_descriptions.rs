@@ -128,7 +128,7 @@ async fn no_description_carries_developer_text() {
 }
 
 /// The model reads the time a command gets, so it does not guess: the default and the most, in the
-/// descriptions of both command tools; and nothing of the kind in a run that set none... which says the
+/// description of the command tool; and nothing of the kind in a run that set none... which says the
 /// limit it has.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn the_command_tools_say_how_long_a_command_may_run() {
@@ -136,17 +136,21 @@ async fn the_command_tools_say_how_long_a_command_may_run() {
         builder.local_agent_command_time(Duration::from_secs(30), Duration::from_secs(600))
     })
     .await;
-    for name in ["run_command", "run"] {
-        let spec = long.iter().find(|t| t.name == name).expect("offered");
-        assert!(
-            spec.description.contains("stopped after 30 s")
-                && spec.description.contains("at most 600 s"),
-            "{name}: {}",
-            spec.description
-        );
-    }
+    let spec = long
+        .iter()
+        .find(|t| t.name == "run_command")
+        .expect("offered");
+    assert!(
+        spec.description.contains("stopped after 30 s")
+            && spec.description.contains("at most 600 s"),
+        "{}",
+        spec.description
+    );
     let plain = offered().await;
-    let spec = plain.iter().find(|t| t.name == "run").expect("offered");
+    let spec = plain
+        .iter()
+        .find(|t| t.name == "run_command")
+        .expect("offered");
     assert!(
         spec.description.contains("stopped after 30 s")
             && spec.description.contains("cannot ask for more"),

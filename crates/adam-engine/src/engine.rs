@@ -614,6 +614,8 @@ impl EngineBuilder {
             // The directory the tools read is the same one `EngineBuilder::local_agent` opened;
             // shared through `State<PersonDir>`, which is `Arc<PersonDir>`.
             let time = crate::local_agent::CommandTime::of(&person);
+            // What a command printed is kept by the folder: `read_output` reads it there.
+            let kept = Arc::new(adam_llm_agent::WorkspaceKept(person.kept_outputs()));
             let person: Arc<PersonDir> = Arc::new(person);
             agent
                 .secrets(secrets)
@@ -623,6 +625,7 @@ impl EngineBuilder {
                 .tool_source(ui.screen().requiring_an_offer())
                 .tool_source(time)
                 .tool_source(crate::local_agent::Briefing(Arc::clone(&person)))
+                .state(kept)
                 .state(person)
                 .max_parallel(limits.max_parallel_tools)
                 .model_profiles(profiles)
