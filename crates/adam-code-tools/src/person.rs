@@ -89,6 +89,10 @@ struct ShownTo {
     dirs: BTreeMap<String, String>,
 }
 
+/// The most bytes of command output a [`PersonDir`] holds for `read_output`, over all its runs: the
+/// oldest goes first.
+pub const MAX_HELD_OUTPUT_BYTES: usize = 64 * 1024 * 1024;
+
 type SeenByPlace = Arc<Cell<BTreeMap<PathBuf, Seen>>>;
 
 /// A workspace of a person's own directory: one place, which a tool may write, that a run never
@@ -98,7 +102,7 @@ pub struct PersonDir {
     redactor: Redactor,
     limits: CommandLimits,
     most_timeout: Option<Duration>,
-    kept: MemoryKept,
+    kept: Arc<MemoryKept>,
     seen: SeenByPlace,
     governor: Option<Governor>,
     shown: Cell<Vec<ShownTo>>,
@@ -144,6 +148,7 @@ impl PersonDir {
         // A clone shares the secrets: one added later is scrubbed from what is kept too.
         let scrubber = redactor.clone();
         let kept = MemoryKept::new()
+            .holding_at_most(MAX_HELD_OUTPUT_BYTES)
             .with_margin(redactor.margin())
             .scrubbing(move |text| scrubber.scrub(text).into_owned());
         Ok(Self {
@@ -151,11 +156,18 @@ impl PersonDir {
             redactor,
             limits: DEFAULT_LIMITS,
             most_timeout: None,
-            kept,
+            kept: Arc::new(kept),
             seen: Arc::new(Cell::new(BTreeMap::new())),
             governor: None,
             shown: Cell::new(Vec::new()),
         })
+    }
+
+    /// Where this workspace keeps a long command output, to share with the agent as its
+    /// [`WorkspaceKept`](adam_llm_agent::WorkspaceKept) state: without it `read_output` cannot read
+    /// the ids a command's result names.
+    pub fn kept_outputs(&self) -> Arc<dyn KeptOutputs> {
+        self.kept.clone()
     }
 
     /// The same workspace, whose commands take a seat of `governor`'s pool and run confined by its
@@ -404,7 +416,7 @@ impl CommandWorkspace for PersonDir {
     }
 
     fn kept(&self) -> &dyn KeptOutputs {
-        &self.kept
+        &*self.kept
     }
 
     /// A guard that watches the place **to report it, never to undo it**: a person's directory is

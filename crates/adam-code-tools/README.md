@@ -19,6 +19,7 @@ coder's `tools::{shell, sandbox, access}`, `redact` and `gitcli` re-export this 
 
 A command that ran and failed is a **result** (`is_error` false). `run` marks it `failing_step()`;
 `run_command` only for a timeout, stop, signal or exit 2 and up (exit 1 is often an answer).
+A `PersonDir` holds long command output for `read_output`, at most 64 MiB: share `kept_outputs()` with the agent as its `WorkspaceKept`.
 
 A small slip does not cost a turn: `edit_file` also matches a typed quote, dash or space for a curly one, and gives `new` the line
 endings of a CRLF file; `apply_patch` places a hunk whose header has no numbers (`@@`) by its own lines, and refuses one that fits

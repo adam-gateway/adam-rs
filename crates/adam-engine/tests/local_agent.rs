@@ -37,7 +37,7 @@ fn agent() -> AgentDef {
     std::fs::create_dir_all(dir.path().join("agent")).unwrap();
     std::fs::write(
         dir.path().join("agent/instructions.md"),
-        "---\nname: local-agent\ntools: [write_file, read_file, edit_file, apply_patch, run_command, list_files, find_files, search_files]\n---\nYou edit files.\n",
+        "---\nname: local-agent\ntools: [write_file, read_file, edit_file, apply_patch, run_command, list_files, find_files, search_files, read_output]\n---\nYou edit files.\n",
     )
     .unwrap();
     AgentDef::from_source(&Dir::new(dir.path()), Strictness::Lenient)
@@ -307,6 +307,40 @@ async fn a_yes_runs_the_command_and_a_refusal_does_not() {
         "the command's file should not exist"
     );
     shutdown(engine_no).await;
+}
+
+/// The id a long command output names is one `read_output` reads, in the same run.
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn read_output_reads_what_a_command_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let mock = Arc::new(MockModel::new());
+    mock.push_tool_calls(vec![run_command_call("c1", "seq 1 20000")]);
+    let model: DynModel = mock.clone();
+    let store: DynStore = Arc::new(MemoryStore::new());
+    let engine = Engine::builder(store, agent(), model, "m")
+        .local_agent(dir.path())
+        .start()
+        .await
+        .expect("the engine starts");
+    let turn = engine.send(None, Say::new("count")).await.unwrap();
+    wait_for(&engine, turn.run, RunState::AwaitingApproval).await;
+    let id = adam_engine::adam_llm_agent::output_id(&turn.run.to_string(), "c1");
+    mock.push_tool_calls(vec![call(
+        "c2",
+        "read_output",
+        json!({"id": id, "offset": 9000, "limit": 2}),
+    )])
+    .push_text("done");
+    engine
+        .approve(turn.run, "c1", Decision::Approve)
+        .await
+        .unwrap();
+    wait_for(&engine, turn.run, RunState::Done).await;
+    let last = mock.requests().last().map(|r| format!("{r:?}")).unwrap();
+    assert!(last.contains(&id), "the command names the id: {last}");
+    assert!(last.contains("9000\\n9001\\n[more:"), "{last}");
+    shutdown(engine).await;
 }
 
 // ---------------------------------------------------------------------------
