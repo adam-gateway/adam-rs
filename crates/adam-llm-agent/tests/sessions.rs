@@ -1517,7 +1517,7 @@ mod cases {
         assert!(working.contains("round 1, working"), "{working}");
         assert!(working.contains("report: none yet"), "{working}");
         assert!(
-            working.contains("wait: true"),
+            working.contains("comes to you by"),
             "it says what to do instead of polling"
         );
         assert!(working.ends_with("[end: 0 lines]"));

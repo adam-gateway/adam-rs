@@ -4,7 +4,10 @@
   declares that it reads the workspace (`files`, `commands`) and nothing else. So two in one turn run together. They count
   against `SESSION_MAX_WORKING` and `SESSION_MAX_OPEN` one at a time. Every other session tool runs alone, in
   the model's order.
-- **Starts that wait overlap too.** Neighbouring `subagent_start` calls with `wait: true` start together, at most
+- **A model is not offered `wait`.** A subagent works in the background and its report comes to the run by itself, before its
+  next model call or, when it has nothing else to do, at the end of its turn. `session.wait: true` in a subagent's file
+  still makes a start wait, and a call that names `wait` is still read.
+- **Starts that wait overlap too.** Neighbouring starts that wait start together, at most
   `SESSION_MAX_WORKING` of them, and the run then waits for each in call order. Nothing else of the turn runs before all are
   answered, because a later call may read what a subagent wrote. `after_previous: true` keeps the order. A tool that wraps
   another forwards `Tool::waits_together`, or its starts run one after the other.
