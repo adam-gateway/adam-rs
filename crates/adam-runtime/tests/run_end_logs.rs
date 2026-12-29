@@ -153,7 +153,7 @@ async fn a_run_that_fails_is_warned_once_with_its_class_and_no_content() {
         assert!(failed[0].contains(&id.to_string()), "{failed:?}");
         assert!(failed[0].contains("agent=ends"), "{failed:?}");
         assert!(
-            failed[0].contains(&format!("class=\"{class}\"")),
+            failed[0].contains(&format!("error.type=\"{class}\"")),
             "{how}: {failed:?}"
         );
         assert!(!failed[0].contains("SECRET"), "{failed:?}");

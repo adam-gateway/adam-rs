@@ -1107,13 +1107,14 @@ async fn transition_inner(
     {
         Ok(Some(committed)) => {
             // One line for every run a step ends `failed`. The error's text is not logged: it can
-            // carry an upstream's or a person's words, and the run keeps it.
+            // carry an upstream's or a person's words, and the run keeps it. The class has the name the
+            // log export lets through (`adam_otel::logs::ALLOWED`).
             if committed.status == RunStatus::Failed {
                 let class = next.class.map(class_name);
                 tracing::warn!(
                     run = %run,
                     agent = %committed.agent,
-                    class = class.as_deref().unwrap_or("verdict"),
+                    "error.type" = class.as_deref().unwrap_or("verdict"),
                     "a run ended failed"
                 );
             }
