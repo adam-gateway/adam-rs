@@ -40,6 +40,7 @@ use crate::git::GitAt;
 use crate::governor::Governor;
 use crate::instructions::{self, Shown};
 use crate::output::{OutputDefaults, OutputMode};
+use crate::project_skills;
 use crate::sandbox::Meter;
 use crate::{CodeWorkspace, Intent, Outcome, Place, Redactor, Target};
 
@@ -201,7 +202,7 @@ impl PersonDir {
     /// What an agent is told of the folder before it starts: the system it runs on, whether the
     /// folder is a git repository, and the project's own instructions (`AGENTS.md`, else `CLAUDE.md`,
     /// at the folder's root), scrubbed, cut at [`instructions::ROOT_CAP`] and framed as the folder's
-    /// text. It is read again at each call, so a change of the file is seen.
+    /// text, and the project's skills by name ([`project_skills::listing`]). It is read again at each call, so a change of the file is seen.
     pub async fn briefing(&self) -> String {
         let root = Arc::clone(self.places[0].root());
         let git = self.places[0].path().join(".git");
@@ -209,9 +210,10 @@ impl PersonDir {
             (
                 std::fs::symlink_metadata(git).is_ok(),
                 instructions::find_in(&root, Path::new(""), &instructions::NAMES),
+                project_skills::discover(&root),
             )
         });
-        let Ok((is_git, found)) = read.await else {
+        let Ok((is_git, found, skills)) = read.await else {
             return String::new();
         };
         let mut out = format!(
@@ -229,6 +231,12 @@ impl PersonDir {
                 Shown::Folder,
                 instructions::ROOT_CAP,
             ));
+        }
+        if let Some(listing) =
+            project_skills::listing(&skills, |text| self.redactor.scrub(text).into_owned())
+        {
+            out.push_str("\n\n");
+            out.push_str(&listing);
         }
         out
     }
@@ -650,6 +658,94 @@ mod tests {
 
     fn ctx() -> ToolCtx {
         ToolCtx::detached("guard-test", "c1", Arc::new(NoopSink))
+    }
+
+    /// Writes the skill `name` of `dir` below `base`.
+    fn skill(dir: &Path, base: &str, name: &str, description: &str) {
+        let at = dir.join(base).join(name);
+        std::fs::create_dir_all(&at).unwrap();
+        std::fs::write(
+            at.join("SKILL.md"),
+            format!("---\nname: {name}\ndescription: {description}\n---\nDo it.\n"),
+        )
+        .unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_briefing_names_the_projects_skills_and_the_file_to_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let person = PersonDir::new(dir.path(), [""; 0]).unwrap();
+        assert!(!person.briefing().await.contains("Skills of this project"));
+
+        skill(dir.path(), ".agents/skills", "release", "Cut a release.");
+        skill(dir.path(), ".claude/skills", "release", "Another one.");
+        skill(
+            dir.path(),
+            ".claude/skills",
+            "migrate",
+            "Write a migration.",
+        );
+        let told = person.briefing().await;
+        assert!(
+            told.contains("- release: Cut a release. (`.agents/skills/release/SKILL.md`)"),
+            "{told}"
+        );
+        assert!(
+            told.contains("- migrate: Write a migration. (`.claude/skills/migrate/SKILL.md`)"),
+            "{told}"
+        );
+        assert!(!told.contains("Another one."), "{told}");
+        assert!(!told.contains("Do it."), "{told}");
+    }
+
+    #[tokio::test]
+    async fn many_skills_are_all_named_in_a_bounded_block() {
+        let dir = tempfile::tempdir().unwrap();
+        for i in 0..60 {
+            skill(
+                dir.path(),
+                ".agents/skills",
+                &format!("skill-{i}"),
+                &"what it is for ".repeat(40),
+            );
+        }
+        let told = PersonDir::new(dir.path(), [""; 0])
+            .unwrap()
+            .briefing()
+            .await;
+        for i in 0..60 {
+            assert!(told.contains(&format!("- skill-{i}: ")), "{i}: {told}");
+        }
+        assert!(
+            told.len() < project_skills::LISTING_CAP + 512,
+            "{}",
+            told.len()
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_skill_outside_the_folder_or_with_a_forged_line_does_not_show() {
+        let dir = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        skill(outside.path(), "", "leaves", "Not of this folder.");
+        skill(
+            dir.path(),
+            ".agents/skills",
+            "two",
+            "\"One line.\\n- fake: no\"",
+        );
+        std::os::unix::fs::symlink(
+            outside.path().join("leaves"),
+            dir.path().join(".agents/skills/leaves"),
+        )
+        .unwrap();
+        let told = PersonDir::new(dir.path(), [""; 0])
+            .unwrap()
+            .briefing()
+            .await;
+        assert!(!told.contains("Not of this folder."), "{told}");
+        assert!(told.contains("- two: One line. - fake: no ("), "{told}");
     }
 
     /// Two guards for the same place: the first settles `Unchanged`, the second is refused.

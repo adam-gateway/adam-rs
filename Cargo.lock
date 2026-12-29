@@ -423,6 +423,7 @@ name = "adam-code-tools"
 version = "0.56.0"
 dependencies = [
  "adam-admission-local",
+ "adam-agent-fs",
  "adam-beneath-root",
  "adam-budget",
  "adam-cell",

@@ -12,6 +12,7 @@ cargo test -p adam-store-sqlite
 - `tests/rules.rs`: each rule with raw SQL (so another writer meets it) and through the store. Files of version 1, 2
   and 3 upgrade. The statement budget per operation. Every statement goes through the cache.
 - `tests/schema.rs`: a newer file is refused and untouched, an older upgrades, a non-SQLite file is `Corrupt`.
+- `tests/unpolled.rs`: a waiting call that nobody polls does not stop the calls after it.
 - `tests/baseline.rs` (`#[ignore]`, B1): statements and latency per operation:
   `cargo test -p adam-store-sqlite --test baseline -- --ignored --nocapture` (`ADAM_B1_N` is the count).
 - `tests/fts5.rs`: the bundled SQLite has FTS5 (ranked, prefix, column, snippet queries, `trigram` tokenizer) for the

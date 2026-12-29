@@ -31,6 +31,8 @@
 //! writer. Each change is one `BEGIN IMMEDIATE` transaction; a commit that writes a head, body
 //! rows or blob references does the version check, the rows and the compare-and-swap in that one
 //! transaction. SQLite has no `FOR UPDATE SKIP LOCKED`, which a single process does not need.
+//! A call waits for the connection in a task of its own, so a caller that keeps a call without
+//! polling it does not stop the calls after it.
 //!
 //! # Version
 //!
@@ -62,6 +64,8 @@ use jiff::Timestamp as JiffTimestamp;
 use rusqlite::types::Value;
 use rusqlite::{Connection, ErrorCode, Row, TransactionBehavior, params_from_iter};
 use serde_json::Value as Json;
+use tokio::sync::OwnedMutexGuard;
+use tokio::task::JoinSet;
 use uuid::Uuid;
 
 /// Current schema version written to the `<prefix>meta` table.
@@ -248,6 +252,10 @@ impl SqliteStore {
     }
 
     /// Run `f` on the blocking pool, with the one connection locked.
+    ///
+    /// A call that must wait for the connection waits in a task of its own. The lock is fair: it goes to the call that
+    /// asked first, polled or not. A caller may keep this future and stop polling it (an agent's early tool call does,
+    /// while the turn that started it is written). Its turn in the line would then stop every call after it, for good.
     async fn blocking<T, F>(&self, f: F) -> StoreResult<T>
     where
         T: Send + 'static,
@@ -255,14 +263,27 @@ impl SqliteStore {
     {
         let inner = self.inner.clone();
         let sql = self.sql.clone();
-        let mut conn = Arc::clone(&inner.conn).lock_owned().await;
         let counter = inner.trace.get();
-        tokio::task::spawn_blocking(move || {
-            let _scope = TraceScope::enter(counter);
-            f(&mut conn, &sql)
-        })
-        .await
-        .map_err(StoreError::internal)?
+        let run = move |mut conn: OwnedMutexGuard<Connection>| {
+            tokio::task::spawn_blocking(move || {
+                let _scope = TraceScope::enter(counter);
+                f(&mut conn, &sql)
+            })
+        };
+        if let Ok(conn) = Arc::clone(&inner.conn).try_lock_owned() {
+            return run(conn).await.map_err(StoreError::internal)?;
+        }
+        // Dropping the set aborts the task, so a call dropped while it waits never runs.
+        let mut waiting = JoinSet::new();
+        waiting.spawn(async move { run(Arc::clone(&inner.conn).lock_owned().await).await });
+        match waiting.join_next().await {
+            Some(done) => done
+                .map_err(StoreError::internal)?
+                .map_err(StoreError::internal)?,
+            None => Err(StoreError::internal(std::io::Error::other(
+                "the call has no task",
+            ))),
+        }
     }
 }
 
