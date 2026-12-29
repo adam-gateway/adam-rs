@@ -5286,18 +5286,18 @@ async fn read_files_bounds_its_arguments() {
         .await
         .unwrap();
     assert!(empty.is_error, "{}", empty.content);
-    assert!(empty.content.contains("1 to 16"), "{}", empty.content);
-    let too_many: Vec<String> = (0..17).map(|i| format!("f{i}.txt")).collect();
+    assert!(empty.content.contains("1 to 32"), "{}", empty.content);
+    let too_many: Vec<String> = (0..33).map(|i| format!("f{i}.txt")).collect();
     let out = ReadFiles
         .call(&rig.ctx, json!({"paths": too_many}))
         .await
         .unwrap();
     assert!(!out.is_error, "{}", out.content);
-    assert!(out.content.contains("f15.txt"), "{}", out.content);
-    assert!(!out.content.contains("f16.txt"), "{}", out.content);
+    assert!(out.content.contains("f31.txt"), "{}", out.content);
+    assert!(!out.content.contains("f32.txt"), "{}", out.content);
     assert!(
         out.content.ends_with(
-            "[not read: the last 1 of the paths; one call reads 16, ask for them in another]"
+            "[not read: the last 1 of the paths; one call reads 32, ask for them in another]"
         ),
         "{}",
         out.content

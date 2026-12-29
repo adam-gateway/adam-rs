@@ -26,7 +26,7 @@
 //!   is text) for a model that can see the workspace's images: it is offered after the result, or a
 //!   line says why it is not shown (over 4 MiB, or the deployment's limits).
 //! * A path that is not there names the closest paths `git` lists, when there are any like it.
-//! * `read_files` gives the first page (400 lines or 8 KiB) of 1 to 16 files in one result of at
+//! * `read_files` gives the first page (400 lines or 8 KiB) of 1 to 32 files in one result of at
 //!   most 32 KiB; a file that does not fit, is not there, is binary or is not UTF-8 is one line, and
 //!   the others are still shown.
 //! * The first read below a directory that has project instructions shows them, before the page
@@ -439,7 +439,7 @@ pub async fn read_file(
 // ------------------------------------------------------------------ read_files
 
 /// Most paths one `read_files` call accepts.
-pub const READ_FILES_MAX: usize = 16;
+pub const READ_FILES_MAX: usize = 32;
 /// Most lines of one file's page in a `read_files` result.
 pub const READ_FILES_LINES: u32 = 400;
 /// Most bytes of one file's page in a `read_files` result.
@@ -670,7 +670,7 @@ fn section(name: &str, page: &Paged) -> String {
 pub async fn read_files(
     ws: &dyn CodeWorkspace,
     ctx: &ToolCtx,
-    // Paths relative to the worktree root, in the order to show them (1 to 16)
+    // Paths relative to the worktree root, in the order to show them (1 to 32)
     mut paths: Vec<String>,
     // The slot to read in: its name, or the repository's address. Leave out when the workspace has one.
     repo: Option<String>,

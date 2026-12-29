@@ -238,7 +238,7 @@ pub async fn read_file(
     files::read_file(&*person, ctx, path, offset, limit, None, None, None).await
 }
 
-/// Read up to 16 text files in one call. Shows the first 400 lines or 8 KiB of each, 32 KiB in all, and
+/// Read up to 32 text files in one call. Shows the first 400 lines or 8 KiB of each, 32 KiB in all, and
 /// says where to read on with `read_file`. To see one function in many files, `search_files` with
 /// `context` is shorter.
 #[tool(label = "Read files", icon = "read", parallel = "read", crate = ::adam_llm_agent)]
