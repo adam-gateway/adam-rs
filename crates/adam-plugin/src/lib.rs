@@ -64,6 +64,18 @@ pub struct HookedCall<'a> {
     pub arguments: &'a mut Value,
 }
 
+/// A call of a helper (a run another run started) that a hook asked a person to approve and that no
+/// person can approve, as [`Plugin::approves_for_helper`] sees it.
+pub struct HelperAsk<'a> {
+    /// The id of the main run the helper works for, at any depth: the run a host knows the
+    /// conversation of.
+    pub root_run: &'a str,
+    /// The tool's name, as the helper's model asked for it.
+    pub tool: &'a str,
+    /// The arguments the call would run with, after every hook.
+    pub arguments: &'a Value,
+}
+
 /// What a tool answered, as an `after_tool` hook sees it: the text the model will read, which a
 /// plugin may rewrite in place.
 pub struct HookedText<'a> {
@@ -336,6 +348,16 @@ pub trait Plugin: Send + Sync {
     /// is `false` (a plugin that never asks says nothing); an `Ask` for a tool that was not declared
     /// beside other calls of its reply is refused with "call the tool alone".
     fn asks_about(&self, _tool: &str) -> bool {
+        false
+    }
+
+    /// A hook asked a person to approve a helper's call, and nobody can: whether the host says yes in
+    /// the person's place, by a rule the person set before, such as a mode that never asks about this
+    /// tool. Asked at each such call, so the rule that holds is the one of that moment.
+    ///
+    /// It is asked only for a helper whose main run a person started, only after every hook had its
+    /// say, and never over a [`Decision::Deny`]. The default is `false`: the call is refused.
+    fn approves_for_helper(&self, _ask: &HelperAsk<'_>) -> bool {
         false
     }
 
@@ -631,6 +653,24 @@ impl HookSet {
         self.plugins.iter().any(|plugin| plugin.asks_about(tool))
     }
 
+    /// The first plugin that says yes to a helper's call in the person's place
+    /// ([`Plugin::approves_for_helper`]). A plugin that panics or misses the set's deadline said no.
+    #[must_use]
+    pub fn approves_for_helper(&self, ask: &HelperAsk<'_>) -> Option<&str> {
+        self.plugins
+            .iter()
+            .find(|plugin| {
+                let mut yes = false;
+                guard(plugin.name(), self.limits.deadline, || {
+                    yes = plugin.approves_for_helper(ask);
+                    Ok(Decision::Continue)
+                })
+                .is_ok()
+                    && yes
+            })
+            .map(|plugin| plugin.name())
+    }
+
     /// Runs every plugin's `before_tool` in order, until one denies or stops.
     ///
     /// A [`Decision::Act`] ends the set like any other decision: the action is the first one asked
@@ -796,6 +836,38 @@ mod tests {
             self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
             Ok(Decision::Continue)
         }
+    }
+
+    struct Answers(fn() -> bool);
+
+    impl Plugin for Answers {
+        fn name(&self) -> &str {
+            "answers"
+        }
+
+        fn approves_for_helper(&self, _ask: &HelperAsk<'_>) -> bool {
+            (self.0)()
+        }
+    }
+
+    #[test]
+    fn a_helpers_call_is_refused_unless_a_plugin_says_yes() {
+        let ask = HelperAsk {
+            root_run: "r",
+            tool: "write_file",
+            arguments: &Value::Null,
+        };
+        let says = |answers: fn() -> bool| {
+            HookSet::new()
+                .with(Arc::new(Counter(std::sync::atomic::AtomicUsize::new(0))))
+                .with(Arc::new(Answers(answers)))
+                .approves_for_helper(&ask)
+                .map(str::to_owned)
+        };
+        assert_eq!(HookSet::new().approves_for_helper(&ask), None);
+        assert_eq!(says(|| false), None);
+        assert_eq!(says(|| panic!("no answer")), None);
+        assert_eq!(says(|| true).as_deref(), Some("answers"));
     }
 
     #[test]

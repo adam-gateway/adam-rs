@@ -883,6 +883,9 @@ impl HookDecision {
     pub const TOOL_AFTER: &str = "tool.after";
     /// The point where a person's message is about to reach a model (ADR 0050, decision 9).
     pub const MESSAGE_RECEIVED: &str = adam_plugin::MESSAGE_RECEIVED;
+    /// The call runs. Recorded only for a helper's call the host approved in the person's place
+    /// ([`Plugin::approves_for_helper`](adam_plugin::Plugin::approves_for_helper)).
+    pub const CONTINUE: &str = "continue";
     /// The call is refused, and the reason is its result.
     pub const DENY: &str = "deny";
     /// A person is asked first (ADR 0050, decision 12, slice H8). A record written since H8 says

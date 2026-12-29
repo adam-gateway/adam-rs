@@ -110,6 +110,20 @@ pub(super) fn tool_approvable(ctx: &Ctx, state: &Conversation) -> bool {
     approvable(ctx, state) && !crate::approval::asked_by_an_agent(&state.context)
 }
 
+/// The main run a helper works for, when a person started that run: the host may then approve the
+/// helper's calls in their place ([`adam_plugin::Plugin::approves_for_helper`]). `None` for a main
+/// run, for a run nobody answers and for one another agent is behind.
+pub(super) fn helper_of(
+    root_run: Option<RunId>,
+    conversation_id: Option<&str>,
+    context: Option<&Map<String, Value>>,
+) -> Option<RunId> {
+    root_run.filter(|_| {
+        !is_unattended(conversation_id, context)
+            && !context.is_some_and(crate::approval::asked_by_an_agent)
+    })
+}
+
 /// Whether nobody answers a run: a firing of a schedule (its conversation is under
 /// `adam.schedule:`), or a child of one (its context carries `adam_runtime::UNATTENDED_CONTEXT_KEY`,
 /// which the scheduler sets and children inherit).
@@ -132,4 +146,29 @@ pub(super) fn is_session_tool(name: &str) -> bool {
         name,
         SUBAGENT_START | SUBAGENT_SEND | SUBAGENT_READ | SUBAGENT_CLOSE
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+    use crate::conversation::CALLER_CONTEXT_KEY;
+
+    #[test]
+    fn the_host_answers_only_for_a_helper_of_a_run_a_person_started() {
+        let root = RunId::new();
+        let of =
+            |root, conversation, context: Value| helper_of(root, conversation, context.as_object());
+        assert_eq!(of(Some(root), Some("me:chat"), json!({})), Some(root));
+        assert_eq!(helper_of(Some(root), None, None), Some(root));
+        // The main run itself, a firing of a schedule, a child of one, and another agent's message.
+        assert_eq!(of(None, Some("me:chat"), json!({})), None);
+        let firing = format!("{}x", adam_runtime::SCHEDULE_CONVERSATION_PREFIX);
+        assert_eq!(of(Some(root), Some(&firing), json!({})), None);
+        let unattended = json!({ adam_runtime::UNATTENDED_CONTEXT_KEY: true });
+        assert_eq!(of(Some(root), Some("me:chat"), unattended), None);
+        let agent = json!({ CALLER_CONTEXT_KEY: { "caller": "other" } });
+        assert_eq!(of(Some(root), Some("me:chat"), agent), None);
+    }
 }
