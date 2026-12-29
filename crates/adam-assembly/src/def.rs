@@ -1497,13 +1497,16 @@ impl Walk<'_> {
                 tools.push((tool.spec().name, tool));
             }
             let member_names = members.clone();
-            let defs = vec![crate::groups::Group::new(
-                adam_llm_agent::SI_MEMORY_GROUP,
-                "What this agent has already learnt here: the problems it met, the remedies it \
-                 tried, what it predicted and what it saw. Call `si_recall` before solving \
-                 something that looks familiar; `si_record` writes what you learn.",
-                members,
-            )];
+            let defs = vec![
+                crate::groups::Group::new(
+                    adam_llm_agent::SI_MEMORY_GROUP,
+                    "What you learnt in earlier conversations: what people asked you to keep, the \
+                     problems you met and what helped. Loading it reads it to you. `si_record` \
+                     adds to it.",
+                    members,
+                )
+                .opening_with(adam_llm_agent::SI_RECALL),
+            ];
             let groups = Arc::new(crate::groups::Groups::bind(&origin, defs, &tools)?);
             let loaders = groups.loader_tools();
             si_tools = member_names

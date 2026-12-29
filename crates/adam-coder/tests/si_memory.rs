@@ -172,8 +172,8 @@ async fn a_run_records_a_problem_and_recalls_it() {
             .any(|n| n == "si_recall"),
         "loaded"
     );
-    assert!(last.contains("recorded: the lockfile was stale"), "{last}");
-    assert!(last.contains("1 problem(s) in this scope"), "{last}");
+    assert!(last.contains("Saved: the lockfile was stale"), "{last}");
+    assert!(last.contains("newest first (1)"), "{last}");
     assert!(last.contains("regenerate it with cargo update"), "{last}");
     assert!(
         std::fs::read_dir(tmp.path()).unwrap().next().is_some(),

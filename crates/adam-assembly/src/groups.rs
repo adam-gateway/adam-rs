@@ -65,6 +65,9 @@ pub struct Group {
     /// The MCP server whose `when` made this group, if it came from one: its name is the group's
     /// name, and its note is the server's own words (labelled in a compaction's recap).
     pub server: Option<String>,
+    /// The member a load calls at once, with no arguments, so that its answer is in the load's
+    /// result ([`Group::opening_with`]).
+    pub opens_with: Option<String>,
 }
 
 impl Group {
@@ -79,6 +82,7 @@ impl Group {
             keywords: Vec::new(),
             members,
             server: None,
+            opens_with: None,
         }
     }
 
@@ -98,6 +102,15 @@ impl Group {
     #[must_use]
     pub fn with_keywords(mut self, keywords: Vec<String>) -> Self {
         self.keywords = keywords;
+        self
+    }
+
+    /// A load of the group also calls its `member`, with no arguments, and its result holds what
+    /// the member answered. For a group whose point is what one tool reads: a small model that
+    /// loaded the tools took the load for the reading, and answered from nothing.
+    #[must_use]
+    pub fn opening_with(mut self, member: impl Into<String>) -> Self {
+        self.opens_with = Some(member.into());
         self
     }
 
@@ -158,6 +171,28 @@ pub struct Groups {
     groups: Vec<Group>,
     /// The spec of every member, by name: what a load appends.
     specs: Vec<(String, ToolSpec)>,
+    /// The tool a load of a group calls, by the group's name ([`Group::opening_with`]).
+    openers: Vec<(String, Opener)>,
+}
+
+/// The member a load calls at once.
+#[derive(Clone)]
+struct Opener(DynTool);
+
+impl std::fmt::Debug for Opener {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Opener").finish_non_exhaustive()
+    }
+}
+
+/// What `opener` answers, as the end of a load's result. The load stands whatever it answers: the
+/// tool is there from the next call, and the model can ask again.
+async fn opened(opener: &Opener, member: &str, ctx: &ToolCtx) -> String {
+    let answer = match opener.0.call(ctx, json!({})).await {
+        Ok(output) => output.content,
+        Err(error) => format!("it could not be read: {error}"),
+    };
+    format!("\nWhat `{member}` answers now, already read for you:\n{answer}")
 }
 
 impl Groups {
@@ -173,6 +208,7 @@ impl Groups {
     ) -> Result<Self, Error> {
         let mut groups: Vec<Group> = Vec::new();
         let mut specs: Vec<(String, ToolSpec)> = Vec::new();
+        let mut openers: Vec<(String, Opener)> = Vec::new();
         for mut group in defs {
             if !name_fits(&group.name) {
                 return Err(Error::GroupName {
@@ -244,10 +280,23 @@ impl Groups {
                 // Nothing this agent may load: no loader, so its existence is not revealed.
                 continue;
             }
+            // A member the agent was not given is not called for it either.
+            group.opens_with = group
+                .opens_with
+                .filter(|member| group.members.contains(member));
+            if let Some(member) = &group.opens_with
+                && let Some((_, tool)) = given.iter().find(|(name, _)| name == member)
+            {
+                openers.push((group.name.clone(), Opener(Arc::clone(tool))));
+            }
             groups.push(group);
         }
         groups.sort_by(|a, b| a.name.cmp(&b.name));
-        Ok(Self { groups, specs })
+        Ok(Self {
+            groups,
+            specs,
+            openers,
+        })
     }
 
     /// The loaders of the groups the agent can offer, in name order, before the task is read: the
@@ -273,6 +322,7 @@ impl Groups {
                 let name = group.loader();
                 let tool: DynTool = Arc::new(GroupLoader {
                     group: group.clone(),
+                    opener: self.opener(group).cloned(),
                 });
                 (name, tool)
             })
@@ -288,6 +338,14 @@ impl Groups {
     /// keywords.
     fn is_loaded(&self, group: &Group, ctx: &SourceCtx) -> bool {
         group.matches(ctx.task()) || ctx.loaded().iter().any(|one| one.loader == group.loader())
+    }
+
+    /// The tool a load of `group` calls.
+    fn opener(&self, group: &Group) -> Option<&Opener> {
+        self.openers
+            .iter()
+            .find(|(name, _)| *name == group.name)
+            .map(|(_, opener)| opener)
     }
 
     /// The spec of `member`, if it is one of the group's tools this agent has.
@@ -499,6 +557,7 @@ impl ToolSource for Groups {
 /// The fixed `load__group__<name>` tool of one group.
 pub(crate) struct GroupLoader {
     group: Group,
+    opener: Option<Opener>,
 }
 
 /// The loader's description: the group's name and short note, never a member count, so the tool
@@ -569,6 +628,11 @@ impl Tool for GroupLoader {
         if !self.group.note.is_empty() {
             text.push('\n');
             text.push_str(&self.group.note);
+        }
+        if let (Some(opener), Some(member)) = (&self.opener, &self.group.opens_with)
+            && Allowed::of(ctx).lets(member)
+        {
+            text.push_str(&opened(opener, member, ctx).await);
         }
         text.push_str(
             "\nThat call re-reads the whole prompt, because the tool list grew: it is slower than \
@@ -838,7 +902,7 @@ impl Tool for FindTools {
             "Loaded the groups below. Their tools are available from your next call, added after \
              the ones you have.\n",
         );
-        for (_, _, group) in &ranked {
+        for (_, groups, group) in &ranked {
             loaded.push(Loaded {
                 loader: group.loader(),
                 tools: group.members.clone(),
@@ -855,6 +919,11 @@ impl Tool for FindTools {
             if !group.note.is_empty() {
                 text.push('\n');
                 text.push_str(&group.note);
+            }
+            if let (Some(opener), Some(member)) = (groups.opener(group), &group.opens_with)
+                && allowed.lets(member)
+            {
+                text.push_str(&opened(opener, member, ctx).await);
             }
         }
         text.push_str(
