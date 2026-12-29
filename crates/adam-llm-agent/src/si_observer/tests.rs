@@ -69,6 +69,10 @@ impl SiMemory for Counting {
         self.inner.forget(scope, root_cause).await
     }
 
+    async fn forget_conversation(&self, scope: &Scope, conversation: &str) -> MemoryResult<u64> {
+        self.inner.forget_conversation(scope, conversation).await
+    }
+
     async fn scopes(&self) -> MemoryResult<Vec<Scope>> {
         self.inner.scopes().await
     }

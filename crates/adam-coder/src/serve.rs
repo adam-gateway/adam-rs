@@ -87,6 +87,7 @@ async fn build_agent(
     Option<adam_memory::DynMemoryCatalog>,
     Option<adam_env_kubernetes::KubeEnvironment>,
     SandboxDeclaration,
+    Option<adam_memory::DynSiMemory>,
 )> {
     // The deployment's hook programs that apply to the coder (ADR 0050, slice P2b), started now
     // and before anything connects: a program that cannot start is a mistake in the deployment's
@@ -255,6 +256,7 @@ async fn build_agent(
         &memory_scopes,
         settings.memory.as_ref(),
     )?;
+    let lessons = l1.clone();
     let scrub = {
         let redactor = redactor.clone();
         adam_memory::Scrubber::new(move |text: &str| redactor.scrub(text).into_owned())
@@ -429,7 +431,9 @@ async fn build_agent(
     )
     .map_err(|e| *e)
     .context("assembling the coder agent")?;
-    Ok((agent, janitor, sweep, promotion, catalog, guarded, sandbox))
+    Ok((
+        agent, janitor, sweep, promotion, catalog, guarded, sandbox, lessons,
+    ))
 }
 
 /// The database `MEMORY_URL` selects when its path names none, as in `bin/adam-agent`.
@@ -809,24 +813,25 @@ pub async fn serve(
     // environment, so it declares nothing.
     let (agents, prompts, session_bounds, sandbox) = match &config.worker {
         Some(worker) => {
-            let (agent, janitor, sweep, promotion, catalog, guarded, sandbox) = build_agent(
-                worker,
-                config.max_access_tier,
-                Redactor::from_config(&config),
-                &files,
-                config.service.sessions,
-                adam_service::inline_upload_threshold(
-                    folder_inline_upload_limit(&files),
-                    config.service.uploads_inline_max_bytes,
-                ),
-                &config.service.hooks,
-                config.agent_dir.as_deref(),
-                signing.clone(),
-                config.service.person.is_on(),
-                config.service.a2a.memory,
-                person_access.clone(),
-            )
-            .await?;
+            let (agent, janitor, sweep, promotion, catalog, guarded, sandbox, lessons) =
+                build_agent(
+                    worker,
+                    config.max_access_tier,
+                    Redactor::from_config(&config),
+                    &files,
+                    config.service.sessions,
+                    adam_service::inline_upload_threshold(
+                        folder_inline_upload_limit(&files),
+                        config.service.uploads_inline_max_bytes,
+                    ),
+                    &config.service.hooks,
+                    config.agent_dir.as_deref(),
+                    signing.clone(),
+                    config.service.person.is_on(),
+                    config.service.a2a.memory,
+                    person_access.clone(),
+                )
+                .await?;
             // The prompts of the MCP servers the deployment adds (`ADAM_EXTRA_MCP_FILE`) are
             // commands too; the coder's own `github` server has a bearer per call and gives none.
             let prompts = agent.assembly().prompt_commands().to_vec();
@@ -851,6 +856,11 @@ pub async fn serve(
                             .register(builder.conversation_files(files))
                             .agent(adam_schedule::SchedulerAgent::new(AGENT_NAME))
                     });
+                    // What it learned in that conversation goes as well.
+                    let agents = match lessons {
+                        Some(l1) => adam_service::with_lessons_erased(agents, Some(l1)),
+                        None => agents,
+                    };
                     match promotion {
                         Some(run) => adam_service::with_promotion(agents, run),
                         None => agents,

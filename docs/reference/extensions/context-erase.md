@@ -12,6 +12,7 @@ sequenceDiagram
   participant R as Runtime::erase_conversation (adam-runtime/src/erase.rs)
   participant S as Store
   participant F as ConversationFiles
+  participant L as ConversationMemory
   C->>B: message, contextId, metadata[context-erase/v1]
   alt A2A_CONTEXT_ERASE is off
     B-->>C: invalid params
@@ -37,6 +38,14 @@ sequenceDiagram
     end
   end
   R->>S: erase_runs, the deepest helpers first
+  opt the process holds the agent's lessons (L1)
+    R->>L: forget what was learned in the conversation, also when no run was left
+    alt a lesson cannot be deleted
+      L-->>R: error
+      R-->>E: contended, the runs have gone
+      E-->>C: unavailable, send again
+    end
+  end
   E-->>C: completed task, {"erased": n}
 ```
 
@@ -53,11 +62,16 @@ stateDiagram-v2
 - **What goes:** the tasks of the context, waiting ones too, the runs of its helpers, their journals, transcripts and push
   configurations, and the files no other task names. In a coder also its [workspaces](../coder-agent/kept-files.md), with work
   that was never pushed, when the process that answers holds them (the `all` role; a control plane of its own does not).
+- **Lessons go too:** the attempts of the agent's [self-improvement memory](../memory-v1.md) (L1) that were made in the
+  conversation or by its helpers, in every scope. What other conversations tried at the same problem stays. They go also when
+  the store already forgot the tasks (`RUN_RETENTION_DAYS`), and with `SI_MEMORY_STORE=database` also after `SI_MEMORY=off`.
+  With no task left, no person can be checked: the caller alone vouches for the context.
 - **Only the caller's own.** The caller is a part of the stored conversation's name. The context of another caller is never
   found, so the answer is 0, as for one that does not exist. The anonymous caller is refused.
 - **Only the person's own**, where `PERSON_MODE` is on. A task that names a verified person goes for that person, or for a member
   of the project it was asked in. Another person is refused, and so is a call that names nobody.
 - **Safe to send again**, and meant to be: after `unavailable`, or when the answer was lost.
-- **What stays:** what the agent [remembers](memory.md), [schedules](schedules.md) and the contexts they fire in, what was pushed
+- **What stays:** the shared lessons (L2, only with `MEMORY_URL`), which were judged over several conversations,
+  [schedules](schedules.md) and the contexts they fire in, what was pushed
   to a remote, work a helper did in another context, exports, logs, the model gateway's own records, and backups.
 - Refused with `invalid params`: a task id, no `contextId`, another `op`, and any other member.

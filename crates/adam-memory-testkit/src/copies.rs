@@ -115,6 +115,53 @@ pub mod copy_cases {
         assert_eq!(recall(&c, &sc).await, recall(&a, &sc).await);
     }
 
+    /// A conversation forgotten on one copy goes from every other, whichever copy it was on, and
+    /// what other conversations tried at the same problems stays in all of them.
+    ///
+    /// # Panics
+    ///
+    /// When an attempt of it is recalled, comes back, or another's is lost.
+    pub async fn a_forgotten_conversation_goes_from_every_copy([a, b, _]: Copies, _plan: Plan) {
+        let sc = scope("copies-forget-chat");
+        let gone = "server:gone";
+        let say = async |copy: &DynSiMemory, root: &str, id: &str, conversation: &str| {
+            let mut draft = draft(root, id);
+            draft.provenance.conversation = conversation.to_owned();
+            copy.record(&sc, draft).await.expect("a valid attempt");
+        };
+        // STALE: on `a` alone, beside another conversation's. TAKEN: on both, with one kept on each.
+        say(&a, STALE, "a1", gone).await;
+        say(&a, STALE, "a2", "server:kept").await;
+        say(&a, TAKEN, "a3", "server:kept").await;
+        say(&b, TAKEN, "b1", gone).await;
+        say(&b, TAKEN, "b2", "server:kept").await;
+        tell(&a, &b, &sc).await;
+        tell(&b, &a, &sc).await;
+        let before = told(&b, &sc).await;
+        assert_eq!(
+            a.forget_conversation(&sc, gone).await.expect("a forget"),
+            2,
+            "the other copy's attempt goes too"
+        );
+        tell(&a, &b, &sc).await;
+        for change in before {
+            a.apply(&sc, change).await.expect("a valid change");
+        }
+        tell(&b, &a, &sc).await;
+        for copy in [&a, &b] {
+            let mut held: Vec<String> = recall(copy, &sc)
+                .await
+                .iter()
+                .flat_map(ids)
+                .map(str::to_owned)
+                .collect();
+            held.sort();
+            assert_eq!(held, ["a2", "a3", "b2"]);
+            let text = format!("{:?}", told(copy, &sc).await);
+            assert!(!text.contains(gone), "it is told no more: {text}");
+        }
+    }
+
     /// A copy that never held the problem can still forget it for the others, once.
     ///
     /// # Panics
