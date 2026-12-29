@@ -40,11 +40,13 @@
 //! * **A tool added after the run's first call** is sent with `defer_loading: true` when the client
 //!   has [`with_tool_search`](AnthropicClient::with_tool_search), which keeps the cache (a deferred
 //!   tool is not in the prefix); without it the tool is appended to the array and the cache after
-//!   the tools is lost once.
+//!   the tools is lost once, and the thinking from before it stays behind (its signature covers
+//!   the tools).
 //! * **Message Batches** (opt-in, [`AnthropicClient::with_message_batches`]): a `Bulk` call is one request in one batch, a
 //!   [`ModelJobs`](adam_model::ModelJobs); see the crate README.
 //! * **Errors** are those of the shared HTTP layer (`adam-model-http`); an `error` event is classed
-//!   from its `type`. No retries are made here.
+//!   from its `type`. No retries are made here, but for one: a request refused because its thinking
+//!   "is bound to a different conversation" is sent once more without the earlier thinking.
 
 #![warn(missing_docs)]
 
@@ -427,6 +429,7 @@ impl AnthropicClient {
             cache: self.cache,
             thinking: self.thinking,
             tool_search: self.tool_search,
+            without_thinking: false,
             profile: self.profiles.profile(&req.model),
         }
     }
@@ -446,7 +449,28 @@ impl AnthropicClient {
         response
     }
 
+    /// Send `req`; once more, without the thinking of its earlier turns, when the API says that a
+    /// block of it belongs to another history (a compaction or a new system prompt changes what the
+    /// signature covers). The refusal comes before any output, so nothing is paid or said twice.
     async fn send(
+        &self,
+        req: &ModelRequest,
+        streaming: bool,
+    ) -> Result<reqwest::Response, ModelError> {
+        let mut options = self.options(req);
+        let body = wire::build_request(req, streaming, options)?;
+        match self.post(body, streaming, req).await {
+            Err(error) if wire::thinking_is_bound_elsewhere(&error) => {
+                tracing::warn!("the model refused its earlier thinking; sending without it");
+                options.without_thinking = true;
+                let body = wire::build_request(req, streaming, options)?;
+                self.post(body, streaming, req).await
+            }
+            sent => sent,
+        }
+    }
+
+    async fn post(
         &self,
         body: Vec<u8>,
         streaming: bool,
@@ -532,8 +556,7 @@ impl ModelClient for AnthropicClient {
 
     #[tracing::instrument(name = "model.complete", skip_all, fields(model = %req.model, wire = "anthropic", url = %self.http.url()))]
     async fn complete(&self, req: ModelRequest) -> Result<ModelResponse, ModelError> {
-        let body = wire::build_request(&req, false, self.options(&req))?;
-        let response = self.send(body, false, &req).await?;
+        let response = self.send(&req, false).await?;
         let bytes = read_body(response).await?;
         let parsed = wire::parse_completion(&bytes).map(|r| self.stamped(r, &req.model));
         match &parsed {
@@ -554,8 +577,7 @@ impl ModelClient for AnthropicClient {
         &self,
         req: ModelRequest,
     ) -> Result<BoxStream<'static, Result<ModelDelta, ModelError>>, ModelError> {
-        let body = wire::build_request(&req, true, self.options(&req))?;
-        let response = self.send(body, true, &req).await?;
+        let response = self.send(&req, true).await?;
         let this = self.clone();
         let model = req.model.clone();
         Ok(adam_model_http::sse::deltas(
