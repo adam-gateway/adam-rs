@@ -46,8 +46,9 @@ fn header(line: &str) -> Option<Header<'_>> {
 /// A mark that closes a file or a patch in the format of other coding agents. Models end a unified
 /// diff with it. A line of a hunk's body starts with its sign, so it is never one.
 fn closes(line: &str) -> bool {
-    let line = line.trim_end();
-    line.eq_ignore_ascii_case("*** End of File") || line.eq_ignore_ascii_case("*** End Patch")
+    // `*** End Patch`, `*** End of File`, and what models make of the two (`*** End of Patch`).
+    line.get(..7)
+        .is_some_and(|start| start.eq_ignore_ascii_case("*** End"))
 }
 
 /// The path of a `--- ` or `+++ ` line as `git apply` takes it (`-p1`), or `None` for `/dev/null`.
@@ -212,6 +213,14 @@ impl Target {
             .filter(|(sign, _)| *sign != '+')
             .map(|(_, text)| text.as_str())
             .collect();
+        // A hunk of context alone changes nothing, and git calls it corrupt: it only says where the
+        // next one is looked for.
+        if rows.iter().all(|(sign, _)| *sign == ' ') {
+            if let Ok(at) = self.find(head, &old) {
+                self.from = at + old.len();
+            }
+            return Ok(());
+        }
         let at = self.find(head, &old)?;
         let (old_len, end) = (old.len(), at + old.len());
         let crlf = self.lines[at..end].iter().all(|line| line.ends_with('\r'));
@@ -424,6 +433,17 @@ mod tests {
         assert_eq!(
             placed(&root, patch, true).unwrap().unwrap(),
             "--- a/a\n+++ b/a\n@@ -1,2 +1,2 @@\n 1\n-2\n+3\n--- /dev/null\n+++ b/n\n@@ -0,0 +1,3 @@\n+x\n+\n+y\n"
+        );
+    }
+
+    #[test]
+    fn a_hunk_that_changes_nothing_is_left_out() {
+        let (_dir, root) = dir(&[("a", "1\n2\n3\n4\n")]);
+        let patch =
+            "--- a/a\n+++ b/a\n@@\n-1\n+one\n@@\n 3\n 4\n@@\n not there\n*** End of Patch\n";
+        assert_eq!(
+            placed(&root, patch, false).unwrap().unwrap(),
+            "--- a/a\n+++ b/a\n@@ -1,1 +1,1 @@\n-1\n+one\n"
         );
     }
 
