@@ -845,8 +845,14 @@ async fn two_calls_of_one_turn_are_two_sessions_with_their_own_conversations() {
         })
         .collect();
     assert_eq!(results.len(), 2, "{results:?}");
-    for ((id, report), (want_id, answer)) in results.iter().zip([("c1", "one"), ("c2", "two")]) {
+    // The two sessions run side by side, so either may ask the model first and get "one".
+    let answer_to = |task: &str| {
+        let first_asked = format!("{:?}", requests[1].messages).contains(task);
+        if first_asked { "one" } else { "two" }
+    };
+    for ((id, report), (want_id, task)) in results.iter().zip([("c1", "first"), ("c2", "second")]) {
         assert_eq!(*id, want_id);
+        let answer = answer_to(task);
         assert!(report.contains(&format!("\t{answer}\n")), "{report}");
     }
     worker.stop().await;
