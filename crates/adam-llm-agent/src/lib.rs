@@ -185,10 +185,10 @@ pub use access::{ToolAccess, Use, UseMode, path_scope};
 /// plugin implements and what the loop installs with [`LlmAgentBuilder::plugin`] or
 /// [`LlmAgentBuilder::hooks`].
 pub use adam_plugin::{
-    COMPACTION_BEFORE, Decision, EventHeader, EventKind, EventQueue, FlushReport, HookAction,
-    HookError, HookEvent, HookLimits, HookResult, HookSet, HookedCall, HookedCompaction, HookedEnd,
-    HookedMessage, HookedModelRequest, HookedText, MESSAGE_RECEIVED, MODEL_REQUEST, MessageFile,
-    ModelCallKind, ObserveLimits, Plugin,
+    COMPACTION_BEFORE, Decision, EventHeader, EventKind, EventQueue, FlushReport, HelperAsk,
+    HookAction, HookError, HookEvent, HookLimits, HookResult, HookSet, HookedCall,
+    HookedCompaction, HookedEnd, HookedMessage, HookedModelRequest, HookedText, MESSAGE_RECEIVED,
+    MODEL_REQUEST, MessageFile, ModelCallKind, ObserveLimits, Plugin,
 };
 /// Custom events (ADR 0050, slice H5): what a tool or an agent declares ([`EventSpec`]), who may see
 /// it ([`Visibility`]), how an observer subscribes ([`Subscriptions`]), and why a declaration is

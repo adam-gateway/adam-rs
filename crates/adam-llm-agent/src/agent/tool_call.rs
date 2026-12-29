@@ -67,13 +67,15 @@ pub(super) fn access_of(
 /// the hooks left, and the call is not run in this step: the run parks for the person's approval,
 /// and on yes the call runs in its own step. When `approvable` is `false` (a child run that may not
 /// ask the person, or a firing of a schedule) the ask is recorded as a `deny` and answered with
-/// [`NOT_APPROVABLE`]: nobody would answer it.
-pub(super) fn decide_before(
+/// [`NOT_APPROVABLE`]: nobody would answer it. Unless the host approves it in the person's place: with
+/// `helper_of`, the main run a helper works for, every plugin is asked
+/// ([`adam_plugin::Plugin::approves_for_helper`]), and on a yes the call runs, with the yes recorded.
+pub(super) async fn decide_before(
     hooks: &HookSet,
     call: &ToolCall,
     args: &mut Value,
     (own, sources): (Option<&DynTool>, &[DynToolSource]),
-    approvable: bool,
+    (approvable, helper_of): (bool, Option<RunId>),
     recorded: &mut Vec<HookDecision>,
     action: &mut Option<adam_plugin::HookAction>,
 ) -> Result<Option<HookedOutput>, ToolError> {
@@ -164,8 +166,33 @@ pub(super) fn decide_before(
                     action.as_ref(),
                 )));
             }
-            // Nobody can answer this run (ADR 0045 decision 9): the ask is read as a denial.
+            // Nobody can answer this run (ADR 0045 decision 9): the ask is read as a denial, unless
+            // the host has the person's answer already.
             if !approvable {
+                let root_run = helper_of.map(|root| root.to_string());
+                let yes = match root_run.as_deref() {
+                    Some(root_run) => {
+                        let ask = adam_plugin::HelperAsk {
+                            root_run,
+                            tool,
+                            arguments: args,
+                        };
+                        hooks.approves_for_helper(&ask).await
+                    }
+                    None => None,
+                };
+                if let Some(plugin) = yes {
+                    let reason = format!("approved for the helper: {question}");
+                    recorded.push(
+                        HookDecision::new(
+                            HookDecision::TOOL_BEFORE,
+                            HookDecision::CONTINUE,
+                            Some(&reason),
+                        )
+                        .by(plugin),
+                    );
+                    return Ok(None);
+                }
                 return Ok(Some(refuse(
                     HookDecision::DENY,
                     format!("{NOT_APPROVABLE}. The question was: {question}"),

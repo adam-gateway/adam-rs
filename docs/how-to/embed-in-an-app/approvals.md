@@ -23,5 +23,13 @@ engine.approve(run, &request.call_id, Decision::Approve).await?;
 ![An approval, from the hook's ask to the answer](approval.svg)
 
 The ask is recorded in the call's step: a restart or replay does not ask again, and an approved call never runs
-twice. The wait has no limit here (`LlmAgentBuilder::approval_limit` sets one). A run nobody can answer (a firing, a child run) reads the ask as a refusal. An A2A client
+twice. The wait has no limit here (`LlmAgentBuilder::approval_limit` sets one). A run nobody can answer (a firing, a child run) reads the ask as a refusal, except [a helper's call](#a-helpers-call) the host approves. An A2A client
 answers with [`approvals/v1`](../../reference/extensions/approvals.md).
+
+## A helper's call
+
+A person who chose a mode that does not ask has answered already. `Plugin::approves_for_helper(&HelperAsk)` lets the host
+say so for a helper, where nothing can wait for them. It gets the id of the main run, the tool and the arguments, at each
+such call, so read the mode then and keep no copy. Answer `true` only for tools that mode names. The default is `false`.
+The call waits for your answer, so do first what must come before a change, such as a copy to undo it with.
+It never passes over a hook's `Deny`, and it is not asked for a firing of a schedule or a run another agent asked for.
