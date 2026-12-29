@@ -265,8 +265,8 @@ pub async fn read_files(
     files::read_files(&*person, ctx, paths, None).await
 }
 
-/// List one directory of the person's directory (not recursive), sorted; a directory ends in /, a
-/// link in @. Names are shown escaped (\n, \t, \\ and \xNN for other control or non-UTF-8 bytes).
+/// List one directory of the person's directory, sorted; a directory ends in /, a link in @. In a
+/// small git repository the files of the directories below are listed too. Names are shown escaped (\n, \t, \\ and \xNN for other control or non-UTF-8 bytes).
 /// A link is listed and never followed out of the directory. Example: {"path":"notes"}
 // The coder's `repo` argument is dropped: a `PersonDir` has one place.
 #[tool(

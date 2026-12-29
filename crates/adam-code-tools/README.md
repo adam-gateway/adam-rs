@@ -21,7 +21,8 @@ A command that ran and failed is a **result** (`is_error` false). `run` marks it
 
 A small slip does not cost a turn: `edit_file` also matches a typed quote, dash or space for a curly one, and gives `new` the line
 endings of a CRLF file; `apply_patch` places a hunk whose header has no numbers (`@@`) by its own lines, and refuses one that fits
-in two places. In a `PersonDir`, `run` shows its output as `run_command` does.
+in two places. A hunk with wrong numbers, or with no line after its change, goes where its lines are.
+`list_files` also names the files of the directories below, when git lists at most 200 of them. In a `PersonDir`, `run` shows its output as `run_command` does.
 
 Pages: [process pool](docs/process-pool.md), [breaking changes](docs/breaking-changes.md).
 

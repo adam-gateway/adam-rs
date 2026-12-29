@@ -10,7 +10,7 @@ find_definition	1637	409
 find_files	1081	270
 find_references	2002	500
 list_commands	481	120
-list_files	884	221
+list_files	941	235
 load_skill	800	200
 merge_pull_request	1813	453
 open_pull_request	1360	340
