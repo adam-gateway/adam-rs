@@ -114,7 +114,7 @@ jobs:
       rust: ${{ steps.areas.outputs.rust }}
       docker: ${{ steps.areas.outputs.docker }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
       - name: Which areas changed
@@ -149,8 +149,8 @@ jobs:
     if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: azure/setup-helm@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         with:
           version: ${{ env.HELM_VERSION }}
       - uses: ./.github/actions/xtask
@@ -308,8 +308,8 @@ jobs:
     if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
-      - uses: hadolint/hadolint-action@v3.1.0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: hadolint/hadolint-action@54c9adbab1582c2ef04b2016b760714a4bfde3cf # v3.1.0
         with:
           dockerfile: docker/coder/Dockerfile
 
@@ -318,7 +318,7 @@ jobs:
     if: github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: shellcheck
         run: shellcheck deploy/coder/tests/*.sh docker/coder/test/*.sh dev/hooks/*.sh
       - name: the stub model compiles
@@ -329,7 +329,7 @@ jobs:
     if: github.event_name == 'pull_request' && github.event.action != 'closed'
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: ./.github/actions/xtask
       - name: What the bump would change on main
         env:
@@ -373,7 +373,7 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 2s --health-retries 30
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # docker/coder/Dockerfile pins the workspace base image by tag. If it is
       # ever set back to a placeholder (…-PENDING) that does not exist, say so
       # instead of failing every build. Whether to push is `image-push`'s question.
@@ -386,12 +386,12 @@ jobs:
           else
             echo "ready=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.guard.outputs.ready == 'true'
       # Build only (no push) and load into the local daemon for the smoke test.
       # The Dockerfile's own last RUN is a smoke test of the tools. Fork pull
       # requests cannot write the cache: ignore-error keeps them green.
-      - uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         if: steps.guard.outputs.ready == 'true'
         with:
           context: .
@@ -424,7 +424,7 @@ jobs:
         run: cargo xtask image container-smoke coder:smoke
       # The slim image of the same file (`--target slim`), for a coder whose commands run in pods of their own: every
       # binary comes from the cache of the build above, so this is a minute.
-      - uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         if: steps.guard.outputs.ready == 'true'
         with:
           context: .
@@ -469,7 +469,7 @@ jobs:
       # pool, the model's reasoning, the production example) is accepted by the binary of this image:
       # `adam-agent config check` (ADAM_PROFILE=coder) exits 0 on each, with the file at /etc/adam/adam.yaml and a fake value for
       # each ${VAR} it names. The fake values are not credentials.
-      - uses: azure/setup-helm@v5
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e # v5.1.0
         if: steps.guard.outputs.ready == 'true'
         with:
           version: ${{ env.HELM_VERSION }}
@@ -664,7 +664,7 @@ jobs:
     outputs:
       pushed: ${{ steps.guard.outputs.push }}
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Is this main?
         id: guard
         run: |
@@ -677,15 +677,15 @@ jobs:
         id: tag
         if: steps.guard.outputs.push == 'true'
         run: echo "tag=sha-$(printf '%s' "$GITHUB_SHA" | cut -c1-7)" >> "$GITHUB_OUTPUT"
-      - uses: docker/setup-buildx-action@v4
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
         if: steps.guard.outputs.push == 'true'
-      - uses: docker/login-action@v4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         if: steps.guard.outputs.push == 'true'
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - uses: docker/build-push-action@v7
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         if: steps.guard.outputs.push == 'true'
         with:
           context: .
@@ -709,7 +709,7 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: main
       - uses: ./.github/actions/xtask

@@ -512,10 +512,9 @@ fn mise_problems(mise: &str, cargo_toml: &str, w: &Workflows) -> Vec<String> {
             Mise::shown(&msrv, "missing")
         ));
     }
-    let toolchain_line = format!("dtolnay/rust-toolchain@{msrv}");
-    if !w.ci.lines().any(|l| l.ends_with(&toolchain_line)) {
+    if !uses_toolchain(&w.ci, &msrv) {
         m.failed.push(format!(
-            "ci.yml: no job uses dtolnay/rust-toolchain@{msrv}, Cargo.toml's rust-version"
+            "ci.yml: no job uses dtolnay/rust-toolchain with the toolchain {msrv}, Cargo.toml's rust-version"
         ));
     }
     m.expect(
@@ -567,8 +566,27 @@ fn mise_problems(mise: &str, cargo_toml: &str, w: &Workflows) -> Vec<String> {
     m.failed
 }
 
+/// Whether a step installs exactly this toolchain: by the action's branch (`@1.98`), or by a SHA of the action with a
+/// `toolchain:` input in the same step.
+fn uses_toolchain(ci: &str, version: &str) -> bool {
+    let by_branch = format!("dtolnay/rust-toolchain@{version}");
+    let by_sha = Regex::new(r"uses: *dtolnay/rust-toolchain@[0-9a-f]{40}(\s|$)").expect("fixed");
+    let input = Regex::new(r#"^ *toolchain: *"?([^"\s]+)"?\s*$"#).expect("fixed");
+    let lines: Vec<&str> = ci.lines().collect();
+    lines.iter().enumerate().any(|(i, l)| {
+        l.ends_with(&by_branch)
+            || (by_sha.is_match(l)
+                && lines[i + 1..]
+                    .iter()
+                    .take_while(|n| !n.trim_start().starts_with("- "))
+                    .any(|n| input.captures(n).is_some_and(|c| &c[1] == version)))
+    })
+}
+
+/// The version of each hadolint-action pin: the ref, or for a SHA the `# vX.Y.Z` comment after it.
 fn hadolint_refs(texts: &[String]) -> Vec<String> {
-    let re = Regex::new(r"uses: *hadolint/hadolint-action@(\S+)").expect("fixed");
+    let re =
+        Regex::new(r"uses: *hadolint/hadolint-action@(?:[0-9a-f]{40} +# *)?(\S+)").expect("fixed");
     let mut refs: Vec<String> = texts
         .iter()
         .flat_map(|t| {
@@ -714,6 +732,41 @@ mod tests {
         assert_eq!(mise_pin(m, "aqua:a/b"), "1.2.3");
         assert_eq!(mise_pin(m, "node"), "26");
         assert_eq!(mise_pin(m, "other"), "");
+    }
+
+    #[test]
+    fn a_toolchain_is_read_from_the_branch_or_from_the_step_of_a_sha() {
+        let sha = "d915a31d3cb64096b97269d1c7dd6373c82e7d31";
+        let step = |v: &str| {
+            format!(
+                "      - uses: dtolnay/rust-toolchain@{sha} # master\n        with:\n          toolchain: \"{v}\"\n"
+            )
+        };
+        assert!(uses_toolchain(
+            "      - uses: dtolnay/rust-toolchain@1.98\n",
+            "1.98"
+        ));
+        assert!(uses_toolchain(&step("1.98"), "1.98"));
+        assert!(!uses_toolchain(&step("stable"), "1.98"));
+        assert!(!uses_toolchain(&step("1.98.1"), "1.98"));
+        // The input of a later step is not this action's.
+        let later = format!(
+            "      - uses: dtolnay/rust-toolchain@{sha} # master\n      - uses: x/y@v1\n        with:\n          toolchain: 1.98\n"
+        );
+        assert!(!uses_toolchain(&later, "1.98"));
+    }
+
+    #[test]
+    fn a_hadolint_pin_by_sha_answers_with_its_version() {
+        let sha = "54c9adbab1582c2ef04b2016b760714a4bfde3cf";
+        let refs = |l: &str| hadolint_refs(&[l.to_string()]);
+        let by_sha = format!("- uses: hadolint/hadolint-action@{sha} # v3.1.0");
+        assert_eq!(refs(&by_sha), ["v3.1.0"]);
+        assert_eq!(refs("- uses: hadolint/hadolint-action@v3.1.0"), ["v3.1.0"]);
+        assert_eq!(
+            refs(&format!("- uses: hadolint/hadolint-action@{sha}")),
+            [sha]
+        );
     }
 
     #[test]
