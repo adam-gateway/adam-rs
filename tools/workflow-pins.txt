@@ -14,7 +14,7 @@
 # lockfile is edited. Never lower one to get a change through: lower the floor and
 # the check stops being a check.
 #
-# `-` means the action is pinned by a branch (`dtolnay/rust-toolchain@stable`),
+# `-` means the action has no version tags (`dtolnay/rust-toolchain`: a SHA of its `master`),
 # so there is no major to compare; it is listed so that a new action still has to
 # be recorded.
 #

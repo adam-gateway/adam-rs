@@ -90,10 +90,12 @@ jobs:
       # Line tables only, as in ci.yml: the test binaries fit the runner's disk.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
-      - uses: actions/checkout@v7
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "stable"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: nextest
       - name: The stronger tests (seed ${{ needs.seed.outputs.seed }})
@@ -127,7 +129,7 @@ jobs:
       # Line tables only, as in the other jobs: the test binaries fit the runner's disk.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: PostgreSQL with pg_stat_statements
         run: |
           set -eu
@@ -144,9 +146,11 @@ jobs:
           docker exec pgstat psql -U postgres -d adam_test -v ON_ERROR_STOP=1 \
             -c 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements' \
             -c 'SHOW shared_preload_libraries'
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "stable"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: nextest
       - name: The budgets (statements exact, latency twice and the better counts)
@@ -169,7 +173,7 @@ jobs:
             echo
             grep -E 'budgets.toml\) are exceeded|^  .*(statements|ratio|measured)' budgets.log | sort -u | head -n 40 || true
           } | tee -a "$GITHUB_STEP_SUMMARY"  # the log too: a green run's ratios are what a budget is set from
-      - uses: actions/upload-artifact@v7
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
         with:
           name: b1-json
@@ -201,7 +205,7 @@ jobs:
       # Line tables only, as in the other jobs: the test binaries fit the runner's disk.
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
     steps:
-      - uses: actions/checkout@v7
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: PostgreSQL, MongoDB and toxiproxy
         run: |
           set -eu
@@ -228,9 +232,11 @@ jobs:
             sleep 1
           done
           curl -fsS http://127.0.0.1:8474/version
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
-      - uses: taiki-e/install-action@v2
+      - uses: dtolnay/rust-toolchain@d915a31d3cb64096b97269d1c7dd6373c82e7d31 # master
+        with:
+          toolchain: "stable"
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: nextest
       - name: The wire faults and the kills (seed ${{ needs.seed.outputs.seed }})
