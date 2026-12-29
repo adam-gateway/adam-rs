@@ -185,6 +185,10 @@ impl std::fmt::Debug for Opener {
     }
 }
 
+/// What a load says about its cost.
+const SLOWER: &str = "\nThat call re-reads the whole prompt, because the tool list grew: it is slower than the calls \
+                      before it.";
+
 /// What `opener` answers, as the end of a load's result. The load stands whatever it answers: the
 /// tool is there from the next call, and the model can ask again.
 async fn opened(opener: &Opener, member: &str, ctx: &ToolCtx) -> String {
@@ -192,7 +196,7 @@ async fn opened(opener: &Opener, member: &str, ctx: &ToolCtx) -> String {
         Ok(output) => output.content,
         Err(error) => format!("it could not be read: {error}"),
     };
-    format!("\nWhat `{member}` answers now, already read for you:\n{answer}")
+    format!("\n\nWhat `{member}` answers now, already read for you:\n{answer}")
 }
 
 impl Groups {
@@ -629,15 +633,13 @@ impl Tool for GroupLoader {
             text.push('\n');
             text.push_str(&self.group.note);
         }
+        text.push_str(SLOWER);
+        // Last, so nothing about loading reads as a part of the answer.
         if let (Some(opener), Some(member)) = (&self.opener, &self.group.opens_with)
             && Allowed::of(ctx).lets(member)
         {
             text.push_str(&opened(opener, member, ctx).await);
         }
-        text.push_str(
-            "\nThat call re-reads the whole prompt, because the tool list grew: it is slower than \
-             the calls before it.",
-        );
         Ok(ToolOutput::text(text).with_loaded(loaded))
     }
 }
@@ -902,7 +904,7 @@ impl Tool for FindTools {
             "Loaded the groups below. Their tools are available from your next call, added after \
              the ones you have.\n",
         );
-        for (_, groups, group) in &ranked {
+        for (_, _, group) in &ranked {
             loaded.push(Loaded {
                 loader: group.loader(),
                 tools: group.members.clone(),
@@ -920,16 +922,15 @@ impl Tool for FindTools {
                 text.push('\n');
                 text.push_str(&group.note);
             }
+        }
+        text.push_str(SLOWER);
+        for (_, groups, group) in &ranked {
             if let (Some(opener), Some(member)) = (groups.opener(group), &group.opens_with)
                 && allowed.lets(member)
             {
                 text.push_str(&opened(opener, member, ctx).await);
             }
         }
-        text.push_str(
-            "\nThat call re-reads the whole prompt, because the tool list grew: it is slower than \
-             the calls before it.",
-        );
         Ok(ToolOutput::text(text).with_loaded(loaded))
     }
 }
