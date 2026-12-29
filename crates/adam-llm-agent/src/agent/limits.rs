@@ -57,6 +57,12 @@ pub fn interface_language(context: &Map<String, Value>) -> Option<&str> {
 pub const THINKING_CUT_TURN: &str = "Your last turn reached the output limit while you were still \
 thinking, before you wrote anything. Think briefly this time, then call a tool or answer.";
 
+/// What the model is told after a turn that stopped by itself with only reasoning: no words and no
+/// call. Without it the run would end with an empty answer. Told at most [`MAX_THINKING_CUTS`] times
+/// in a row; a turn after that ends the run as it is.
+pub const THINKING_ONLY_TURN: &str = "Your last turn held only your thinking, with no words and no \
+tool call, so nobody has seen it and nothing was done. Go on: call a tool, or write your answer.";
+
 /// How many turns in a row may end at the output limit with reasoning only before the run fails
 /// (each is continued with [`THINKING_CUT_TURN`] and counts as a model call against `max_turns`).
 /// A turn with words or a tool call starts the count again.

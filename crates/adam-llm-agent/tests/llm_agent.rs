@@ -12,8 +12,8 @@ use adam_core::{DynStore, JournalEntry, MemoryStore, RunId, RunStatus};
 use adam_llm_agent::{
     Artifact, CLOSING_TURN, Conversation, Limits, LlmAgent, LlmAgentBuilder, LlmStarter,
     MAX_CARRIED_BYTES, MAX_THINKING_CUTS, OMITTED_MARKER_PREFIX, PendingQuestion, PendingWait,
-    StepIo, StepStyle, THINKING_CUT_TURN, TRUNCATION_MARKER_PREFIX, Tool, ToolCtx, ToolError,
-    ToolOutput, user_message,
+    StepIo, StepStyle, THINKING_CUT_TURN, THINKING_ONLY_TURN, TRUNCATION_MARKER_PREFIX, Tool,
+    ToolCtx, ToolError, ToolOutput, user_message,
 };
 use adam_model::{
     ContentPart, DynModel, FinishReason, Message, MockModel, ModelClient, ModelDelta, ModelError,
@@ -1353,6 +1353,73 @@ async fn turns_cut_while_thinking_past_the_bound_fail_the_run() {
     assert!(error.contains("3 turns in a row"), "{error}");
     assert!(view.output.is_none(), "no answer");
     assert_eq!(h.mock.requests().len(), MAX_THINKING_CUTS as usize + 1);
+}
+
+/// A reply that thought and then stopped by itself, as a small model sends it now and then.
+fn thinking_only_stop() -> ModelResponse {
+    ModelResponse {
+        reasoning: Some("the port is wrong, so I change it".into()),
+        usage: adam_model::Usage::new(4_368, 76),
+        ..ModelResponse::text("")
+    }
+}
+
+#[tokio::test]
+async fn a_turn_that_only_thought_is_asked_to_go_on() {
+    let h = Harness::new();
+    let (a, a_calls) = CountingTool::new("a");
+    let agent = h.agent().tool(a).build();
+    h.mock
+        .push_response(thinking_only_stop())
+        .push_tool_calls(vec![call("c1", "a", json!({}))])
+        .push_text("done");
+    let rt = h.runtime(&agent);
+    let worker = spawn_worker(&rt);
+    let run = rt
+        .start("llm", user_message("work"), None)
+        .await
+        .expect("start");
+    let view = wait_done(&rt, run).await;
+    worker.stop().await;
+
+    assert_eq!(
+        output_of(&view),
+        Some(json!({"text": "done", "artifacts": []}))
+    );
+    assert_eq!(a_calls.load(SeqCst), 1);
+    let requests = h.mock.requests();
+    let mut want = requests[0].messages.as_ref().clone();
+    want.push(Message::user_text(THINKING_ONLY_TURN));
+    assert_eq!(requests[1].messages.as_ref(), &want);
+    assert_eq!(conversation(&rt, &view).await.thinking_cuts, 0);
+}
+
+/// It is asked a bounded number of times, and never when no turn is left for the answer.
+#[tokio::test]
+async fn a_model_that_only_thinks_is_not_asked_for_ever() {
+    for (max_turns, asked) in [(Limits::default().max_turns, MAX_THINKING_CUTS), (1, 0)] {
+        let h = Harness::new();
+        let agent = h
+            .agent()
+            .limits(Limits {
+                max_turns,
+                ..Limits::default()
+            })
+            .build();
+        for _ in 0..=MAX_THINKING_CUTS + 1 {
+            h.mock.push_response(thinking_only_stop());
+        }
+        let rt = h.runtime(&agent);
+        let worker = spawn_worker(&rt);
+        let run = rt
+            .start("llm", user_message("work"), None)
+            .await
+            .expect("start");
+        let view = wait_done(&rt, run).await;
+        worker.stop().await;
+        assert_eq!(output_of(&view), Some(json!({"text": "", "artifacts": []})));
+        assert_eq!(h.mock.requests().len(), asked as usize + 1);
+    }
 }
 
 /// A cut turn as a client that echoes reasoning reports it: the message keeps the reasoning.

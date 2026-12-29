@@ -1016,7 +1016,19 @@ impl LlmAgent {
             && !unread
             && state.limit.is_none()
             && state.announced.is_none();
-        if !cut {
+        // A turn that thought and then stopped with no words and no call has answered nobody. It
+        // shares the cuts' count, and past the bound the run ends as an empty answer always did.
+        let only_thought = finish == FinishReason::Stop
+            && text.trim().is_empty()
+            && calls.is_empty()
+            && !unread
+            && state.limit.is_none()
+            && state.announced.is_none()
+            && state.artifacts.is_empty()
+            && state.thinking_cuts < MAX_THINKING_CUTS
+            && state.turns < self.limits_of(state).max_turns
+            && Self::thought(&message, &usage);
+        if !cut && !only_thought {
             state.thinking_cuts = 0;
         }
         if !text.trim().is_empty() {
@@ -1119,6 +1131,19 @@ impl LlmAgent {
                 if state.turns < self.limits_of(state).max_turns {
                     Arc::make_mut(&mut state.messages).push(Message::user_text(THINKING_CUT_TURN));
                 }
+                return Ok((Flow::Next, early, turn_action.clone()));
+            }
+            if only_thought {
+                state.thinking_cuts += 1;
+                tracing::info!(run = %ctx.run_id(), turn, "the model only thought and stopped: it is asked to go on");
+                if state
+                    .messages
+                    .last()
+                    .is_some_and(Self::cut_turn_has_nothing_to_send)
+                {
+                    Arc::make_mut(&mut state.messages).pop();
+                }
+                Arc::make_mut(&mut state.messages).push(Message::user_text(THINKING_ONLY_TURN));
                 return Ok((Flow::Next, early, turn_action.clone()));
             }
             if let Some(flow) = self.report_gate(state, &text, true) {
