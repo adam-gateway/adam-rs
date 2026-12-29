@@ -202,8 +202,9 @@ fn status_ui<'v>(view: &'v RunView, state: &TaskState) -> Option<&'v Value> {
 
 /// A short digest of the set, for the status message id and the "did anything change" key: two
 /// statuses with the same question and different sets are different statuses.
+/// Canonical: a set read back from a store may have its members in another order.
 fn ui_digest(ui: &Value) -> String {
-    let digest = Sha256::digest(serde_json::to_vec(ui).unwrap_or_default());
+    let digest = Sha256::digest(adam_core::canonicalize(ui));
     digest.iter().take(6).map(|b| format!("{b:02x}")).collect()
 }
 
