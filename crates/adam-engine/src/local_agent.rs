@@ -234,15 +234,8 @@ pub async fn read_file(
     offset: Option<i64>,
     /// Most lines (at most 2000)
     limit: Option<i64>,
-    /// Old name of offset
-    start_line: Option<u32>,
-    /// Last line; limit = end_line - start_line + 1
-    end_line: Option<u32>,
 ) -> Result<ToolOutput, ToolError> {
-    files::read_file(
-        &*person, ctx, path, offset, limit, start_line, end_line, None,
-    )
-    .await
+    files::read_file(&*person, ctx, path, offset, limit, None, None, None).await
 }
 
 /// Read up to 16 text files in one call. Shows the first 400 lines or 8 KiB of each, 32 KiB in all, and

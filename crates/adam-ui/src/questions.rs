@@ -85,51 +85,51 @@ struct Args {
     questions: Vec<Value>,
 }
 
-const DESCRIPTION: &str = "Ask the person and wait for the answers: only when you cannot go on without them, or for consent before something that cannot be undone. Ask everything in ONE call. Never write the options in your reply text. Keep `prompt` short; the detail goes in `description`, and a sensible default gets `recommended: true`. `kind` is `single` (pick one, or write an own answer; a yes or no is this), `multiple`, `text` (only for what the person alone can write), `number`, `date` (YYYY-MM-DD) or `file`. `single` and `multiple` need `options`. Put a limit in its member (`max: 2` for \"pick up to 2\"): one that only a text names is not enforced. You get a short summary back; after Not now, carry on without the answers.";
+const DESCRIPTION: &str = "Ask the person and wait for the answers: only when you cannot go on without them, or for consent before something that cannot be undone. Ask everything in ONE call. Never write the options in your reply text. Detail goes in `description`; a sensible default gets `recommended: true`. `kind`: `single` (pick one or write an own answer; also a yes or no), `multiple`, `text` (only what the person alone can write), `number`, `date` (YYYY-MM-DD) or `file`. The first two need `options`, 2 to 20. Put a limit in its member (`max: 2` for \"pick up to 2\"): one that only a text names is not enforced. After Not now, carry on without the answers.";
 
 /// What the model is offered. It is short, because every model call carries it: the `id`s it may give
 /// are not named (they are made when left out), and what a set may hold is checked when it is asked.
 fn parameters() -> Value {
+    let text = json!({"type": "string"});
     let option = json!({
         "type": "object",
         "properties": {
-            "label": {"type": "string", "maxLength": limits::MAX_LABEL_CHARS, "description": "A few words"},
-            "description": {"type": "string", "maxLength": limits::MAX_OPTION_DESCRIPTION_CHARS, "description": "What it means or costs"},
-            "code": {"type": "string", "maxLength": limits::MAX_CODE_BYTES, "description": "The lines it stands for"},
-            "recommended": {"type": "boolean", "description": "The default you suggest, one at most"},
+            "label": {"type": "string", "description": "A few words"},
+            "description": {"type": "string", "description": "What it means or costs"},
+            "code": {"type": "string", "description": "The lines it stands for"},
+            "recommended": {"type": "boolean", "description": "One at most"},
             "attachments": {
-                "type": "array", "minItems": 1, "maxItems": limits::MAX_ATTACHMENTS_PER_OPTION,
-                "description": "Files you uploaded in this conversation",
-                "items": {"type": "object", "properties": {
-                    "sha256": {"type": "string"},
-                    "caption": {"type": "string"}},
-                    "required": ["sha256"]}}
+                "type": "array",
+                "description": "Files you uploaded here",
+                "items": {"type": "object", "properties": {"sha256": text, "caption": text}, "required": ["sha256"]}}
         },
         "required": ["label"]
     });
+    let bound =
+        |description: &str| json!({"type": ["integer", "string"], "description": description});
     json!({
         "type": "object",
         "properties": {
-            "title": {"type": "string", "maxLength": limits::MAX_TITLE_CHARS, "description": "A few words"},
+            "title": text,
             "intro": {"type": "string", "description": "Markdown before the first question"},
             "questions": {
-                "type": "array", "minItems": 1, "maxItems": limits::MAX_QUESTIONS,
+                "type": "array", "maxItems": limits::MAX_QUESTIONS,
                 "items": {
                     "type": "object",
                     "properties": {
                         "kind": {"enum": ["single", "multiple", "text", "number", "date", "file"]},
-                        "prompt": {"type": "string", "maxLength": limits::MAX_PROMPT_CHARS, "description": "The question in one plain line"},
+                        "prompt": {"type": "string", "description": "The question in one short line"},
                         "description": {"type": "string", "description": "Why you ask (Markdown)"},
                         "required": {"type": "boolean", "description": "true by default"},
-                        "options": {"type": "array", "minItems": limits::MIN_OPTIONS, "maxItems": limits::MAX_OPTIONS, "items": option, "description": "single, multiple"},
-                        "min": {"type": ["integer", "string"], "description": "multiple: fewest choices; number: least, as \"12.5\"; date: first day"},
-                        "max": {"type": ["integer", "string"], "description": "multiple: most choices; number: most; date: last day"},
-                        "step": {"type": "string", "description": "number: as \"0.5\""},
-                        "unit": {"type": "string", "maxLength": limits::MAX_UNIT_CHARS, "description": "number: EUR, kg"},
+                        "options": {"type": "array", "items": option},
+                        "min": bound("Fewest choices, least number (\"12.5\") or first day"),
+                        "max": bound("The most"),
+                        "step": {"type": "string", "description": "number: \"0.5\""},
+                        "unit": {"type": "string", "description": "number: EUR, kg"},
                         "multiline": {"type": "boolean", "description": "text"},
-                        "maxLength": {"type": "integer", "minimum": 1, "maximum": limits::MAX_TEXT_CHARS, "description": "text"},
-                        "mediaTypes": {"type": "array", "minItems": 1, "maxItems": limits::MAX_MEDIA_TYPES, "items": {"type": "string"}, "description": "file: such as image/*"},
-                        "maxFiles": {"type": "integer", "minimum": 1, "maximum": limits::MAX_FILES, "description": "file"}
+                        "maxLength": {"type": "integer", "description": "text"},
+                        "mediaTypes": {"type": "array", "items": text, "description": "file: image/*"},
+                        "maxFiles": {"type": "integer", "description": "file, at most 4"}
                     },
                     "required": ["kind", "prompt"]
                 }

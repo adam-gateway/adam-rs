@@ -309,6 +309,40 @@ async fn a_yes_runs_the_command_and_a_refusal_does_not() {
     shutdown(engine_no).await;
 }
 
+/// A file's full name works as its name in the folder does, for a read, a search and a listing.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_full_name_inside_the_folder_is_taken() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("src")).unwrap();
+    std::fs::write(dir.path().join("src/a.txt"), "needle\n").unwrap();
+    let full = |rest: &str| dir.path().join(rest).to_str().unwrap().to_owned();
+    let mock = Arc::new(MockModel::new());
+    mock.push_tool_calls(vec![
+        read_call("c1", &full("src/a.txt")),
+        call(
+            "c2",
+            "search_files",
+            json!({"pattern": "needle", "path": full("src")}),
+        ),
+        call("c3", "list_files", json!({"path": full("")})),
+        read_call("c4", "/etc/hostname"),
+    ])
+    .push_text("done");
+    let model: DynModel = mock.clone();
+    let store: DynStore = Arc::new(MemoryStore::new());
+    let engine = Engine::builder(store, agent(), model, "m")
+        .local_agent(dir.path())
+        .start()
+        .await
+        .expect("the engine starts");
+    let turn = engine.send(None, Say::new("look")).await.unwrap();
+    wait_for(&engine, turn.run, RunState::Done).await;
+    let last = mock.requests().last().map(|r| format!("{r:?}")).unwrap();
+    assert!(last.contains("src/a.txt:1:needle"), "{last}");
+    assert_eq!(last.matches("is an absolute path").count(), 1, "{last}");
+    shutdown(engine).await;
+}
+
 /// The id a long command output names is one `read_output` reads, in the same run.
 #[cfg(unix)]
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

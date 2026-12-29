@@ -509,7 +509,7 @@ fn description(group: &Group) -> String {
     } else {
         format!("the `{}` group: {}", group.name, group.short_note)
     };
-    format!("Load {what}. You have its tools from your next call. Load only what the task needs.")
+    format!("Load {what}. Its tools are there from your next call.")
 }
 
 #[async_trait]
@@ -619,9 +619,8 @@ impl FindTools {
         }
         named.sort_unstable();
         let description = format!(
-            "Find tools you do not have yet and load them, when you do not know which group has them: \
-             say what you need to do (\"draw a table\"). At most {MAX_FIND_GROUPS} groups are loaded, \
-             and you have their tools from your next call. Groups: {}.",
+            "Find tools you do not have yet and load them, when you do not know which group has them. \
+             At most {MAX_FIND_GROUPS} groups are loaded, for your next call. Groups: {}.",
             named.join(", ")
         );
         Some(Self {

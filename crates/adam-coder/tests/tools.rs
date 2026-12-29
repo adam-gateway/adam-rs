@@ -5292,8 +5292,16 @@ async fn read_files_bounds_its_arguments() {
         .call(&rig.ctx, json!({"paths": too_many}))
         .await
         .unwrap();
-    assert!(out.is_error, "{}", out.content);
-    assert!(out.content.contains("1 to 16"), "{}", out.content);
+    assert!(!out.is_error, "{}", out.content);
+    assert!(out.content.contains("f15.txt"), "{}", out.content);
+    assert!(!out.content.contains("f16.txt"), "{}", out.content);
+    assert!(
+        out.content.ends_with(
+            "[not read: the last 1 of the paths; one call reads 16, ask for them in another]"
+        ),
+        "{}",
+        out.content
+    );
     // The paths of one call are bounded too, so the lines for the files it does not show fit.
     let long: Vec<String> = (0..16)
         .map(|i| format!("{i}-{}", "d/".repeat(400)))

@@ -23,7 +23,8 @@ A `PersonDir` holds long command output for `read_output`, at most 64 MiB: share
 
 A small slip does not cost a turn: `edit_file` also matches a typed quote, dash or space for a curly one, and gives `new` the line
 endings of a CRLF file; `apply_patch` places a hunk whose header has no numbers (`@@`) by its own lines, and refuses one that fits
-in two places. A hunk with wrong numbers, or with no line after its change, goes where its lines are. A closing `*** End of File` or `*** End Patch`, the marks of another patch format, is passed over.
+in two places. A hunk with wrong numbers, or with no line after its change, goes where its lines are, also when it stands above the hunk before it or the patch creates a file too. A closing `*** End of File` or `*** End Patch`, the marks of another patch format, is passed over.
+A full path inside the place works as its relative one does. `read_files` reads the first 16 paths and says how many it left.
 `list_files` also names the files of the directories below, when git lists at most 200 of them. `search_files` takes `context`: the lines around each match, in blocks of at most 12 KiB.
 
 Pages: [process pool](docs/process-pool.md), [breaking changes](docs/breaking-changes.md).

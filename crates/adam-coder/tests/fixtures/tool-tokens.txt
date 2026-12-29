@@ -19,10 +19,10 @@ plan_check	866	216
 plan_work	1113	278
 prepare_workspace	1428	357
 publish_scratch	1974	493
-questions	2839	709
+questions	2368	592
 read_file	1094	273
 read_files	1223	305
-read_output	836	209
+read_output	608	152
 read_skill_file	770	192
 rename_repository	703	175
 request_repository	1324	331

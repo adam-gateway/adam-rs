@@ -487,6 +487,7 @@ pub async fn list_files(
         Ok(place) => place,
         Err(outcome) => return outcome,
     };
+    let path = path.map(|path| place.below(&path).into_owned());
     ctx.emit_progress(format!(
         "list {} ({})",
         path.as_deref().and_then(non_empty).unwrap_or("."),
@@ -582,6 +583,7 @@ pub async fn find_files(
         Ok(place) => place,
         Err(outcome) => return outcome,
     };
+    let path = path.map(|path| place.below(&path).into_owned());
     ctx.emit_progress(format!("find {} ({})", pattern.trim(), place.name()))
         .await;
     let at = place.git().clone();
@@ -953,6 +955,7 @@ pub async fn search_files(
         Ok(place) => place,
         Err(outcome) => return outcome,
     };
+    let path = path.map(|path| place.below(&path).into_owned());
     ctx.emit_progress(format!("search {} ({})", pattern.trim(), place.name()))
         .await;
     let at = place.git().clone();

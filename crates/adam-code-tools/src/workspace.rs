@@ -23,6 +23,7 @@
 //! here.
 
 use std::any::Any;
+use std::borrow::Cow;
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
@@ -124,6 +125,26 @@ impl Place {
     /// The directory's name on this machine, for messages that are scrubbed of it.
     pub fn path(&self) -> &Path {
         self.git.path()
+    }
+
+    /// `path` as the tools take it, relative to this place: a model often writes the full name of a
+    /// file it saw in a command's output. A full name inside the place loses the place's own part
+    /// (`.` for the place itself); any other text comes back as it is, for the tool to check.
+    pub fn below<'a>(&self, path: &'a str) -> Cow<'a, str> {
+        let full = Path::new(path.trim());
+        if !full.is_absolute() {
+            return Cow::Borrowed(path);
+        }
+        let real = self.path().canonicalize().ok();
+        let inside = [Some(self.path()), real.as_deref()]
+            .into_iter()
+            .flatten()
+            .find_map(|root| full.strip_prefix(root).ok());
+        match inside.and_then(Path::to_str) {
+            Some("") => Cow::Borrowed("."),
+            Some(rest) => Cow::Owned(rest.to_owned()),
+            None => Cow::Borrowed(path),
+        }
     }
 
     /// Where `git` is asked about this place.

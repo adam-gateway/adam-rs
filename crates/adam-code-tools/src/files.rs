@@ -377,6 +377,8 @@ pub async fn read_file(
         Ok(place) => place,
         Err(outcome) => return outcome,
     };
+    let path = place.below(path);
+    let path = path.as_ref();
     ctx.emit_progress(format!("read {path} ({})", place.name()))
         .await;
     // An image is offered to a model that can see it: shown after the result, or said in a line
@@ -669,15 +671,18 @@ pub async fn read_files(
     ws: &dyn CodeWorkspace,
     ctx: &ToolCtx,
     // Paths relative to the worktree root, in the order to show them (1 to 16)
-    paths: Vec<String>,
+    mut paths: Vec<String>,
     // The slot to read in: its name, or the repository's address. Leave out when the workspace has one.
     repo: Option<String>,
 ) -> Outcome {
-    if paths.is_empty() || paths.len() > READ_FILES_MAX {
+    if paths.is_empty() {
         return Ok(ToolOutput::error(format!(
             "paths must be 1 to {READ_FILES_MAX} paths: give the files to read in one call"
         )));
     }
+    // One path too many does not cost the call: the first ones are read, and the last line says so.
+    let left = paths.len().saturating_sub(READ_FILES_MAX);
+    paths.truncate(READ_FILES_MAX);
     let escaped: Vec<String> = paths
         .iter()
         .map(|path| paging::escape_name(path.trim().as_bytes()))
@@ -696,7 +701,10 @@ pub async fn read_files(
     ctx.emit_progress(format!("read {} files ({})", paths.len(), place.name()))
         .await;
     let root = Arc::clone(place.root());
-    let wanted: Vec<String> = paths.iter().map(|path| path.trim().to_owned()).collect();
+    let wanted: Vec<String> = paths
+        .iter()
+        .map(|path| place.below(path.trim()).into_owned())
+        .collect();
     let stop = Arc::new(AtomicBool::new(false));
     let seen = Arc::clone(&stop);
     let reading = wanted.clone();
@@ -767,6 +775,11 @@ pub async fn read_files(
     }
     if out.ends_with('\n') {
         out.pop();
+    }
+    if left > 0 {
+        out.push_str(&format!(
+            "\n\n[not read: the last {left} of the paths; one call reads {READ_FILES_MAX}, ask for them in another]"
+        ));
     }
     Ok(ToolOutput::text(out))
 }
@@ -931,6 +944,8 @@ pub async fn write_file(
     if let Some(refused) = refused_unless_writable(&place) {
         return refused;
     }
+    let path = place.below(path);
+    let path = path.as_ref();
     let (root, rel) = (Arc::clone(place.root()), path.to_owned());
     let written = tokio::task::spawn_blocking(move || write_file_in(&root, &rel, &content))
         .await
@@ -1395,6 +1410,8 @@ pub async fn edit_file(
     if let Some(refused) = refused_unless_writable(&place) {
         return refused;
     }
+    let path = place.below(path);
+    let path = path.as_ref();
     let (root, rel) = (Arc::clone(place.root()), path.to_owned());
     let all = replace_all.unwrap_or(false);
     let edited = tokio::task::spawn_blocking(move || edit_file_in(&root, &rel, &old, &new, all))
