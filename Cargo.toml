@@ -8,7 +8,7 @@ members = ["crates/*", "bin/*"]
 version = "0.59.0" # x-release-please-version
 edition = "2024"
 license = "MIT OR Apache-2.0"
-repository = "https://github.com/vymalo/another-adam-rs"
+repository = "https://github.com/adam-gateway/adam-rs"
 rust-version = "1.98"
 
 [workspace.lints.clippy]
@@ -87,12 +87,12 @@ adam-code-host-github = { path = "crates/adam-code-host-github", version = "0.59
 
 # The public stream repository (ADR 0109): the codec of a signed request, the workload's own signing leaf and the check of
 # a signed request (ADR 0108). One revision for all three, so one copy of each is in the graph. Pinned to the merge commit of
-# vaam-apps/adam-stream#39 (a prompt that names the account it is signed for).
-adam-cose-stream = { version = "3.0.0", git = "https://github.com/vaam-apps/adam-stream", rev = "2968d1b719abdcb1cb13eab09cb298908564626a" }
+# adam-gateway/adam-stream#39 (a prompt that names the account it is signed for).
+adam-cose-stream = { version = "3.0.0", git = "https://github.com/adam-gateway/adam-stream", rev = "2968d1b719abdcb1cb13eab09cb298908564626a" }
 # The compact answer of adam-gateway. Its trailer carries the billing id from this revision on.
-adam-llm-stream = { version = "0.4.0", git = "https://github.com/vaam-apps/adam-stream", rev = "d46a29cc7b366238c9c9d9fcdb62a059d00a2dc7" }
-adam-leaf = { version = "1.0.0", git = "https://github.com/vaam-apps/adam-stream", rev = "2968d1b719abdcb1cb13eab09cb298908564626a" }
-adam-request-verify = { version = "1.0.1", git = "https://github.com/vaam-apps/adam-stream", rev = "2968d1b719abdcb1cb13eab09cb298908564626a", default-features = false }
+adam-llm-stream = { version = "0.4.0", git = "https://github.com/adam-gateway/adam-stream", rev = "d46a29cc7b366238c9c9d9fcdb62a059d00a2dc7" }
+adam-leaf = { version = "1.0.0", git = "https://github.com/adam-gateway/adam-stream", rev = "2968d1b719abdcb1cb13eab09cb298908564626a" }
+adam-request-verify = { version = "1.0.1", git = "https://github.com/adam-gateway/adam-stream", rev = "2968d1b719abdcb1cb13eab09cb298908564626a", default-features = false }
 # CrateStack (ADR 0108): the procedures-only facade, the schema's generated server and client. An exact version, as the
 # orchestrator and the model gateway pin theirs.
 cratestack = { package = "cratestack-api", version = "=0.25.0" }
