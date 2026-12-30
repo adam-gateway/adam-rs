@@ -5164,6 +5164,46 @@ mod cases {
         );
     }
 
+    /// A round of a local agent carries its parent's thread-tools grant for the relayed tools, under a
+    /// key of its own; the grant itself stays with the parent, and a remote agent gets neither.
+    pub async fn a_round_carries_the_grant_for_the_relayed_tools_only(store: DynStore) {
+        let grant = json!({"url": "https://o.example/t", "token": "tok",
+            "expiresAt": "2999-01-01T00:00:00Z"});
+        for (own, handed) in [(Some(grant.clone()), Some(grant.clone())), (None, None)] {
+            let rig = Rig::new();
+            rig.child_mock.push_text("one");
+            let (parent_agent, child_agent) = (rig.parent(), rig.child());
+            let rt = rig.together(&store, &parent_agent, &child_agent);
+            let mut first = user_message("go");
+            if let Some(own) = own {
+                first.payload["context"] = json!({
+                    adam_llm_agent::THREAD_TOOLS_CONTEXT_KEY: own,
+                    "vymalo.uploads": {"maxBytes": 1},
+                });
+            }
+            let parent = rt
+                .start(&rig.parent_name, first, Some(&conv_id()))
+                .await
+                .expect("start");
+            let session = child_run_id(parent, "c1");
+            rig.parent_mock
+                .push_tool_calls(vec![start_call("c1", false)])
+                .push_tool_calls(vec![read_call("c2", session, true)])
+                .push_text("ok");
+            let worker = spawn_worker(&rt);
+            wait_done(&rt, parent).await;
+            worker.stop().await;
+            let c = state_of(&rt, session).await;
+            assert_eq!(
+                c.context.get(adam_llm_agent::RELAYED_TOOLS_CONTEXT_KEY),
+                handed.as_ref()
+            );
+            for key in [adam_llm_agent::THREAD_TOOLS_CONTEXT_KEY, "vymalo.uploads"] {
+                assert!(!c.context.contains_key(key), "{key} reached a child");
+            }
+        }
+    }
+
     /// Bad `tools` and `deny_tools` are refused in words naming the option, and a remote subagent
     /// takes neither.
     pub async fn a_bad_tools_list_is_refused_and_a_remote_subagent_takes_none(store: DynStore) {
@@ -7857,6 +7897,7 @@ macro_rules! session_suite {
                 deny_tools_wins_over_tools_and_a_pattern_selects,
                 round_two_carries_the_tools_its_config_narrows,
                 a_session_without_tools_carries_an_empty_value,
+                a_round_carries_the_grant_for_the_relayed_tools_only,
                 a_bad_tools_list_is_refused_and_a_remote_subagent_takes_none,
                 list_and_read_show_the_tools_a_session_narrows,
                 a_sessions_time_limit_is_the_deadline_of_its_round,

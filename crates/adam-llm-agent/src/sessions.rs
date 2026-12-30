@@ -33,7 +33,7 @@ use serde_json::{Value, json};
 use crate::agent::render_output;
 use crate::conversation::{
     ASK_THROUGH_CONTEXT_KEY, CANNOT_ASK_CONTEXT_KEY, MESSAGE_KIND, MODEL_CONTEXT_KEY,
-    SESSION_TOOLS_CONTEXT_KEY,
+    RELAYED_TOOLS_CONTEXT_KEY, SESSION_TOOLS_CONTEXT_KEY, THREAD_TOOLS_CONTEXT_KEY,
 };
 use crate::paging::{
     PAGE_LINES, PageError, clip_item, end_line, escape_text, more_line, page_lines, window,
@@ -970,7 +970,16 @@ fn model_context(config: Option<&SessionConfig>) -> Option<Value> {
 /// header in it, and in its context the tools the header's config narrows (ADR 0054 slice 3).
 /// Both `subagent_start` and `subagent_send` make a round's message here, from the config they
 /// carry in the header (a send's is the clamped copy), so every round writes the key.
-fn round_message(ctx: &ToolCtx, text: &str, header: &SessionHeader, is_copy: bool) -> Inbound {
+///
+/// `is_local` says the agent runs in this process: its round also gets the parent's grant for the
+/// relayed tools ([`RELAYED_TOOLS_CONTEXT_KEY`]), or `null` when the parent has none.
+fn round_message(
+    ctx: &ToolCtx,
+    text: &str,
+    header: &SessionHeader,
+    is_copy: bool,
+    is_local: bool,
+) -> Inbound {
     let mut message = ctx.child_message(text);
     if let Some(payload) = message.payload.as_object_mut() {
         payload.insert(
@@ -993,6 +1002,15 @@ fn round_message(ctx: &ToolCtx, text: &str, header: &SessionHeader, is_copy: boo
                     .as_ref()
                     .map_or_else(|| json!({}), SessionConfig::tools_context),
             );
+            if is_local {
+                let relayed = ctx
+                    .context(THREAD_TOOLS_CONTEXT_KEY)
+                    .or_else(|| ctx.context(RELAYED_TOOLS_CONTEXT_KEY));
+                context.insert(
+                    RELAYED_TOOLS_CONTEXT_KEY.to_owned(),
+                    relayed.cloned().unwrap_or(Value::Null),
+                );
+            }
             // The alias the session named travels as the run's model, under the same key a
             // person's message uses: the agent binds that alias and its profile's window and
             // modalities with it (ADR 0054 slice 11).
@@ -1174,7 +1192,7 @@ pub(crate) async fn start_one_shot(
     let session = ctx.child_run_id();
     let mut header = first_header(ctx, session, agent, one_shot_description(message));
     header.closed = true;
-    let input = round_message(ctx, message, &header, false);
+    let input = round_message(ctx, message, &header, false, false);
     match starter
         .start_round(session, session, agent, input, None, within)
         .await
@@ -1515,7 +1533,7 @@ impl Tool for Start {
         header.mode = mode;
         header.config = config;
         let is_copy = self.roster.is_copy(&agent.agent);
-        let mut input = round_message(ctx, prompt, &header, is_copy);
+        let mut input = round_message(ctx, prompt, &header, is_copy, !agent.remote);
         // This run waits on the round, so it can show the round's question and hand the answer down.
         // A round the person sees and may write to asks them itself.
         let asks_itself = header.mode.takes_person_messages() && header.visible;
@@ -1730,7 +1748,13 @@ impl Tool for Send {
             header.visible = header.visible
                 || ctx.context(crate::CHILD_SESSIONS_CONTEXT_KEY) == Some(&Value::Bool(true));
             let within = agent.and_then(|a| round_within(a, header.config.as_ref()));
-            let input = round_message(ctx, message, &header, self.roster.is_copy(&view.agent));
+            let input = round_message(
+                ctx,
+                message,
+                &header,
+                self.roster.is_copy(&view.agent),
+                agent.is_some_and(|agent| !agent.remote),
+            );
             match starter
                 .start_round(
                     session,
@@ -2724,6 +2748,29 @@ mod tests {
                 since: None,
             },
         )
+    }
+
+    /// The grant for the relayed tools goes to an agent of this process, from the grant the run was
+    /// sent or from the one it was handed itself, and never to another system.
+    #[test]
+    fn only_a_local_agents_round_is_handed_the_relayed_tools() {
+        let grant = json!({"url": "https://o.example/t", "token": "tok"});
+        let round = |context: Value, is_local: bool| {
+            let ctx = ToolCtx::detached(SUBAGENT_START, "c1", Arc::new(adam_runtime::NoopSink))
+                .with_context(context.as_object().cloned().unwrap_or_default());
+            let header = first_header(&ctx, RunId::new(), "helper", "d".to_owned());
+            round_message(&ctx, "go", &header, false, is_local).payload["context"].clone()
+        };
+        for held in [THREAD_TOOLS_CONTEXT_KEY, RELAYED_TOOLS_CONTEXT_KEY] {
+            let local = round(json!({ held: grant }), true);
+            assert_eq!(local[RELAYED_TOOLS_CONTEXT_KEY], grant, "{held}");
+            assert!(local.get(THREAD_TOOLS_CONTEXT_KEY).is_none(), "{held}");
+            let remote = round(json!({ held: grant }), false);
+            assert!(!remote.to_string().contains("tok"), "{held}: {remote}");
+        }
+        // Said when there is none, so that a later round loses what an earlier one had.
+        let none = round(json!({}), true);
+        assert_eq!(none.get(RELAYED_TOOLS_CONTEXT_KEY), Some(&Value::Null));
     }
 
     /// The alias a session names becomes the round's model, under the key the agent reads, and a

@@ -61,7 +61,8 @@ use std::time::Duration;
 use adam_a2a_runtime::{CONTEXT_THREAD_TOOLS, CONTEXT_UPLOADS, integral_numbers};
 use adam_core::time::Timestamp;
 use adam_llm_agent::{
-    Declared, Listing, SourceCtx, ToolCtx, ToolError, ToolNote, ToolOutput, ToolSource,
+    Declared, Listing, RELAYED_TOOLS_CONTEXT_KEY, SourceCtx, ToolCtx, ToolError, ToolNote,
+    ToolOutput, ToolSource,
 };
 use adam_mcp::{
     CallOptions, Endpoint, EndpointError, McpPolicy, RemoteTool, UploadError, UploadRequest,
@@ -276,9 +277,23 @@ impl ThreadToolsClient {
 
     /// The grant of a run's inbound context, if it has a usable one.
     pub(crate) fn grant(&self, context: &Map<String, Value>) -> Result<Grant, Unavailable> {
-        let entry = context
-            .get(CONTEXT_THREAD_TOOLS)
-            .ok_or(Unavailable::Absent)?;
+        self.grant_under(context, CONTEXT_THREAD_TOOLS)
+    }
+
+    /// The grant the model's tools go by, and how far it reaches: the run's own, for everything the
+    /// endpoint lists, else the one its parent run handed it, for the relayed tools only
+    /// ([`RELAYED_TOOLS_CONTEXT_KEY`]).
+    fn reach(&self, context: &Map<String, Value>) -> Result<(Grant, Reach), Unavailable> {
+        match self.grant(context) {
+            Err(Unavailable::Absent) => self
+                .grant_under(context, RELAYED_TOOLS_CONTEXT_KEY)
+                .map(|grant| (grant, Reach::Relayed)),
+            own => own.map(|grant| (grant, Reach::Whole)),
+        }
+    }
+
+    fn grant_under(&self, context: &Map<String, Value>, key: &str) -> Result<Grant, Unavailable> {
+        let entry = context.get(key).ok_or(Unavailable::Absent)?;
         let text = |key: &str| {
             entry
                 .get(key)
@@ -579,6 +594,24 @@ fn is_relayed(name: &str) -> bool {
         .is_some_and(|(server, tool)| !server.is_empty() && !tool.is_empty())
 }
 
+/// What a run may use of the endpoint its context names.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Reach {
+    /// Everything it lists: the agent the message was sent to.
+    Whole,
+    /// The tools relayed from the servers attached to the conversation: a child of that agent.
+    Relayed,
+}
+
+impl Reach {
+    fn covers(self, name: &str) -> bool {
+        match self {
+            Self::Whole => true,
+            Self::Relayed => is_relayed(name),
+        }
+    }
+}
+
 /// The tools of the thread-tools endpoint a run's messages announced, as a
 /// [`ToolSource`]: every tool the endpoint lists, under its listed name, read once per grant (a turn
 /// reuses the listing; [`LISTING_TTL`]) so the tools of later slices of the orchestration layer (the
@@ -715,8 +748,8 @@ impl ToolSource for ThreadTools {
         let Some(client) = &self.client else {
             return Listing::default();
         };
-        let grant = match client.grant(ctx.context_map()) {
-            Ok(grant) => grant,
+        let (grant, reach) = match client.reach(ctx.context_map()) {
+            Ok(found) => found,
             Err(Unavailable::Absent) => return Listing::default(),
             Err(why) => {
                 tracing::debug!(reason = why.reason(), "no thread tools are offered");
@@ -729,6 +762,7 @@ impl ToolSource for ThreadTools {
                 let tools: Vec<&RemoteTool> = tools
                     .iter()
                     .filter(|tool| !self.hidden.contains(&tool.name.as_str()))
+                    .filter(|tool| reach.covers(&tool.name))
                     .filter(|tool| {
                         let fine = fits(&tool.name);
                         if !fine {
@@ -782,8 +816,8 @@ impl ToolSource for ThreadTools {
             return None;
         }
         let client = self.client.as_ref()?;
-        let grant = match client.grant(ctx.context_map()) {
-            Ok(grant) => grant,
+        let (grant, reach) = match client.reach(ctx.context_map()) {
+            Ok(found) => found,
             // Nothing was announced: the name is nobody's here.
             Err(Unavailable::Absent) => return None,
             Err(why) => {
@@ -793,6 +827,10 @@ impl ToolSource for ThreadTools {
                 ));
             }
         };
+        // A child run's: the contract's own tools stay with the agent the message was sent to.
+        if !reach.covers(name) {
+            return None;
+        }
         let arguments = match args {
             Value::Object(map) => map,
             Value::Null => Map::new(),
@@ -864,13 +902,41 @@ mod tests {
     /// A child run starts with the protected keys of its parent and nothing else, so the grant of a
     /// message (the token that ends the turn with `turn_output`, asks other agents and relays the
     /// servers a person attached) and its uploads stay with the addressed agent: the copy of an
-    /// agent (`general`, ADR 0115) is never given them.
+    /// agent (`general`, ADR 0115) is never given them. A round of a session gets the relayed tools
+    /// alone, under a key of their own.
     #[test]
     fn a_child_run_never_inherits_the_grant_or_the_uploads() {
         for key in [CONTEXT_THREAD_TOOLS, CONTEXT_UPLOADS] {
             assert!(
                 !adam_llm_agent::PROTECTED_CONTEXT_KEYS.contains(&key),
                 "{key} would reach a child run"
+            );
+        }
+    }
+
+    #[test]
+    fn a_handed_down_grant_is_for_the_relayed_tools_and_nothing_else() {
+        assert_eq!(
+            CONTEXT_THREAD_TOOLS,
+            adam_llm_agent::THREAD_TOOLS_CONTEXT_KEY
+        );
+        let c = client();
+        let own = context("https://o.example/t", "tok", "2999-01-01T00:00:00Z");
+        let handed: Map<String, Value> = [(
+            RELAYED_TOOLS_CONTEXT_KEY.to_owned(),
+            own[CONTEXT_THREAD_TOOLS].clone(),
+        )]
+        .into_iter()
+        .collect();
+        assert_eq!(c.reach(&own).unwrap().1, Reach::Whole);
+        assert_eq!(c.reach(&handed).unwrap().1, Reach::Relayed);
+        // What reads the whole grant (the catalog, an upload) finds none.
+        assert_eq!(c.grant(&handed).unwrap_err(), Unavailable::Absent);
+        assert!(Reach::Relayed.covers("notes__search"));
+        for name in CONTRACT_TOOLS {
+            assert!(
+                Reach::Whole.covers(name) && !Reach::Relayed.covers(name),
+                "{name}"
             );
         }
     }

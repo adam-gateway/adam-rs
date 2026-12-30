@@ -253,6 +253,19 @@ pub const ASK_THROUGH_CONTEXT_KEY: &str = "vymalo.askThrough";
 /// is the safe way to lose it.
 pub const CHILD_SESSIONS_CONTEXT_KEY: &str = "vymalo.childSessions";
 
+/// The context key of the grant for the thread's tools (`thread-tools/v1`), `{url, token, expiresAt}`:
+/// a credential of the agent a message was sent to. **Not one of [`PROTECTED_CONTEXT_KEYS`]**: a child
+/// never holds it, so it cannot end the turn, ask another agent or ask for an upload.
+pub const THREAD_TOOLS_CONTEXT_KEY: &str = "vymalo.threadTools";
+
+/// The context key under which a round of a session carries its parent's grant **for the relayed tools
+/// only**: the servers attached to the conversation, `<server>__<tool>` (ADR 0115, amended
+/// 2026-12-30). The value is that of [`THREAD_TOOLS_CONTEXT_KEY`], under a name of its own so that
+/// nothing that reads the whole grant finds it. Written for a round of a local agent by
+/// `subagent_start` and `subagent_send`, and `null`, which clears the earlier one, when the parent holds
+/// none. A remote agent is another system and is never given it.
+pub const RELAYED_TOOLS_CONTEXT_KEY: &str = "vymalo.relayedTools";
+
 /// The context keys that must survive a context the run drops: the **limits on the agent** (the
 /// access tier the person picked, the mode it works in, who the message was sent for, the reasoning
 /// effort it activated, when its history is summarised, and that nobody answers the run,
