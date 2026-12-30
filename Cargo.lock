@@ -603,7 +603,7 @@ dependencies = [
 [[package]]
 name = "adam-cose-stream"
 version = "3.0.0"
-source = "git+https://github.com/vaam-apps/adam-stream?rev=2968d1b719abdcb1cb13eab09cb298908564626a#2968d1b719abdcb1cb13eab09cb298908564626a"
+source = "git+https://github.com/adam-gateway/adam-stream?rev=2968d1b719abdcb1cb13eab09cb298908564626a#2968d1b719abdcb1cb13eab09cb298908564626a"
 dependencies = [
  "aws-lc-rs",
  "ciborium",
@@ -814,7 +814,7 @@ dependencies = [
 [[package]]
 name = "adam-leaf"
 version = "1.0.0"
-source = "git+https://github.com/vaam-apps/adam-stream?rev=2968d1b719abdcb1cb13eab09cb298908564626a#2968d1b719abdcb1cb13eab09cb298908564626a"
+source = "git+https://github.com/adam-gateway/adam-stream?rev=2968d1b719abdcb1cb13eab09cb298908564626a#2968d1b719abdcb1cb13eab09cb298908564626a"
 dependencies = [
  "adam-cose-stream",
  "aws-lc-rs",
@@ -877,7 +877,7 @@ dependencies = [
 [[package]]
 name = "adam-llm-stream"
 version = "0.4.0"
-source = "git+https://github.com/vaam-apps/adam-stream?rev=d46a29cc7b366238c9c9d9fcdb62a059d00a2dc7#d46a29cc7b366238c9c9d9fcdb62a059d00a2dc7"
+source = "git+https://github.com/adam-gateway/adam-stream?rev=d46a29cc7b366238c9c9d9fcdb62a059d00a2dc7#d46a29cc7b366238c9c9d9fcdb62a059d00a2dc7"
 
 [[package]]
 name = "adam-lsp"
@@ -1332,7 +1332,7 @@ dependencies = [
 [[package]]
 name = "adam-request-verify"
 version = "1.0.1"
-source = "git+https://github.com/vaam-apps/adam-stream?rev=2968d1b719abdcb1cb13eab09cb298908564626a#2968d1b719abdcb1cb13eab09cb298908564626a"
+source = "git+https://github.com/adam-gateway/adam-stream?rev=2968d1b719abdcb1cb13eab09cb298908564626a#2968d1b719abdcb1cb13eab09cb298908564626a"
 dependencies = [
  "adam-cose-stream",
  "async-trait",
