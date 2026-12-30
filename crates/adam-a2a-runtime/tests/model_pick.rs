@@ -154,6 +154,30 @@ async fn a_listed_pick_reaches_the_model_request() {
     handle.await.ok();
 }
 
+/// `"confirmed": true` reaches the run's context, and nothing else of that member does.
+#[tokio::test]
+async fn a_confirmed_pick_reaches_the_run_and_only_true_confirms() {
+    let rig = Rig::new(Some(all_choices()));
+    for (n, (word, context)) in [
+        (json!(true), json!({"model": A, "confirmed": true})),
+        (json!(false), json!({"model": A})),
+        (json!("true"), json!({"model": A})),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let who = uniq("alice");
+        let entry = json!({"model": A, "confirmed": word});
+        let message = naming("go", &format!("m-{n}"), entry);
+        let task = rig
+            .backend
+            .submit(picking(&who), message, None, None)
+            .await
+            .unwrap();
+        assert_eq!(rig.state_of(&task).await["context"][CONTEXT_MODEL], context);
+    }
+}
+
 #[tokio::test]
 async fn an_unlisted_pick_is_refused_and_writes_nothing() {
     let rig = Rig::new(Some(all_choices()));

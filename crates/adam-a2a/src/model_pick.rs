@@ -20,6 +20,11 @@
 //!   goes through the deployment's gateway as any other, and a locked model is refused there
 //!   (`model_locked`, ADR 0067).
 //!
+//! A client that sends a message while its person is away (a schedule) may add `"confirmed": true`
+//! ([`MODEL_PICK_CONFIRMED_MEMBER`]): the person chose the model already, so a run whose last call was
+//! on another model tells them what the switch costs and goes on, instead of waiting for a yes. It
+//! confirms the model alone, never a tool call. An older agent ignores the member.
+//!
 //! Each choice also carries the deployment's **endpoint label** for its alias, when
 //! `MODEL_ALIASES_FILE` names one ([`ModelProfiles::endpoint_of`](adam_model::ModelProfiles::endpoint_of),
 //! ANR-623): a label only, never a provider, a host, a URL or a key. A deployment that names none
@@ -52,6 +57,11 @@ use adam_model::{ModelProfiles, ReasoningEffort};
 /// The member of the entry under [`MODEL_PICK_EXTENSION`] that carries the alias:
 /// `{"model": "alias-a"}`. It is part of the wire: clients and agents read it by name.
 pub const MODEL_PICK_MEMBER: &str = "model";
+
+/// The optional member that says the person chose the model before the message was sent, as in a
+/// schedule they made: `true` tells them about a switch and does not ask. Anything else is as absent,
+/// so the question stays.
+pub const MODEL_PICK_CONFIRMED_MEMBER: &str = "confirmed";
 
 /// The code a refusal carries, first in the sentence, so a client can tell a pick outside the
 /// card's choices from any other `InvalidParams`: `model_not_offered`.
@@ -297,6 +307,17 @@ impl ModelChoices {
     }
 
     /// `MODEL_NOT_OFFERED: <why>; it offers <the choices>`, the sentence of every refusal.
+    /// Whether the message's pick says its person chose the model already
+    /// ([`MODEL_PICK_CONFIRMED_MEMBER`]). Read it only from a message that [`requested`](Self::requested) took.
+    pub fn confirmed(message: &Message) -> bool {
+        message
+            .metadata
+            .as_ref()
+            .and_then(|metadata| metadata.get(MODEL_PICK_EXTENSION))
+            .and_then(|entry| entry.get(MODEL_PICK_CONFIRMED_MEMBER))
+            == Some(&Value::Bool(true))
+    }
+
     fn refusal(&self, why: String) -> String {
         let offers = if self.aliases.is_empty() {
             "no model".to_owned()

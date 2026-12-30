@@ -7,10 +7,14 @@ impl LlmAgent {
     /// one the run's context names when the agent was given a binding for it; else the agent's own.
     pub(super) fn live_model<'a>(&'a self, state: &'a Conversation) -> LiveModel<'a> {
         // The model the context names (a refused switch keeps the run on the model it was on, while the context still
-        // names the one the person refused, ADR 0097).
+        // names the one the person refused, ADR 0097). A later pick that comes confirmed wins over that no.
         let named = context_model(&state.context);
         let named = match (named, &state.model_hold) {
-            (Some(n), Some(hold)) if n == hold.declined => Some(hold.keep.as_str()),
+            (Some(n), Some(hold))
+                if n == hold.declined && !context_model_confirmed(&state.context) =>
+            {
+                Some(hold.keep.as_str())
+            }
             _ => named,
         };
         // A person's own model has no binding in the agent: the gateway holds the key and decides whether the name is the
@@ -249,6 +253,8 @@ impl LlmAgent {
             // (`Config` on the same gateway and wire): those are told, not asked.
             && origin != SwitchOrigin::Fallback
             && !(origin == SwitchOrigin::Config && kind == SwitchKind::Model)
+            // The person chose this model before the message was sent (a schedule's own model).
+            && !(origin == SwitchOrigin::Pick && context_model_confirmed(&state.context))
             && approvable(ctx, state);
         let keep = (kind == SwitchKind::Model && self.serves(&last.binding.model))
             .then(|| last.binding.model.clone());

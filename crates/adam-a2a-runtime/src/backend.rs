@@ -1069,7 +1069,12 @@ impl RuntimeTaskBackend {
             let alias = choices
                 .requested(&message)
                 .map_err(BackendError::InvalidParams)?;
-            model_pick::put(&mut inbound, &alias).map_err(BackendError::InvalidParams)?;
+            model_pick::put(
+                &mut inbound,
+                &alias,
+                adam_a2a::ModelChoices::confirmed(&message),
+            )
+            .map_err(BackendError::InvalidParams)?;
             // The levels the card lists for the picked model: an effort the same message names is
             // read against them, as the model that answers is the picked one.
             picked_levels = choices.efforts_of(&alias);

@@ -15,18 +15,19 @@ use adam_runtime::Inbound;
 use serde_json::{Value, json};
 
 /// The context key under which the model the **latest message that named one** picked is kept:
-/// `{"model": "<alias>"}`. It is `adam_llm_agent::MODEL_CONTEXT_KEY` (a test keeps the two equal),
+/// `{"model": "<alias>"}`, with `"confirmed": true` when the message says so. It is `adam_llm_agent::MODEL_CONTEXT_KEY` (a test keeps the two equal),
 /// read on every model turn and ignored by an agent given no binding for the alias (ADR 0064,
 /// amended 2026-11-23).
 pub const CONTEXT_MODEL: &str = "vymalo.model";
 
-/// Put the picked `alias` into the context `inbound` carries to the run.
+/// Put the picked `alias` into the context `inbound` carries to the run, with `"confirmed": true` when
+/// the message says its person chose the model already.
 ///
 /// # Errors
 ///
 /// The sentence for the A2A error when the payload cannot carry a context (it is neither text nor an
 /// object) or its `context` is not an object: the pick is never dropped silently.
-pub(crate) fn put(inbound: &mut Inbound, alias: &str) -> Result<(), String> {
+pub(crate) fn put(inbound: &mut Inbound, alias: &str, confirmed: bool) -> Result<(), String> {
     if let Value::String(text) = &inbound.payload {
         inbound.payload = json!({ "text": text });
     }
@@ -40,7 +41,11 @@ pub(crate) fn put(inbound: &mut Inbound, alias: &str) -> Result<(), String> {
         .ok_or_else(|| {
             "the message cannot carry a model pick: its context is not an object".to_owned()
         })?;
-    context.insert(CONTEXT_MODEL.to_owned(), json!({ "model": alias }));
+    let mut pick = json!({ "model": alias });
+    if confirmed {
+        pick["confirmed"] = json!(true);
+    }
+    context.insert(CONTEXT_MODEL.to_owned(), pick);
     Ok(())
 }
 
@@ -58,7 +63,7 @@ mod tests {
     fn the_pick_reaches_a_payload_of_any_shape() {
         // A bare string payload becomes an object, as the tier's does.
         let mut inbound = Inbound::new("message", json!("go"));
-        put(&mut inbound, "alias-a").expect("put");
+        put(&mut inbound, "alias-a", false).expect("put");
         assert_eq!(inbound.payload["text"], "go");
         assert_eq!(
             inbound.payload["context"][CONTEXT_MODEL],
@@ -66,7 +71,7 @@ mod tests {
         );
         // A payload that cannot carry a context is refused, never dropped.
         let mut inbound = Inbound::new("message", json!(3));
-        assert!(put(&mut inbound, "alias-a").is_err());
+        assert!(put(&mut inbound, "alias-a", false).is_err());
         assert_eq!(inbound.payload, json!(3));
     }
 }
