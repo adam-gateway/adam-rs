@@ -81,7 +81,10 @@ The owner's decision of 2026-12-10 is ADR 0115. Evidence, as of the change that 
 * **What a child never inherits.** `PROTECTED_CONTEXT_KEYS` (`crates/adam-llm-agent/src/conversation/mod.rs`) is the
   list a child run starts with: the tier, the mode, the caller, the reasoning effort, the language and the unattended flag.
   The thread-tools grant and the uploads are not in it (a test in `crates/adam-ui/src/thread_tools.rs` holds that), so
-  a copy has no `turn_output`, `ask_agent`, relayed server or upload request.
+  a copy has no `turn_output`, `ask_agent` or upload request.
+* **What a round of a local agent is handed.** `round_message` writes the grant under `RELAYED_TOOLS_CONTEXT_KEY`
+  (`null` when the parent has none; never for a remote agent). `ThreadTools` offers and calls only relayed tools,
+  `<server>__<tool>`, by it. Every declared helper has them, as a root with `tools: []` has.
 * **Asking.** `Conversation::may_ask_person`: a round of the copy carries `CANNOT_ASK_CONTEXT_KEY` (protected, written by
   `round_message` for `SessionTools::as_copies`) and never asks, whatever its mode; the call is refused at once with `NOT_ASKABLE` or
   `NOT_APPROVABLE`. A declared helper asks in an `open`, shown session, or through the run that waits for it ([wait](../../../docs/reference/child-runs/wait.md#who-may-ask-the-person)). The proofs are
