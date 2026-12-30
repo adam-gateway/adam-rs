@@ -16,12 +16,8 @@ jobs:
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PAIRS: |
-            vymalo/another-adam-rs/coder adam-gateway/adam-rs/coder sha-d06b341
-            vymalo/another-adam-rs/coder adam-gateway/adam-rs/coder sha-5883708
-            vymalo/another-adam-rs/coder adam-gateway/adam-rs/coder 0.50.0
-            vymalo/another-adam-rs/coder adam-gateway/adam-rs/coder 0.59.0
-            vymalo/another-adam-rs/agent adam-gateway/adam-rs/agent 0.59.0
-            vymalo/another-adam-rs/charts/coder adam-gateway/adam-rs/charts/coder 0.59.0
+            vymalo/another-adam-rs/coder adam-gateway/adam-rs/coder 0.59.0-slim
+            vymalo/another-adam-rs/coder adam-gateway/adam-rs/coder 0.59-slim
         run: |
           set -euo pipefail
           printf '%s' "$TOKEN" | skopeo login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
