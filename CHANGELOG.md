@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.59.0](https://github.com/vymalo/another-adam-rs/compare/v0.58.1...v0.59.0) (2026-12-30)
+
+
+### Features
+
+* **agent:** a sub-agent gets the tools of the servers attached to its parent's conversation ([#1200](https://github.com/vymalo/another-adam-rs/issues/1200)) ([a5bc4e3](https://github.com/vymalo/another-adam-rs/commit/a5bc4e3818e3a960c9d0a48bd9432a34ee7b521d))
+
+
+### Chores
+
+* **deploy:** bump coder to sha-0c5f0da ([bb19f5c](https://github.com/vymalo/another-adam-rs/commit/bb19f5c2a0154331f670add742895671714c90a3))
+
 ## [0.58.1](https://github.com/vymalo/another-adam-rs/compare/v0.58.0...v0.58.1) (2026-12-30)
 
 
