@@ -74,8 +74,8 @@ Written at `ce99d98` plus this change on 2026-11-27, amended the same day for AN
    **`release-please.yml` follows the same rule (ANR-1457).** Its group is the commit sha on a push. release-please must *see every merge* to open or update the release pull request. A per-ref group replaced the pending run of one merge with the next. Its `cancel-in-progress: false` still keeps a running one from being cut off, which it needs
    when it force-pushes the release branch.
 
-   `docs-site.yml` is the deliberate opposite: one group per ref with `cancel-in-progress: true`. The site publishes the
-   **newest** commit, and an older commit's build is meant to be dropped.
+   `docs-site.yml` is the deliberate opposite: one group per ref with `cancel-in-progress: true`. It checks the
+   **newest** commit, and an older commit's check is meant to be dropped. `adam-gateway/adam-gateway.github.io` publishes the pages.
 7. **No `latest`, no tag on main.** `release.yml` runs on `push: tags: ["v*"]` only.
 8. **One trigger, one gate, for the binary too** (ANR-1203). The Homebrew jobs are in `release.yml`, and the first that publishes needs `gate`. A
    `release: published` workflow would be a second trigger beside the tag push (both follow the App's release). It would

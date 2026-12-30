@@ -87,7 +87,8 @@ A relative link out of `docs/` becomes an absolute link to
 `https://github.com/adam-gateway/adam-rs/blob/main/<path>`. That covers crate READMEs, `deploy/`, `.agents/docs/` and
 any file that is not a page (`tree` for a folder). `.agents/docs` is not published,
 so GitHub is where a reader finds it. After the build, `npm --prefix docs run check-links` crawls `docs/.vitepress/dist/` and fails on a broken internal link
-or fragment. It runs before the rustdoc is copied into `dist/rust/`, and it skips `/rust/` hrefs.
+or fragment. It skips `/rust/` hrefs: the rustdoc is added where the site is published, in
+`adam-gateway/adam-gateway.github.io`, which looks for a new commit on `main` every hour.
 
 Crate READMEs that are a crate's rustdoc (`#![doc = include_str!("../README.md")]`: `adam`, `adam-git-sandbox`,
 `adam-service`, `adam-egress`, `adam-agent`) are doc-tested: run `cargo test --workspace --doc --locked` after editing one.
