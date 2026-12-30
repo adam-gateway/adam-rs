@@ -63,6 +63,8 @@ pub fn ask_id(call_id: &str) -> String {
 #[derive(Clone)]
 pub struct Questions {
     files: Arc<FileIndex>,
+    /// The model is shown the short form ([`Ui::with_brief_questions`](crate::Ui::with_brief_questions)).
+    brief: bool,
 }
 
 impl std::fmt::Debug for Questions {
@@ -73,7 +75,15 @@ impl std::fmt::Debug for Questions {
 
 impl Questions {
     pub(crate) fn new(files: Arc<FileIndex>) -> Self {
-        Self { files }
+        Self {
+            files,
+            brief: false,
+        }
+    }
+
+    pub(crate) fn brief(mut self, on: bool) -> Self {
+        self.brief = on;
+        self
     }
 }
 
@@ -130,6 +140,40 @@ fn parameters() -> Value {
                         "maxLength": {"type": "integer", "description": "text"},
                         "mediaTypes": {"type": "array", "items": text, "description": "file: image/*"},
                         "maxFiles": {"type": "integer", "description": "file, at most 4"}
+                    },
+                    "required": ["kind", "prompt"]
+                }
+            }
+        },
+        "required": ["questions"]
+    })
+}
+
+const BRIEF_DESCRIPTION: &str = "Ask the person and wait: only when you cannot go on without the answer. Ask everything in ONE call, never in your reply text. `kind`: `single` (pick one; also a yes or no), `multiple`, or `text` (only what the person alone can write). The first two need `options`, 2 to 20. After Not now, carry on without the answers.";
+
+/// The short form of [`parameters`]: a part of it, so a call that fits this one fits that one.
+fn brief_parameters() -> Value {
+    json!({
+        "type": "object",
+        "properties": {
+            "questions": {
+                "type": "array", "maxItems": limits::MAX_QUESTIONS,
+                "items": {
+                    "type": "object",
+                    "properties": {
+                        "kind": {"enum": ["single", "multiple", "text"]},
+                        "prompt": {"type": "string", "description": "The question in one short line"},
+                        "description": {"type": "string", "description": "Why you ask"},
+                        "options": {"type": "array", "items": {
+                            "type": "object",
+                            "properties": {
+                                "label": {"type": "string", "description": "A few words"},
+                                "description": {"type": "string", "description": "What it means or costs"},
+                                "recommended": {"type": "boolean", "description": "One at most"}
+                            },
+                            "required": ["label"]
+                        }},
+                        "max": {"type": "integer", "description": "multiple: the most choices"}
                     },
                     "required": ["kind", "prompt"]
                 }
@@ -472,8 +516,17 @@ impl Tool for Questions {
     fn spec(&self) -> ToolSpec {
         ToolSpec {
             name: QUESTIONS.to_owned(),
-            description: DESCRIPTION.to_owned(),
-            parameters: parameters(),
+            description: if self.brief {
+                BRIEF_DESCRIPTION
+            } else {
+                DESCRIPTION
+            }
+            .to_owned(),
+            parameters: if self.brief {
+                brief_parameters()
+            } else {
+                parameters()
+            },
         }
     }
 

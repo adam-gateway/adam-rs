@@ -7,6 +7,12 @@ The ten tools are the coder's `adam-code-tools` bodies: `read_file`, `read_files
 are short, because every model call carries them. The coder's `repo` argument and its second command tool, `run`, are left
 out: a `PersonDir` is one place, and what a command changes there always stays.
 
+Two switches of the engine make every request smaller, for a host that pays for each one:
+
+* `lean_requests(true)`: groups load through `find_tools` alone (needs `tools_loading: searchable`), and no tool takes
+  `after_previous`. The instructions then say that a command waits for the edits before it in the same reply.
+* `brief_questions(true)`: `questions` offers choices and text only. A call may still use every kind.
+
 `search_files` with `context` (at most 30) shows the lines around each match, so the model reads a function without its
 whole file.
 

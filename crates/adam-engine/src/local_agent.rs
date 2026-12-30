@@ -241,9 +241,7 @@ pub async fn read_file(
     files::read_file(&*person, ctx, path, offset, limit, None, None, None).await
 }
 
-/// Read up to 32 text files in one call. Shows the first 400 lines or 8 KiB of each, 32 KiB in all, and
-/// says where to read on with `read_file`. To see one function in many files, `search_files` with
-/// `context` is shorter.
+/// Read up to 32 text files in one call: the first 400 lines or 8 KiB of each, 32 KiB in all.
 #[tool(label = "Read files", icon = "read", parallel = "read", crate = ::adam_llm_agent)]
 pub async fn read_files(
     person: State<PersonDir>,
@@ -302,8 +300,8 @@ pub async fn find_files(
     find::find_files(&*person, ctx, pattern, path, offset, limit, None).await
 }
 
-/// Search the text of files. Gives path:line:text; with `context` it shows the lines around each match, so
-/// you can read a function without its whole file. Files that git ignores are left out.
+/// Search the text of files. Gives path:line:text; `context` shows the lines around each match, so you can
+/// read a function without its whole file. Files that git ignores are left out.
 #[tool(
     label = "Search files",
     icon = "search",
@@ -338,7 +336,6 @@ pub async fn search_files(
 }
 
 /// Create a file, or replace the whole of it. For a change to a part use `edit_file` or `apply_patch`.
-/// The person may be asked first.
 #[tool(
     label = "Write a file",
     icon = "edit",
@@ -358,8 +355,7 @@ pub async fn write_file(
 }
 
 /// Apply a unified diff (`--- a/path`, `+++ b/path`, `@@` hunks with context lines) to one or several files,
-/// all or nothing. The context must match the file. Best for several changes at once. The person may be
-/// asked first.
+/// all or nothing. Best for several changes at once.
 #[tool(label = "Apply a patch", icon = "edit", parallel = "write", crate = ::adam_llm_agent)]
 pub async fn apply_patch(
     person: State<PersonDir>,
@@ -371,8 +367,7 @@ pub async fn apply_patch(
 }
 
 /// Replace exact text in a file: copy `old` from the file, without the line numbers, with enough around it
-/// that it is there once. If it is not found, nothing changes and you see the closest lines. The person
-/// may be asked first.
+/// that it is there once. If it is not found, nothing changes and you see the closest lines.
 #[tool(
     label = "Edit a file",
     icon = "edit",
@@ -396,8 +391,9 @@ pub async fn edit_file(
 }
 
 /// Run a shell command in the folder: look around, build, test, format, generate. You get the exit code and
-/// the output; the files it changes stay changed. Of a long output you get the head and the tail, and an
-/// id to read the rest with `read_output`. The person may be asked first.
+/// the output. A long output is cut for you, and `read_output` reads the rest: do not pipe tests or a build
+/// into `head`, `tail` or `grep`, which hides a failure and makes you run them again; set `output` to
+/// `on_error` for them.
 #[tool(label = "Run a command", icon = "execute", crate = ::adam_llm_agent)]
 pub async fn run_command(
     person: State<PersonDir>,
@@ -408,7 +404,7 @@ pub async fn run_command(
     cwd: Option<String>,
     /// Seconds before it is stopped
     timeout: Option<i64>,
-    /// `full` (the default), or `on_error`: only the exit code when it is 0
+    /// `on_error`: only the exit code when it is 0, else the output; default `full`
     output: Option<String>,
 ) -> Result<ToolOutput, ToolError> {
     inspect::run_command(&*person, ctx, command, cwd, None, timeout, output).await

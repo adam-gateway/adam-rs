@@ -419,3 +419,41 @@ async fn a_client_that_does_not_chain_keeps_nothing_and_still_packs() {
     );
     assert!(sent[1..].iter().all(|(_, packed)| *packed));
 }
+
+/// A host that knows its gateway packs the first body too.
+#[tokio::test]
+async fn gzip_at_once_packs_the_first_body() {
+    let mut rig = Rig::new(MODERN).await;
+    rig.client = rig.client.clone().with_gzip_at_once();
+    rig.turn("one").await;
+    let sent = rig.sent().await;
+    assert_eq!(sent.len(), 2, "no call was made twice");
+    assert!(sent[0].1, "the first body is packed");
+    rig.assert_the_model_saw_everything(&[]);
+}
+
+/// A gateway that reads no gzip costs that host one more call, the first time only.
+#[tokio::test]
+async fn gzip_at_once_goes_plain_to_a_gateway_that_refuses_it() {
+    let mut rig = Rig::new(Manner {
+        modern: false,
+        ..MODERN
+    })
+    .await;
+    rig.client = rig.client.clone().with_gzip_at_once();
+    rig.turn("one").await;
+    let packed = rig
+        .server
+        .received_requests()
+        .await
+        .unwrap()
+        .iter()
+        .map(|r| r.headers.contains_key("content-encoding"))
+        .collect::<Vec<_>>();
+    assert!(packed[0], "{packed:?}");
+    assert!(!packed[1..].contains(&true), "{packed:?}");
+    // An older gateway is sent the whole conversation again when it does not show that it kept it, as with `with_gzip(true)`.
+    let last = rig.seen.with(|seen| seen.last().cloned()).unwrap();
+    assert_eq!(last.input.len(), 3);
+    assert!(last.tools.is_array());
+}

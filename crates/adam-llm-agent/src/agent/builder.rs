@@ -27,6 +27,7 @@ pub struct LlmAgentBuilder {
     pub(super) session_default_modes: Vec<(String, adam_runtime::SessionMode)>,
     pub(super) session_reports: bool,
     pub(super) max_parallel: usize,
+    pub(super) order_argument: bool,
     pub(super) tool_retry: BTreeMap<String, RetryPolicy>,
     pub(super) reasoning_effort: Option<ReasoningEffort>,
     pub(super) model_parking: ModelParking,
@@ -287,6 +288,16 @@ impl LlmAgentBuilder {
     #[must_use]
     pub fn max_parallel(mut self, n: usize) -> Self {
         self.max_parallel = n.clamp(1, MAX_PARALLEL_LIMIT);
+        self
+    }
+
+    /// Whether every tool takes the argument `after_previous` ([`AFTER_PREVIOUS`](crate::AFTER_PREVIOUS)), which orders the calls of
+    /// one reply. On by default. Off, no tool's schema grows by it and the instructions say the order the loop keeps by itself from
+    /// what each tool declares ([`Tool::access`](crate::Tool::access)): right for an agent whose commands run alone, as they do
+    /// unless a tool says otherwise. A call that gives the argument all the same is still ordered by it.
+    #[must_use]
+    pub fn order_argument(mut self, on: bool) -> Self {
+        self.order_argument = on;
         self
     }
 
@@ -619,12 +630,17 @@ impl LlmAgentBuilder {
                 EventRegistry::default()
             });
         // Above a limit of one the model is told what `after_previous` means.
+        let said = if self.order_argument {
+            order::INSTRUCTION
+        } else {
+            order::KEPT_ORDER
+        };
         let instructions = if self.max_parallel > 1 {
             Some(match self.instructions {
                 Some(own) if !own.trim().is_empty() => {
-                    format!("{own}\n\n{}", order::INSTRUCTION)
+                    format!("{own}\n\n{said}")
                 }
-                _ => order::INSTRUCTION.to_owned(),
+                _ => said.to_owned(),
             })
         } else {
             self.instructions
@@ -634,7 +650,7 @@ impl LlmAgentBuilder {
         // never cloned or serialised again to answer `fixed_chars`. The skills section is counted
         // for the folder's own selection, the widest one a run can have: a session's narrows it.
         let mut shown = specs.clone();
-        order::prepare(&mut shown, self.max_parallel > 1);
+        order::prepare(&mut shown, self.max_parallel > 1 && self.order_argument);
         let fixed_catalog = self.catalog.as_ref().map(|catalog| catalog.section(None));
         let fixed_system = system_prompt(
             instructions.as_deref(),
@@ -669,6 +685,7 @@ impl LlmAgentBuilder {
             session_default_modes: self.session_default_modes.into(),
             session_reports: self.session_reports,
             max_parallel: self.max_parallel,
+            order_argument: self.order_argument,
             tool_retry: self.tool_retry,
             reasoning_effort: self.reasoning_effort,
             model_parking: self.model_parking,

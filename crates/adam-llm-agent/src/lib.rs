@@ -259,7 +259,9 @@ pub use model_wait::{
     DEFAULT_MODEL_PARK_LIMIT, MAX_MODEL_BACKOFF, MAX_MODEL_BUSY_STEP, MODEL_RESUME_KIND, ModelPark,
     ModelParking, ModelWait,
 };
-pub use order::{AFTER_PREVIOUS, INSTRUCTION as AFTER_PREVIOUS_INSTRUCTION};
+pub use order::{
+    AFTER_PREVIOUS, INSTRUCTION as AFTER_PREVIOUS_INSTRUCTION, KEPT_ORDER as CALL_ORDER_INSTRUCTION,
+};
 pub use plan::{MAX_PLAN_ITEMS, Plan, PlanItem, PlanStatus};
 pub use redact::{REDACTED_MARKER, is_ordinary_word, is_value_position};
 pub use request::{RecordedRequest, RequestContent};

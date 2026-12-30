@@ -15,7 +15,7 @@ Also `url`, `endpoint`, `timeout`, `with_credentials`, `with_extra_roots`. Other
 
 ## Packed bodies
 
-`with_gzip(true)` sends a JSON body of 1 KiB or more as gzip, but only after an answer of this endpoint said `Accept-Encoding: gzip` (RFC 7694). The first call is always plain. When a packed call is refused with `400`, `413` or `415` and the answer no longer says so, or with `413`, the same body goes once more, plain. Off by default. A signer that seals the body must see the sent bytes, so leave it off there.
+`with_gzip(true)` sends a JSON body of 1 KiB or more as gzip, but only after an answer of this endpoint said `Accept-Encoding: gzip` (RFC 7694). The first call is plain, unless the host knows its endpoint and asks for `with_gzip_at_once()`. When a packed call is refused with `400`, `413` or `415` and the answer no longer says so, or with `413`, the same body goes once more, plain. Off by default. A signer that seals the body must see the sent bytes, so leave it off there.
 
 `StoreUnavailable` is the source of the `Transient` error for `response_store_unavailable`, so a wire can tell a store that is down from another `503`.
 

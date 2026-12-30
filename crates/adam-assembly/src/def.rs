@@ -233,6 +233,8 @@ pub struct AgentDef {
     si_memory_handle: Option<SiMemoryHandle>,
     /// The groups the host defines ([`tool_group`](Self::tool_group)).
     host_groups: Vec<HostGroup>,
+    /// The groups have no loader of their own in a request ([`groups_by_search`](Self::groups_by_search)).
+    groups_by_search: bool,
 }
 
 /// A group the host defines: its loader and its members, as the built-in groups have them.
@@ -283,6 +285,7 @@ impl AgentDef {
             si_memory_ceiling: SiMemoryCeiling::default(),
             si_memory_handle: None,
             host_groups: Vec::new(),
+            groups_by_search: false,
             general: true,
         })
     }
@@ -641,6 +644,15 @@ impl AgentDef {
             note: note.into(),
             members,
         });
+        self
+    }
+
+    /// Offer the groups of a `searchable` agent through `find_tools` alone when `on`: no request holds a `load__group__<name>`, and the
+    /// description of `find_tools` says what each group is for. Off by default. An agent of another `tools_loading` has no
+    /// `find_tools` and keeps its loaders, and so do the tools attached to a conversation (the group `mine`).
+    #[must_use]
+    pub fn groups_by_search(mut self, on: bool) -> Self {
+        self.groups_by_search = on;
         self
     }
 
@@ -1050,6 +1062,7 @@ impl AgentDef {
             plugins: &self.plugins,
             si_memory,
             host_groups: &self.host_groups,
+            groups_by_search: self.groups_by_search,
             run_skills: self.run_skills.as_ref(),
             session_limits: lowered_by_file(
                 self.session_limits,
@@ -1287,6 +1300,7 @@ struct Walk<'a> {
     si_memory: Option<SiMemoryHandle>,
     /// The groups the host defines ([`AgentDef::tool_group`]); the root's only.
     host_groups: &'a [HostGroup],
+    groups_by_search: bool,
     nodes: Vec<Node>,
     remotes: Vec<Remote>,
 }
@@ -1399,6 +1413,10 @@ impl Walk<'_> {
                 tool: reserved,
             });
         }
+        // Only a `searchable` root has the search that finds its groups.
+        let by_search = self.groups_by_search
+            && parent.is_none()
+            && manifest.frontmatter.tools_loading == ToolsLoading::Searchable;
         let mut sources: Vec<DynToolSource> = Vec::new();
         if !triggers.is_empty() {
             // Each server whose `when` did not match the task is one group, named after the
@@ -1435,7 +1453,8 @@ impl Walk<'_> {
                         .with_keywords(keywords.clone())
                 })
                 .collect();
-            let groups = Arc::new(crate::groups::Groups::bind(&origin, defs, &tools)?);
+            let groups =
+                Arc::new(crate::groups::Groups::bind(&origin, defs, &tools)?.by_search(by_search));
             tools.extend(groups.loader_tools());
             sources.push(groups.clone());
             finder_groups.push((groups, true));
@@ -1475,7 +1494,9 @@ impl Walk<'_> {
                 }
             }
             if !defs.is_empty() {
-                let groups = Arc::new(crate::groups::Groups::bind(&origin, defs, &tools)?);
+                let groups = Arc::new(
+                    crate::groups::Groups::bind(&origin, defs, &tools)?.by_search(by_search),
+                );
                 tools.extend(groups.loader_tools());
                 sources.push(groups.clone());
                 finder_groups.push((groups, true));
@@ -1507,7 +1528,8 @@ impl Walk<'_> {
                 )
                 .opening_with(adam_llm_agent::SI_RECALL),
             ];
-            let groups = Arc::new(crate::groups::Groups::bind(&origin, defs, &tools)?);
+            let groups =
+                Arc::new(crate::groups::Groups::bind(&origin, defs, &tools)?.by_search(by_search));
             let loaders = groups.loader_tools();
             si_tools = member_names
                 .into_iter()
@@ -1605,11 +1627,10 @@ impl Walk<'_> {
                 provisional.iter().map(|(name, _)| name.clone()).collect(),
             );
             group.short_note = HELPERS_NOTE.to_owned();
-            let groups = Arc::new(crate::groups::Groups::bind(
-                &origin,
-                vec![group],
-                &provisional,
-            )?);
+            let groups = Arc::new(
+                crate::groups::Groups::bind(&origin, vec![group], &provisional)?
+                    .by_search(by_search),
+            );
             let loaders = groups.loader_tools();
             let loader_name = loaders.first().map(|(name, _)| name.clone());
             tools.extend(loaders);

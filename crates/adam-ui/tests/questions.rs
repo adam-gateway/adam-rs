@@ -441,3 +441,38 @@ async fn an_options_code_that_breaks_a_rule_is_refused_with_its_code() {
         out.content
     );
 }
+
+/// The short form takes no more than the full one: it offers a part of its kinds and fields, and a full call still parks.
+#[tokio::test]
+async fn the_brief_questions_offers_a_part_of_the_full_one_and_still_takes_all_of_it() {
+    let brief = Ui::embedded().with_brief_questions(true);
+    let brief = brief.tools().get("questions").cloned().unwrap();
+    let (short, full) = (brief.spec(), tool().spec());
+    assert!(
+        short.description.len() + short.parameters.to_string().len()
+            < (full.description.len() + full.parameters.to_string().len()) / 2,
+        "it is not short"
+    );
+    let (short, full) = (
+        &short.parameters["properties"]["questions"]["items"]["properties"],
+        &full.parameters["properties"]["questions"]["items"]["properties"],
+    );
+    for name in short.as_object().unwrap().keys() {
+        assert!(full.get(name).is_some(), "{name} is not in the full form");
+    }
+    for name in short["options"]["items"]["properties"]
+        .as_object()
+        .unwrap()
+        .keys()
+    {
+        assert!(
+            full["options"]["items"]["properties"].get(name).is_some(),
+            "{name} is not an option's field in the full form"
+        );
+    }
+    let ctx = ToolCtx::detached("questions", "c1", Arc::new(NoopSink));
+    assert!(matches!(
+        brief.call(&ctx, args()).await,
+        Err(ToolError::NeedsInput { ui: Some(_), .. })
+    ));
+}

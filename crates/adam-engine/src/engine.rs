@@ -182,6 +182,8 @@ pub struct EngineBuilder {
     /// The time the local agent's commands get by default and the most one may ask for
     /// ([`local_agent_command_time`](Self::local_agent_command_time)).
     person_time: Option<(Duration, Duration)>,
+    lean_requests: bool,
+    brief_questions: bool,
     /// What the host allows of MCP servers ([`mcp_policy`](Self::mcp_policy)); `None` allows none.
     #[cfg(feature = "mcp")]
     mcp: Option<adam_mcp::McpPolicy>,
@@ -394,6 +396,22 @@ impl EngineBuilder {
         self
     }
 
+    /// Send less with every request when `on`, for a host that pays for each: an agent with `tools_loading: searchable` finds all its
+    /// groups through `find_tools`, with no loader for each ([`AgentDef::groups_by_search`](adam_assembly::AgentDef::groups_by_search)),
+    /// and no tool takes `after_previous`: the instructions say the order the loop keeps by itself
+    /// ([`BoundDef::order_argument`](adam_assembly::BoundAgent::order_argument)). Off by default.
+    pub fn lean_requests(mut self, on: bool) -> Self {
+        self.lean_requests = on;
+        self
+    }
+
+    /// Describe `questions` to the model in its short form when `on`
+    /// ([`Ui::with_brief_questions`](adam_ui::Ui::with_brief_questions)): right for a coding agent, which asks seldom. Off by default.
+    pub fn brief_questions(mut self, on: bool) -> Self {
+        self.brief_questions = on;
+        self
+    }
+
     /// The limits the engine runs within. Default [`Limits::default`].
     pub fn limits(mut self, limits: Limits) -> Self {
         self.limits = limits;
@@ -505,6 +523,8 @@ impl EngineBuilder {
             person_dir,
             person_governor,
             person_time,
+            lean_requests,
+            brief_questions,
             #[cfg(feature = "mcp")]
             mcp,
         } = self;
@@ -552,7 +572,8 @@ impl EngineBuilder {
         let name = agent.name().to_owned();
         let schedules = agent.manifest().schedules.clone();
         let commands = agent.manifest().commands.clone();
-        let ui = Ui::embedded();
+        let ui = Ui::embedded().with_brief_questions(brief_questions);
+        let agent = agent.groups_by_search(lean_requests);
         // The host's level for an embedded agent whose file sets none (ADR 0063 decision 8): the
         // folder's own `reasoning_effort` wins.
         let agent = match reasoning_effort {
@@ -628,6 +649,7 @@ impl EngineBuilder {
                 .state(kept)
                 .state(person)
                 .max_parallel(limits.max_parallel_tools)
+                .order_argument(!lean_requests)
                 .model_profiles(profiles)
                 .allow_model_choice()
         } else {
@@ -638,6 +660,7 @@ impl EngineBuilder {
                 .map_err(|e| EngineError::Agent(Box::new(e)))?
                 .tool_source(ui.screen().requiring_an_offer())
                 .max_parallel(limits.max_parallel_tools)
+                .order_argument(!lean_requests)
                 .model_profiles(profiles)
                 .allow_model_choice()
         };
@@ -1215,6 +1238,8 @@ impl Engine {
             person_dir: None,
             person_governor: None,
             person_time: None,
+            lean_requests: false,
+            brief_questions: false,
             #[cfg(feature = "mcp")]
             mcp: None,
         }

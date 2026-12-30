@@ -222,6 +222,16 @@ impl HttpEndpoint {
         self
     }
 
+    /// [`with_gzip`](Self::with_gzip), and the first body goes as gzip too: for an endpoint the host knows to read it, such as its own
+    /// gateway. One that refuses the body for its encoding is sent it once more as it is, and then gets plain bodies until an answer
+    /// says it reads gzip. It is shared by the clones made before.
+    #[must_use]
+    pub fn with_gzip_at_once(mut self) -> Self {
+        self.gzip = true;
+        self.reads_gzip.store(true, Ordering::Relaxed);
+        self
+    }
+
     /// `body` as gzip, when the endpoint reads it and the body is large enough to gain.
     fn pack(&self, body: &[u8], content_type: &str) -> Option<Bytes> {
         if !self.gzip

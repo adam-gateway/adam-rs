@@ -352,6 +352,8 @@ pub struct LlmAgent {
     session_reports: bool,
     /// The most tool calls of a turn that run at the same time.
     max_parallel: usize,
+    /// Every tool takes `after_previous` ([`LlmAgentBuilder::order_argument`]).
+    order_argument: bool,
     /// The retry policies set per tool by name ([`LlmAgentBuilder::tool_retry`]).
     tool_retry: BTreeMap<String, RetryPolicy>,
     /// The effort every turn asks for unless the run's context names one
@@ -544,6 +546,7 @@ impl LlmAgent {
             session_default_modes: Vec::new(),
             session_reports: true,
             max_parallel: DEFAULT_MAX_PARALLEL,
+            order_argument: true,
             tool_retry: BTreeMap::new(),
             reasoning_effort: None,
             model_parking: ModelParking::default(),
