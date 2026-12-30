@@ -277,6 +277,11 @@ async fn candidates(at: &GitAt, rel: &Path) -> Result<Vec<Vec<u8>>, String> {
     }
 }
 
+/// Every file of the place at `at`, as the finders see it: git's list, or a walk where there is no repository.
+pub(crate) async fn every_file(at: &GitAt) -> Result<Vec<Vec<u8>>, String> {
+    candidates(at, Path::new("")).await
+}
+
 /// Whether git said the directory is no repository (what it says in the `C` locale the host gives it).
 fn says_no_repository(said: &str) -> bool {
     said.contains("not a git repository")

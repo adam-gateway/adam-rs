@@ -22,3 +22,5 @@ front of its result: once a run, up to 8 KiB, for at most 16 directories.
 
 `PersonDir::briefing` is the text, `local_agent::Briefing` the `ToolSource`, and `adam_code_tools::instructions` finds and
 renders the files, `adam_code_tools::project_skills` the skills. The coder uses the same modules for a repository.
+
+With `local_agent_overview(true)` it is also told [what the project looks like](project-overview.md).

@@ -13,6 +13,9 @@ Two switches of the engine make every request smaller, for a host that pays for 
   `after_previous`. The instructions then say that a command waits for the edits before it in the same reply.
 * `brief_questions(true)`: `questions` offers choices and text only. A call may still use every kind.
 
+A third one tells the agent more: `local_agent_overview(true)` shows it
+[the project](../../reference/local-agent-host-limits/project-overview.md) before its first call.
+
 `search_files` with `context` (at most 30) shows the lines around each match, so the model reads a function without its
 whole file.
 

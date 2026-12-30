@@ -183,6 +183,7 @@ pub struct EngineBuilder {
     /// ([`local_agent_command_time`](Self::local_agent_command_time)).
     person_time: Option<(Duration, Duration)>,
     lean_requests: bool,
+    person_overview: bool,
     brief_questions: bool,
     /// What the host allows of MCP servers ([`mcp_policy`](Self::mcp_policy)); `None` allows none.
     #[cfg(feature = "mcp")]
@@ -396,6 +397,15 @@ impl EngineBuilder {
         self
     }
 
+    /// Tell the local agent what its project looks like when `on` ([`PersonDir::overview`]): the git branch, what is not committed, the
+    /// languages, the commands of the build, and the folders, as they were when the conversation began. The names of files then reach
+    /// the model before the person asked about any, so a host turns it on for a project's folder and not for a person's documents.
+    /// Off by default.
+    pub fn local_agent_overview(mut self, on: bool) -> Self {
+        self.person_overview = on;
+        self
+    }
+
     /// Send less with every request when `on`, for a host that pays for each: an agent with `tools_loading: searchable` finds all its
     /// groups through `find_tools`, with no loader for each ([`AgentDef::groups_by_search`](adam_assembly::AgentDef::groups_by_search)),
     /// and no tool takes `after_previous`: the instructions say the order the loop keeps by itself
@@ -524,6 +534,7 @@ impl EngineBuilder {
             person_governor,
             person_time,
             lean_requests,
+            person_overview,
             brief_questions,
             #[cfg(feature = "mcp")]
             mcp,
@@ -638,20 +649,27 @@ impl EngineBuilder {
             // What a command printed is kept by the folder: `read_output` reads it there.
             let kept = Arc::new(adam_llm_agent::WorkspaceKept(person.kept_outputs()));
             let person: Arc<PersonDir> = Arc::new(person);
-            agent
+            let briefing = crate::local_agent::Briefing(Arc::clone(&person));
+            let overview =
+                person_overview.then(|| crate::local_agent::Overview::new(Arc::clone(&person)));
+            let bound = agent
                 .secrets(secrets)
                 .session_limits(limits.sessions)
                 .bind(ui.tools().extend(tools))
                 .map_err(|e| EngineError::Agent(Box::new(e)))?
                 .tool_source(ui.screen().requiring_an_offer())
                 .tool_source(time)
-                .tool_source(crate::local_agent::Briefing(Arc::clone(&person)))
+                .tool_source(briefing)
                 .state(kept)
                 .state(person)
                 .max_parallel(limits.max_parallel_tools)
                 .order_argument(!lean_requests)
                 .model_profiles(profiles)
-                .allow_model_choice()
+                .allow_model_choice();
+            match overview {
+                Some(overview) => bound.tool_source(overview),
+                None => bound,
+            }
         } else {
             agent
                 .secrets(secrets)
@@ -1239,6 +1257,7 @@ impl Engine {
             person_governor: None,
             person_time: None,
             lean_requests: false,
+            person_overview: false,
             brief_questions: false,
             #[cfg(feature = "mcp")]
             mcp: None,

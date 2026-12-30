@@ -253,6 +253,14 @@ impl PersonDir {
         out
     }
 
+    /// A picture of the directory for an agent that has not looked yet ([`overview`](crate::overview::overview)): the git branch,
+    /// what is not committed, the languages, the commands of the build, and the folders. `None` when its files cannot be listed or
+    /// it has none. It looks again at each call.
+    pub async fn overview(&self) -> Option<String> {
+        let said = crate::overview::overview(self.places[0].git()).await?;
+        Some(self.redactor.scrub(&said).into_owned())
+    }
+
     /// Whether `call` of `run` may show the instructions of `dir`: nobody of the run did, or this
     /// very call did (a retry). `claim` records it.
     fn may_show(&self, run: &str, dir: &str, call: &str, claim: bool) -> bool {
