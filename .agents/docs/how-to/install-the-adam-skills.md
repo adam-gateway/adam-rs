@@ -9,8 +9,8 @@ Other repositories install the six public ones (`adam-agent-folder`, `adam-embed
 `adam-a2a-extensions`, `adam-coder-deploy`, `adam-upgrade`) with the CLI:
 
 ```sh
-npx skills add vymalo/another-adam-rs --list
-npx skills add vymalo/another-adam-rs --skill adam-agent-folder --skill adam-upgrade -a claude-code -y
+npx skills add adam-gateway/adam-rs --list
+npx skills add adam-gateway/adam-rs --skill adam-agent-folder --skill adam-upgrade -a claude-code -y
 npx skills update -p -y                   # later, in the consumer
 ```
 

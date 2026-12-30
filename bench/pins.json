@@ -1,6 +1,6 @@
 {
   "coder": {
-    "image": "ghcr.io/vymalo/another-adam-rs/coder",
+    "image": "ghcr.io/adam-gateway/adam-rs/coder",
     "tag": "sha-f6824bb",
     "digest": "sha256:1c1d32ae270d4f403a3c45726b7452cce275f9cf3fe78f09426f8056c68c60c9",
     "revision": "f6824bb976844ae6a93bd6146e5a61ee22282905",

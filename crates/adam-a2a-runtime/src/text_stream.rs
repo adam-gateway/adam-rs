@@ -19,7 +19,7 @@
 //! question; [`streamed_status`], durable). The chunks are transient: they are never in a
 //! `GetTask`, and a subscription does not replay them from the record (only the sink's replay of the last
 //! seconds can repeat a piece, with the `offset` it began at). The contract is the orchestration layer's
-//! (`docs/api/text-stream-v1.md` of `vymalo/another-agentic-system`).
+//! (`docs/api/text-stream-v1.md` of `adam-gateway/adam-system`).
 //!
 //! Only a client whose request activated `text-stream/v1` is sent chunks, and only it is sent the
 //! words as a status of their own; the marker on the completed status is for everyone (it is data

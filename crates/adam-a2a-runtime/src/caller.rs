@@ -4,7 +4,7 @@
 //!
 //! The orchestration layer says it in the token of the thread-tools grant, a JWS whose claims hold
 //! `caller` (`"main"` or `"ask:<n>"`) and `depth` (`docs/api/thread-tools-v1.md` of
-//! `vymalo/another-agentic-system`, "The token"). [`vymalo_inbound`](crate::vymalo_inbound) reads the
+//! `adam-gateway/adam-system`, "The token"). [`vymalo_inbound`](crate::vymalo_inbound) reads the
 //! claims of every message that carries the grant into the context key [`CONTEXT_CALLER`]. The
 //! signature is not checked here: the key is the orchestrator's and the agent has none. What is trusted
 //! is the authenticated A2A caller that sent the message, as for the rest of its metadata (a form's

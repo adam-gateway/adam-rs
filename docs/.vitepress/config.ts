@@ -67,7 +67,7 @@ const sidebar = [
     text: "Overview",
     items: [
       { text: "adam-rs", link: "/" },
-      { text: "Roadmap", link: "https://github.com/vymalo/another-adam-rs/blob/main/ROADMAP.md" },
+      { text: "Roadmap", link: "https://github.com/adam-gateway/adam-rs/blob/main/ROADMAP.md" },
       { text: "Roadmap pages", collapsed: true, items: pages("roadmap").map((p) => ({ ...p, text: p.text.replace(/^[^:]+: /, "") })) },
       { text: "From the README", collapsed: true, items: pages("overview", ["learn.md", "guides.md", "guides-more.md", "reference-contracts.md", "reference-behaviour.md", "contribute.md"]) },
     ],
@@ -169,7 +169,7 @@ export function escapeUnknownTags(md: any) {
   }
 }
 
-const REPO = "https://github.com/vymalo/another-adam-rs";
+const REPO = "https://github.com/adam-gateway/adam-rs";
 // The folders' README.md files that `rewrites` below serves as index pages.
 const INDEX_PAGES = new Set(["README.md", "architecture/README.md"]);
 
@@ -202,7 +202,7 @@ export default withMermaid(
   defineMd3Config({
     title: "adam-rs",
     description: "A Rust framework for durable AI agents.",
-    base: process.env.DOCS_BASE ?? "/another-adam-rs/",
+    base: process.env.DOCS_BASE ?? "/adam-rs/",
     cleanUrls: true,
     rewrites: { "README.md": "index.md", "architecture/README.md": "architecture/index.md" },
     // Links that leave docs/ (crate READMEs, deploy/, .agents/, ...) are rewritten to GitHub below, so every dead link
@@ -221,7 +221,7 @@ export default withMermaid(
       sidebar,
       outline: { level: [2, 3] },
       search: { provider: "local" },
-      editLink: { pattern: "https://github.com/vymalo/another-adam-rs/edit/main/docs/:path" },
+      editLink: { pattern: "https://github.com/adam-gateway/adam-rs/edit/main/docs/:path" },
     },
     markdown: {
       // GitHub's heading ids, so a `#59a-...` or em-dash anchor written for GitHub lands here too: VitePress would

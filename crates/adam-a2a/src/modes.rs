@@ -18,7 +18,7 @@
 //!   the tier, a limit or a credential.
 //!
 //! The contract page is the orchestration layer's (`docs/api/agent-mode-v1.md` of
-//! `vymalo/another-agentic-system`, ANR-979); ADR 0039 decision 3 is this repository's side.
+//! `adam-gateway/adam-system`, ANR-979); ADR 0039 decision 3 is this repository's side.
 
 use std::collections::HashSet;
 

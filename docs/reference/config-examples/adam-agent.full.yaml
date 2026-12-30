@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/vymalo/another-adam-rs/main/docs/reference/adam-agent.config.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/adam-gateway/adam-rs/main/docs/reference/adam-agent.config.schema.json
 # Every key of the file, with its default or a sample value. A reference for the keys, not a
 # combination to run: some settings exclude each other (a token or an App, a key or a sign-in).
 # A secret is a reference to a variable or a file, never a value.

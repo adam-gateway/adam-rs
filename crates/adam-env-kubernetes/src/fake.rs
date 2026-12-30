@@ -1304,7 +1304,7 @@ mod tests {
                     .image
                     .clone())
                 .as_deref(),
-            Some("ghcr.io/vymalo/another-adam-rs/coder:sha-abc1234")
+            Some("ghcr.io/adam-gateway/adam-rs/coder:sha-abc1234")
         );
         assert_eq!(
             session.describe().kind,

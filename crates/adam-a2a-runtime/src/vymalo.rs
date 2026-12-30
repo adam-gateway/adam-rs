@@ -142,7 +142,7 @@ pub(crate) fn locale_into(caller: &Caller, message: &Message, inbound: &mut Inbo
 /// writes each data part as a marked `[data <media type>: <JSON>]` line, never as the person's words; that is right for a message from another agent. A message
 /// from a screen carries three more things, all optional extensions the sender detects on the
 /// agent's card (`docs/api/ui-catalog-v2.md`, `docs/api/thread-tools-v1.md` of
-/// `vymalo/another-agentic-system`):
+/// `adam-gateway/adam-system`):
 ///
 /// ```mermaid
 /// sequenceDiagram

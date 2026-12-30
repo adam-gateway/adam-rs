@@ -244,7 +244,7 @@ const USAGE: &str = concat!(
     "Configuration comes from an optional file (`--config <path>`, else `ADAM_CONFIG`, else\n",
     "`/etc/adam/adam.yaml` when it exists) and the environment, which wins: `ADAM_AGENT_DIR` names\n",
     "the folder, `DATABASE_URL` the run store. Every variable\n",
-    "and its key is documented at https://github.com/vymalo/another-adam-rs/blob/main/docs/reference/environment.md\n",
+    "and its key is documented at https://github.com/adam-gateway/adam-rs/blob/main/docs/reference/environment.md\n",
     "\n",
     "Commands:\n",
     "  chat           Talk to a running agent (`adam-agent chat --help`).\n",

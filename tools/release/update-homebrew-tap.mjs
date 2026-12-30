@@ -1,4 +1,4 @@
-// Opens or updates the one pull request that moves vymalo/homebrew-tap to a release of adam-agent.
+// Opens or updates the one pull request that moves adam-gateway/homebrew-tap to a release of adam-agent.
 // Node standard library, `git` and `gh`. It runs in release.yml's `adam-agent-tap` job with the release App's
 // token (GH_TOKEN) scoped to this repository and the tap.
 //
@@ -15,7 +15,7 @@ import { fileURLToPath } from "node:url";
 import { REPO, writeTap } from "./write-homebrew-formula.mjs";
 
 const BRANCH = "bot/adam-agent";
-const TAP = "vymalo/homebrew-tap";
+const TAP = "adam-gateway/homebrew-tap";
 const FORMULA = "Formula/adam-agent.rb";
 const FILES = [FORMULA, "README.md"];
 

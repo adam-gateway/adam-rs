@@ -6,8 +6,8 @@ Part of [embed adam](../embed-adam.md).
    together. Two revs mean two copies of the same traits and errors that name types that look equal.
 
    ```toml
-   adam-host = { git = "https://github.com/vymalo/another-adam-rs", rev = "<40-hex sha>", default-features = false, features = ["supervisor"] }
-   adam-runtime = { git = "https://github.com/vymalo/another-adam-rs", rev = "<same sha>" }
+   adam-host = { git = "https://github.com/adam-gateway/adam-rs", rev = "<40-hex sha>", default-features = false, features = ["supervisor"] }
+   adam-runtime = { git = "https://github.com/adam-gateway/adam-rs", rev = "<same sha>" }
    ```
 
 2. **TLS is built in.** `adam-store-postgres` and `adam-notify-postgres` use `rustls` on `aws-lc-rs`; `DATABASE_URL`

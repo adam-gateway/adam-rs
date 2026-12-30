@@ -4466,7 +4466,7 @@ async fn a_slot_that_is_a_link_to_another_runs_slot_is_not_a_slot() {
     assert!(run.add_repository(&env.repo).await.is_err());
 }
 
-// ---- A slot swapped between a check and the use that follows it (vymalo/another-adam-rs#125)
+// ---- A slot swapped between a check and the use that follows it (adam-gateway/adam-rs#125)
 //
 // A command in the run's pod can rename a slot's directory and put a link at its name at any
 // moment. Each of these tests makes the swap happen at a `race::checkpoint`: where the coder has

@@ -21,7 +21,7 @@
 //!
 //! The lists, the three places that differ from the first spec, and what stays outside the profile
 //! (contained by the host's namespaces) are in
-//! [the engine-process profile](https://github.com/vymalo/another-adam-rs/blob/main/docs/reference/engine-process-profile.md).
+//! [the engine-process profile](https://github.com/adam-gateway/adam-rs/blob/main/docs/reference/engine-process-profile.md).
 //! In short: read and execute the system, the executable's directory and the directories the host
 //! names (never `/etc`, `/tmp`, `/run`, the home folder as a whole); read and write the IPC
 //! directory and a private temporary directory the host names; `AF_UNIX` sockets of type stream

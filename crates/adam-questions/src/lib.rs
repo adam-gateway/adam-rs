@@ -3,7 +3,7 @@
 //! The types, the checks of a set and of an answer with their closed error codes, the JSON Schema of the answers of
 //! a set, and the test vectors, in one pure crate: serde and `adam-error` only, no I/O and no `tokio`, so it builds
 //! for `wasm32-unknown-unknown`, iOS and Android. The contract is
-//! <https://github.com/vymalo/another-adam-rs/blob/main/crates/adam-questions/README.md>, which follows
+//! <https://github.com/adam-gateway/adam-rs/blob/main/crates/adam-questions/README.md>, which follows
 //! `docs/api/questions-v1.md` of the orchestrator's repository.
 
 #![forbid(unsafe_code)]

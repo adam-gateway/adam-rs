@@ -128,7 +128,7 @@ pub fn run(t: &mut Sheet) {
         r.policy()
             .contains("no Secret volume, no secretKeyRef, no envFrom"),
     );
-    t.check("policy: ... or with another image (the run image by digest and the coder's)", r.policy().contains("c.image in ['ghcr.io/vymalo/another-agentic-images/workspace:1.100.0-6fde59f@sha256:ace24c9e635e3561a72f45a8ece787e200178dee241eee7dc9332d65db850eb7', 'ghcr.io/vymalo/another-adam-rs/coder:sha-abc1234']"));
+    t.check("policy: ... or with another image (the run image by digest and the coder's)", r.policy().contains("c.image in ['ghcr.io/vymalo/another-agentic-images/workspace:1.100.0-6fde59f@sha256:ace24c9e635e3561a72f45a8ece787e200178dee241eee7dc9332d65db850eb7', 'ghcr.io/adam-gateway/adam-rs/coder:sha-abc1234']"));
     t.check("policy: ... or a hostPath: only emptyDir and the work claim", r.policy().contains("has(v.emptyDir) || (has(v.persistentVolumeClaim) && v.persistentVolumeClaim.claimName == 'work-coder-0'))"));
     t.check(
         "policy: ... or a Secret as a volume (a run pod mounts no Secret at all)",

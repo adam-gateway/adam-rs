@@ -64,7 +64,7 @@
 //! changes still reach the 250 ms poll. It is a deployment choice, never
 //! detected.
 //!
-//! Its lifecycle, and the guarantees, are in the [crate README](https://github.com/vymalo/another-adam-rs/blob/main/crates/adam-notify-postgres/README.md)
+//! Its lifecycle, and the guarantees, are in the [crate README](https://github.com/adam-gateway/adam-rs/blob/main/crates/adam-notify-postgres/README.md)
 //! and `docs/architecture/`.
 
 #![warn(missing_docs)]

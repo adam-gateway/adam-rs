@@ -17,7 +17,7 @@ The list replaces the default one.
 With a GitHub token Adam pushes branches and opens pull requests. Make a fine-grained token for only the repositories Adam may change, and set it as `GITHUB_TOKEN` in `.env`. Then:
 
 ```sh
-curl -fsSO https://raw.githubusercontent.com/vymalo/another-adam-rs/main/deploy/self-host/compose.github.yaml
+curl -fsSO https://raw.githubusercontent.com/adam-gateway/adam-rs/main/deploy/self-host/compose.github.yaml
 echo COMPOSE_FILE=compose.yaml:compose.github.yaml >> .env
 docker compose up -d --build --wait
 ```
@@ -34,7 +34,7 @@ description: A cook who plans simple dinners.
 ---
 You are Marta, a friendly cook. Suggest a simple dinner in one or two sentences.
 END
-curl -fsSO https://raw.githubusercontent.com/vymalo/another-adam-rs/main/deploy/self-host/compose.folder.yaml
+curl -fsSO https://raw.githubusercontent.com/adam-gateway/adam-rs/main/deploy/self-host/compose.folder.yaml
 echo COMPOSE_FILE=compose.yaml:compose.folder.yaml >> .env
 docker compose up -d --build --wait
 ```

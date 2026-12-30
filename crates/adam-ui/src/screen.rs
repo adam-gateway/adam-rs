@@ -53,7 +53,7 @@ impl ScreenSource {
 /// a tool has read it) the description stays as the tool made it, which says to call `ui_catalog`,
 /// and that call holds it from then on. Shared by this source and [`ThreadTools`'s][tt].
 ///
-/// [tt]: https://github.com/vymalo/another-adam-rs/blob/main/crates/adam-ui/src/thread_tools.rs
+/// [tt]: https://github.com/adam-gateway/adam-rs/blob/main/crates/adam-ui/src/thread_tools.rs
 pub(crate) fn describe_show_in(ui: &UiState, ctx: &SourceCtx, specs: &mut [ToolSpec]) {
     let Some(show) = specs.iter_mut().find(|spec| spec.name == SHOW) else {
         return;

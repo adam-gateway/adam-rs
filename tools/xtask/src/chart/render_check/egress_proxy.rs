@@ -24,7 +24,7 @@ pub fn run(t: &mut Sheet) {
     t.check(
         "proxy: ... image.repository:image.tag, no other image",
         r.doc("Deployment")
-            .has(r#"image: "ghcr.io/vymalo/another-adam-rs/coder:sha-abc1234""#),
+            .has(r#"image: "ghcr.io/adam-gateway/adam-rs/coder:sha-abc1234""#),
     );
     t.check(
         "proxy: two replicas by default",

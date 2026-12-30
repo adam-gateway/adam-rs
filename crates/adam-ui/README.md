@@ -9,8 +9,8 @@ card (ADR 0006). The crate sits above [`adam-llm-agent`](../adam-llm-agent/READM
 [`adam-a2a-runtime`](../adam-a2a-runtime/README.md) and [`adam-mcp`](../adam-mcp/README.md), and
 [`adam-coder`](../adam-coder/README.md) and [`adam-agent`](../../bin/adam-agent/README.md) use it.
 
-[uicat]: https://github.com/vymalo/another-agentic-system/blob/main/docs/api/ui-catalog-v2.md
-[tt]: https://github.com/vymalo/another-agentic-system/blob/main/docs/api/thread-tools-v1.md
+[uicat]: https://github.com/adam-gateway/adam-system/blob/main/docs/api/ui-catalog-v2.md
+[tt]: https://github.com/adam-gateway/adam-system/blob/main/docs/api/thread-tools-v1.md
 
 ## Pages
 

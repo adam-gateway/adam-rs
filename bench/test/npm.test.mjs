@@ -24,7 +24,7 @@ const pinFor = (bytes, over = {}) => ({ version: '9.9.9', package: 'example-plat
 
 test('the shipped pins are well formed and name the verified coder and OpenCode', () => {
   validatePins(PINS);
-  assert.match(coderRef(PINS), /^ghcr\.io\/vymalo\/another-adam-rs\/coder:sha-[0-9a-f]{7}@sha256:[0-9a-f]{64}$/);
+  assert.match(coderRef(PINS), /^ghcr\.io\/adam-gateway\/adam-rs\/coder:sha-[0-9a-f]{7}@sha256:[0-9a-f]{64}$/);
   assert.equal(PINS.coder.revision.slice(0, 7), PINS.coder.tag.slice(4), 'the tag is sha-<first 7 of the revision>');
   assert.match(PINS.opencode.version, /^2\.\d+\.\d+$/);
   assert.equal(PINS.opencode.package, '@opencode/cli-linux-x64');

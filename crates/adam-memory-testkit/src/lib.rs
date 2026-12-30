@@ -563,7 +563,7 @@ pub mod cases {
     /// When an agent-scoped write succeeds, or a repository-scoped one is refused.
     pub async fn an_agent_scope_refuses_an_address(store: DynSiMemory, _plan: Plan) {
         let cases = [
-            ("repository", "github.com/vymalo/another-adam-rs"),
+            ("repository", "github.com/adam-gateway/adam-rs"),
             ("path", "/etc/passwd"),
             ("URL", "https://example.com/x"),
             ("host", "db.internal:5432"),
@@ -1449,7 +1449,7 @@ pub mod lesson_cases {
     /// When a lesson naming an address is stored.
     pub async fn a_lesson_refuses_an_address(memory: DynMemory, _plan: LessonPlan) {
         let cases = [
-            ("repository", "github.com/vymalo/another-adam-rs"),
+            ("repository", "github.com/adam-gateway/adam-rs"),
             ("path", "/etc/passwd"),
             ("URL", "https://example.com/x"),
             ("host", "db.internal:5432"),
@@ -2738,7 +2738,7 @@ pub mod evidence_cases {
     /// When evidence naming an address is stored.
     pub async fn evidence_refuses_an_address(evidence: DynEvidence, _plan: EvidencePlan) {
         let cases = [
-            ("repository", "github.com/vymalo/another-adam-rs"),
+            ("repository", "github.com/adam-gateway/adam-rs"),
             ("path", "/etc/passwd"),
             ("URL", "https://example.com/x"),
             ("host", "db.internal:5432"),

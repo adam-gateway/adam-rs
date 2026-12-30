@@ -642,7 +642,7 @@ enum Plan {
 /// Nothing is exported yet: this is the substrate the OTel layer of ANR-1350 exports. A process
 /// with no subscriber that renders spans is unaffected.
 ///
-/// [ANR-1345]: https://github.com/vymalo/another-adam-rs/issues
+/// [ANR-1345]: https://github.com/adam-gateway/adam-rs/issues
 fn run_span(status: RunStatus, child: bool) -> tracing::Span {
     if child {
         tracing::info_span!("adam.child", state = status.as_str())
@@ -2435,7 +2435,7 @@ mod claim_tests {
 
 /// The span of a run's transition ([ANR-1345]): its state and nothing that identifies the run.
 ///
-/// [ANR-1345]: https://github.com/vymalo/another-adam-rs/issues
+/// [ANR-1345]: https://github.com/adam-gateway/adam-rs/issues
 #[cfg(test)]
 mod run_span_tests {
     use super::run_span;

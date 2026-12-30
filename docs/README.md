@@ -13,7 +13,7 @@ hero:
       link: /tutorials/try-the-agents
     - theme: alt
       text: GitHub
-      link: https://github.com/vymalo/another-adam-rs
+      link: https://github.com/adam-gateway/adam-rs
 features:
   - title: Durable by design
     details: Another worker resumes.

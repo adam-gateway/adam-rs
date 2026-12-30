@@ -6,7 +6,7 @@ Part of [embed adam](../embed-adam.md).
 * A required trait method added at a later rev breaks implementers; the `adam-upgrade` skill walks through a bump.
 * A tool is a plain `async fn`: unit-test it by calling it. Tools must be **safe to repeat**.
 
-A worked consumer: `vymalo/another-agentic-system`, crate `orchestrator/crates/agent-adam`, behind the off-by-default
+A worked consumer: `adam-gateway/adam-system`, crate `orchestrator/crates/agent-adam`, behind the off-by-default
 feature `agent-local`.
 
-For an AI assistant, use the `adam-embed` skill (`npx skills add vymalo/another-adam-rs --skill adam-embed`).
+For an AI assistant, use the `adam-embed` skill (`npx skills add adam-gateway/adam-rs --skill adam-embed`).

@@ -2,7 +2,7 @@
 
 An event stream of the Responses API repeats the request's instructions and tools in several events, and the whole answer in the last ones. adam-gateway can answer with `application/cbor-seq` (`Another-Stream: llm/1`) instead: the answer once, in batches. `with_compact(true)` asks for it with `Accept`. Only streams ask; `complete`, background and batch calls do not.
 
-The client reads both forms, whatever it asked for, and decides by the answer's `Content-Type` and version header. The compact items become the events of the Responses API (`src/compact.rs`), so one assembler reads both. The codec is `adam-llm-stream` of vaam-apps/adam-stream.
+The client reads both forms, whatever it asked for, and decides by the answer's `Content-Type` and version header. The compact items become the events of the Responses API (`src/compact.rs`), so one assembler reads both. The codec is `adam-llm-stream` of adam-gateway/adam-stream.
 
 What the form leaves out:
 

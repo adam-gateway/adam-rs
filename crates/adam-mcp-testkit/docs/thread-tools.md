@@ -1,6 +1,6 @@
 # adam-mcp-testkit: the thread-tools endpoint
 
-`ThreadToolsServer` fakes the orchestration layer's per-thread tool endpoint ([`thread-tools-v1`](https://github.com/vymalo/another-agentic-system/blob/main/docs/api/thread-tools-v1.md)), in its real shape:
+`ThreadToolsServer` fakes the orchestration layer's per-thread tool endpoint ([`thread-tools-v1`](https://github.com/adam-gateway/adam-system/blob/main/docs/api/thread-tools-v1.md)), in its real shape:
 
 - **stateless** streamable HTTP at `/thread-tools/{thread}/mcp`: JSON responses, no session id;
 - `401` with `WWW-Authenticate: Bearer error="invalid_token"` for a token not on its list;

@@ -1,5 +1,5 @@
 //! [`ThreadToolsServer`]: a fake of the orchestration layer's per-thread tool endpoint
-//! (`docs/api/thread-tools-v1.md` of `vymalo/another-agentic-system`), for testing agents that call
+//! (`docs/api/thread-tools-v1.md` of `adam-gateway/adam-system`), for testing agents that call
 //! it.
 //!
 //! It is the shape the real endpoint has: **stateless** streamable HTTP at

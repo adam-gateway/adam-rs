@@ -1,6 +1,6 @@
 # Extensions: modes and sessions
 
-Contract links are `https://vymalo.github.io/another-agentic-system/api/<name>`. [Back](../extensions.md).
+Contract links are `https://adam-gateway.github.io/adam-system/api/<name>`. [Back](../extensions.md).
 
 | Extension | URI | Listed (both agents) | Served | Contract |
 |---|---|---|---|---|

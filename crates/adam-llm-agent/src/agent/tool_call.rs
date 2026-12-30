@@ -454,7 +454,7 @@ pub(super) fn timed_out(tool: &str, limit: Duration) -> String {
 /// **No prompt, no message, no tool spec, no answer** — a model call's content is not telemetry
 /// (pantry `otel-conventions`). A provider is not a field: the loop is not told one.
 ///
-/// [ANR-1346]: https://github.com/vymalo/another-adam-rs/issues
+/// [ANR-1346]: https://github.com/adam-gateway/adam-rs/issues
 pub(super) fn model_span(alias: &str, compaction: bool) -> tracing::Span {
     tracing::info_span!(
         "adam.model",
@@ -468,7 +468,7 @@ pub(super) fn model_span(alias: &str, compaction: bool) -> tracing::Span {
 /// The span of one tool call ([ANR-1346]): the tool's name, from the set the agent offers, and
 /// nothing the call read or wrote.
 ///
-/// [ANR-1346]: https://github.com/vymalo/another-adam-rs/issues
+/// [ANR-1346]: https://github.com/adam-gateway/adam-rs/issues
 pub(super) fn tool_span(tool: &str) -> tracing::Span {
     tracing::info_span!("adam.tool", tool = %tool)
 }

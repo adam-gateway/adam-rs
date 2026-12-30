@@ -22,7 +22,7 @@ so the file is byte-stable and is reviewed by its diff, not by reading it.
 
 **Proven:** with `info.version` set to `9.9.9`, the test failed with
 `docs/api/a2a-server.openapi.json no longer matches crates/adam-a2a/src/openapi.rs; regenerate it with …`; regenerated
-afterwards, byte-identical to the first write (vymalo/another-adam-rs#441, squash `f9595722`).
+afterwards, byte-identical to the first write (adam-gateway/adam-rs#441, squash `f9595722`).
 
 ## `start.config` of `child-sessions/v1` (ADR 0054)
 

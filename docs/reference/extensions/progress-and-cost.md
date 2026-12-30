@@ -1,6 +1,6 @@
 # Extensions: progress and cost
 
-Contract links are `https://vymalo.github.io/another-agentic-system/api/<name>`. [Back](../extensions.md).
+Contract links are `https://adam-gateway.github.io/adam-system/api/<name>`. [Back](../extensions.md).
 
 | Extension | URI | Listed | Served | Contract |
 |---|---|---|---|---|

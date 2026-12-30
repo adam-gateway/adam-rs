@@ -13,13 +13,13 @@ commands and the evidence. Checked at `257175c` on 2026-11-26. The skill for a r
    ```
 
    The StatefulSet is the worker (the whole process with `topology: combined`); `<fullname>-front` is the front with `topology: split`.
-2. **Name B.** A release `X.Y.Z` (read its digest with `cargo xtask release registry-digest ghcr.io/vymalo/another-adam-rs/coder X.Y.Z`,
+2. **Name B.** A release `X.Y.Z` (read its digest with `cargo xtask release registry-digest ghcr.io/adam-gateway/adam-rs/coder X.Y.Z`,
    [releases](releases.md#read-a-releases-digests)) or a commit of `main` whose image exists. Anonymous pull works for the package:
 
    ```sh
-   TOKEN=$(curl -s "https://ghcr.io/token?scope=repository:vymalo/another-adam-rs/coder:pull" | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
+   TOKEN=$(curl -s "https://ghcr.io/token?scope=repository:adam-gateway/adam-rs/coder:pull" | python3 -c 'import sys,json;print(json.load(sys.stdin)["token"])')
    A='Accept: application/vnd.oci.image.index.v1+json, application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.v2+json'
-   curl -sI -H "Authorization: Bearer $TOKEN" -H "$A" https://ghcr.io/v2/vymalo/another-adam-rs/coder/manifests/sha-<7> | grep -i '^docker-content-digest'
+   curl -sI -H "Authorization: Bearer $TOKEN" -H "$A" https://ghcr.io/v2/adam-gateway/adam-rs/coder/manifests/sha-<7> | grep -i '^docker-content-digest'
    ```
 
    `200` and a digest mean the tag exists. The image's revision label is the full commit: read the manifest's `config.digest`, fetch that blob, compare

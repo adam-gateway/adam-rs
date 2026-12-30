@@ -3,7 +3,7 @@
 //! person such a run has.
 //!
 //! The orchestrator writes it beside the grant of an ask's message, `person: {said, omitted?}`
-//! (`docs/api/thread-tools-v1.md` of `vymalo/another-agentic-system`, "The `person` member"): the
+//! (`docs/api/thread-tools-v1.md` of `adam-gateway/adam-system`, "The `person` member"): the
 //! text of every message the person wrote in the thread, oldest first, as written (a credential in
 //! it redacted), each cut at 4 KiB, the oldest left out whole beyond 64 KiB and counted in
 //! `omitted`. The words, not a list of repositories: the rule of what names one is the agent's.

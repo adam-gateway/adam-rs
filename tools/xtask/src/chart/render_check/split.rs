@@ -81,7 +81,7 @@ pub fn run(t: &mut Sheet) {
     t.check(
         "split: the Deployment uses the same image",
         r.doc("Deployment")
-            .has(r#"image: "ghcr.io/vymalo/another-adam-rs/coder:"#),
+            .has(r#"image: "ghcr.io/adam-gateway/adam-rs/coder:"#),
     );
     t.check(
         "split: the StatefulSet is still named coder and is the worker",

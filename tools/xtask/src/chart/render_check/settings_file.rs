@@ -40,7 +40,7 @@ pub fn run(t: &mut Sheet) {
             .has("^            name: coder-config$"),
     );
     t.check("default: it is mounted read-only at /etc/adam/adam.yaml, the path the binaries read without being told", r.mounts_adam_yaml("StatefulSet"));
-    t.check("default: the file starts with the schema line an editor uses", r.adam_yaml(Worker).lines().next() == Some("# yaml-language-server: $schema=https://raw.githubusercontent.com/vymalo/another-adam-rs/main/docs/reference/adam-coder.config.schema.json"));
+    t.check("default: the file starts with the schema line an editor uses", r.adam_yaml(Worker).lines().next() == Some("# yaml-language-server: $schema=https://raw.githubusercontent.com/adam-gateway/adam-rs/main/docs/reference/adam-coder.config.schema.json"));
     t.check(
         "default: the pod carries checksum/config",
         r.raw_doc("StatefulSet")

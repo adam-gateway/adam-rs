@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# ghcr.io/vymalo/another-adam-rs/agent: `adam-agent`, and the GitHub MCP server it may have as a sidecar, for an agent that is only a folder
+# ghcr.io/adam-gateway/adam-rs/agent: `adam-agent`, and the GitHub MCP server it may have as a sidecar, for an agent that is only a folder
 # (instructions, card, skills and MCP servers as files; ADR 0102). Build from the REPOSITORY ROOT:
 #
 #   docker buildx build -f docker/agent/Dockerfile .
@@ -60,7 +60,7 @@ RUN git clone --quiet https://github.com/github/github-mcp-server . \
 # a HEAD of gcr.io/v2/distroless/static-debian13/manifests/nonroot returned this docker-content-digest.
 FROM gcr.io/distroless/static-debian13:nonroot@sha256:8ce6dd87e9823c5b48dcfb2c8604714ccb351ce59607327bcc4957448da279b5
 
-LABEL org.opencontainers.image.source="https://github.com/vymalo/another-adam-rs" \
+LABEL org.opencontainers.image.source="https://github.com/adam-gateway/adam-rs" \
       org.opencontainers.image.description="adam-agent: any agent folder over A2A (static binary on distroless, no toolchains)" \
       org.opencontainers.image.licenses="MIT OR Apache-2.0"
 

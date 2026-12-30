@@ -32,7 +32,7 @@ const SHELL_CHECKS: [(&str, &str, &str); 5] = [
         "the package caches are under /cache and installed binaries stay in the home",
         "the package caches are not under /cache (ADR 0040)",
     ),
-    // The workspace image ships no npm and no npx (vymalo/another-agentic-images#35): the coder needs neither, and the
+    // The workspace image ships no npm and no npx (adam-gateway/adam-images#35): the coder needs neither, and the
     // global tools it uses are installed. Node and corepack stay.
     (
         r#"test -z "$(command -v npm)" && test -z "$(command -v npx)" && test ! -e /usr/local/lib/node_modules/npm && node --version && corepack --version && typescript-language-server --version && pyright --version"#,

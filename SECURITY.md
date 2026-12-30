@@ -3,7 +3,7 @@
 ## Report a vulnerability privately
 
 Use GitHub's private vulnerability reporting: the repository's **Security** tab, **Report a vulnerability**, or
-<https://github.com/vymalo/another-adam-rs/security/advisories/new>.
+<https://github.com/adam-gateway/adam-rs/security/advisories/new>.
 
 **Do not open a public issue, pull request or discussion for a vulnerability.**
 

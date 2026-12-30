@@ -73,7 +73,7 @@
 //!
 //! The counts are AG-UI 1.0's `TokenUsage` (parts never additions), each at most 2^53 - 1, and the
 //! labels at most 128 bytes (the contract is the orchestration layer's, `docs/api/usage-v1.md` of
-//! `vymalo/another-agentic-system`).
+//! `adam-gateway/adam-system`).
 
 use std::collections::HashMap;
 

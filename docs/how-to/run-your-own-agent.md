@@ -12,7 +12,7 @@ You need:
 
 ```sh
 mkdir adam && cd adam
-base=https://raw.githubusercontent.com/vymalo/another-adam-rs/main/deploy/self-host
+base=https://raw.githubusercontent.com/adam-gateway/adam-rs/main/deploy/self-host
 curl -fsSO "$base/compose.yaml" && curl -fsS "$base/.env.example" -o .env && chmod 600 .env
 ```
 

@@ -221,7 +221,7 @@ pub async fn edit_file(
 
 /// A slot and another run's directory of the same shape, and what a command of the run can do
 /// to the slot between the coder's check of a path and its use of it
-/// (vymalo/another-adam-rs#125).
+/// (adam-gateway/adam-rs#125).
 #[cfg(test)]
 pub(super) mod swapped {
     use std::collections::BTreeMap;

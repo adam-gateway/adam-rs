@@ -3,7 +3,7 @@
 Everything runs on your machine with Docker Compose, against **mocks**: a scripted model, a fake GitHub and a local
 git server. Every credential in the file is a dummy. The same task takes the same steps and ends in a pull request.
 
-Needs Docker with Compose v2. The first `--build` takes minutes. To skip it, set `CODER_IMAGE` to a published `ghcr.io/vymalo/another-adam-rs/coder` tag (`image.tag` in
+Needs Docker with Compose v2. The first `--build` takes minutes. To skip it, set `CODER_IMAGE` to a published `ghcr.io/adam-gateway/adam-rs/coder` tag (`image.tag` in
 `deploy/coder/values.yaml`) and pass `--no-build`.
 
 ```sh

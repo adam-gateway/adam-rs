@@ -90,10 +90,10 @@ test('repeats: the room arithmetic counts .r<i>, so a long id with a repeat is s
 });
 
 test('adam-rs\'s own tasks are told apart from the other own tasks and from the public ones', () => {
-  assert.equal(sourceOf({ source: 'public', repo: 'vymalo/another-adam-rs' }, 'vymalo/another-adam-rs'), 'public');
-  assert.equal(sourceOf({ source: 'own', repo: 'vymalo/another-adam-rs' }, 'vymalo/another-adam-rs'), 'own-self');
-  assert.equal(sourceOf({ source: 'own', repo: 'vymalo/other' }, 'vymalo/another-adam-rs'), 'own');
-  assert.equal(sourceOf({ source: 'own', repo: 'vymalo/another-adam-rs' }, null), 'own');
+  assert.equal(sourceOf({ source: 'public', repo: 'adam-gateway/adam-rs' }, 'adam-gateway/adam-rs'), 'public');
+  assert.equal(sourceOf({ source: 'own', repo: 'adam-gateway/adam-rs' }, 'adam-gateway/adam-rs'), 'own-self');
+  assert.equal(sourceOf({ source: 'own', repo: 'vymalo/other' }, 'adam-gateway/adam-rs'), 'own');
+  assert.equal(sourceOf({ source: 'own', repo: 'adam-gateway/adam-rs' }, null), 'own');
   const specs = specsOf(buildBlocks({ tasks: [{ id: 't1', source: 'own', repo: 'x/self', language: 'rust' }], agents: ['adam'], arms: ['max'], seed: '1' }), { selfRepo: 'x/self' });
   assert.equal(specs[0].source, 'own-self');
 });

@@ -4,7 +4,7 @@ The question set and its answer of the `questions/v1` A2A extension
 (`https://agents.vymalo.com/a2a/extensions/questions/v1`): the types, the checks with their closed error codes, the
 JSON Schema of a set's answers, and the test vectors every implementation shares.
 
-The contract is [`questions-v1.md`](https://github.com/vymalo/another-agentic-system/blob/main/docs/api/questions-v1.md)
+The contract is [`questions-v1.md`](https://github.com/adam-gateway/adam-system/blob/main/docs/api/questions-v1.md)
 of another-agentic-system (and its `questions-v1/2-answers-and-helpers.md`). It wins over this page.
 
 The crate is pure: `serde`, `serde_json`, `adam-error`. No `tokio`, I/O or lock. It builds for

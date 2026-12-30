@@ -2,7 +2,7 @@
 //! to cut text into pieces that respect them.
 //!
 //! The vocabulary is the contract's, `text-stream/v1` of the orchestration layer
-//! (`docs/api/text-stream-v1.md` of `vymalo/another-agentic-system`), and what an agent does with
+//! (`docs/api/text-stream-v1.md` of `adam-gateway/adam-system`), and what an agent does with
 //! it is `adam-llm-agent`'s. Like every [`RunEvent`](crate::RunEvent) a piece is best effort and
 //! not durable.
 

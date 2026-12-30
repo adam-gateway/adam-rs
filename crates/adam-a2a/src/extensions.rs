@@ -36,7 +36,7 @@
 //!
 //! The contracts are the orchestration layer's (`docs/api/ui-catalog-v2.md`,
 //! `docs/api/thread-tools-v1.md`, `docs/api/steps-v1.md`, `docs/api/text-stream-v1.md`,
-//! `docs/api/mentions-v1.md`, `docs/api/steer-v1.md` and `docs/api/usage-v1.md` of `vymalo/another-agentic-system`); what an agent does with the messages is `adam-a2a-runtime`'s
+//! `docs/api/mentions-v1.md`, `docs/api/steer-v1.md` and `docs/api/usage-v1.md` of `adam-gateway/adam-system`); what an agent does with the messages is `adam-a2a-runtime`'s
 //! `vymalo_inbound` and `adam-ui`, and what it reports is `adam-a2a-runtime`'s subscription.
 
 use serde_json::json;
@@ -90,7 +90,7 @@ pub const MENTIONS_EXTENSION: &str = "https://agents.vymalo.com/a2a/extensions/m
 /// eight questions, each of a fixed kind) with a data part of [`QUESTIONS_MEDIA_TYPE`] on an
 /// `input-required` status, and reads the answer as a data part of [`QUESTIONS_ANSWER_MEDIA_TYPE`].
 /// The card has no `params`: version 1 fixes the limits. The contract is the orchestration layer's
-/// (`docs/api/questions-v1.md` of `vymalo/another-agentic-system`); the types and the checks are the
+/// (`docs/api/questions-v1.md` of `adam-gateway/adam-system`); the types and the checks are the
 /// crate `adam-questions`.
 pub const QUESTIONS_EXTENSION: &str = "https://agents.vymalo.com/a2a/extensions/questions/v1";
 
@@ -104,7 +104,7 @@ pub const QUESTIONS_ANSWER_MEDIA_TYPE: &str = "application/vnd.vymalo.questions-
 /// of [`APPROVAL_MEDIA_TYPE`] on an `input-required` status, and the person answers it by its id with
 /// a data part of [`APPROVAL_ANSWER_MEDIA_TYPE`]. Only a request that activated it is sent the part;
 /// any other client reads the question in words. The card has no `params`. The contract is the
-/// orchestration layer's (`docs/api/approvals-v1.md` of `vymalo/another-agentic-system`).
+/// orchestration layer's (`docs/api/approvals-v1.md` of `adam-gateway/adam-system`).
 pub const APPROVALS_EXTENSION: &str = "https://agents.vymalo.com/a2a/extensions/approvals/v1";
 
 /// The media type of the data part that shows a call waiting for approval (`approvals/v1`).
@@ -142,7 +142,7 @@ pub const RESOURCES_EXTENSION: &str = "https://agents.vymalo.com/a2a/extensions/
 /// under this URI, `{"tier": "plan" | "edits" | "auto" | "bypass"}`, how much the agent may do alone
 /// for that message. The card's `params` are `{"tiers": [..], "default": ..}`; the agent echoes the
 /// tier it works under in the task's metadata under this URI. The contract is the orchestration
-/// layer's (`docs/api/access-tier-v1.md` of `vymalo/another-agentic-system`); ADR 0036 is this
+/// layer's (`docs/api/access-tier-v1.md` of `adam-gateway/adam-system`); ADR 0036 is this
 /// repository's side.
 pub const ACCESS_TIER_EXTENSION: &str = "https://agents.vymalo.com/a2a/extensions/access-tier/v1";
 
@@ -150,15 +150,15 @@ pub const ACCESS_TIER_EXTENSION: &str = "https://agents.vymalo.com/a2a/extension
 /// "description", "argumentHint"?}]}`, sorted by name, and a message that activates the extension
 /// may carry `{"command": "<name>", "arguments": "<text>"}` in its metadata under this URI. The agent
 /// expands the template before the message is stored (ADR 0044, decision 9); the contract is the
-/// orchestration layer's (`docs/api/commands-v1.md` of `vymalo/another-agentic-system`, published
-/// at <https://vymalo.github.io/another-agentic-system/api/commands-v1>).
+/// orchestration layer's (`docs/api/commands-v1.md` of `adam-gateway/adam-system`, published
+/// at <https://adam-gateway.github.io/adam-system/api/commands-v1>).
 pub const COMMANDS_EXTENSION: &str = "https://agents.vymalo.com/a2a/extensions/commands/v1";
 
 /// The URI of the `child-sessions/v1` extension: the card lists the helpers a person may start a
 /// session with (`params`: `{"agents": [{"name", "description"}], "maxOpen"}`). A client that
 /// activates it sees an agent's sessions on the parent task, follows each round as a task of its own
 /// child context, and starts, talks to and closes a session. The contract is the orchestration
-/// layer's (`docs/api/child-sessions-v1.md` of `vymalo/another-agentic-system`); ADR 0045 decision 11
+/// layer's (`docs/api/child-sessions-v1.md` of `adam-gateway/adam-system`); ADR 0045 decision 11
 /// is this repository's side.
 pub const CHILD_SESSIONS_EXTENSION: &str =
     "https://agents.vymalo.com/a2a/extensions/child-sessions/v1";
@@ -235,7 +235,7 @@ pub const MODEL_PICK_EXTENSION: &str = "https://agents.vymalo.com/a2a/extensions
 /// and a mode only narrows: the access tier still caps every tool it allows. An agent that declares
 /// no mode lists no extension and works as before. The reading is [`crate::AgentModes`] (ADR 0039,
 /// decision 3); the contract page is the orchestration layer's (`docs/api/agent-mode-v1.md` of
-/// `vymalo/another-agentic-system`, ANR-979).
+/// `adam-gateway/adam-system`, ANR-979).
 pub const AGENT_MODE_EXTENSION: &str = "https://agents.vymalo.com/a2a/extensions/agent-mode/v1";
 
 /// The URI of the `revision-activity/v1` extension: **not a card entry and nothing a message
@@ -269,13 +269,13 @@ pub const PROMPT_STATEMENT_EXTENSION: &str =
 /// ["github"], "required"?: true}`: `claims` is what the agent asks to be told beyond the pseudonym,
 /// `required` tells the orchestrator not to send a message it cannot give an assertion to. The
 /// contract is the orchestration layer's (`docs/api/person-v1.md` of
-/// `vymalo/another-agentic-system`); ADR 0072 is this repository's side.
+/// `adam-gateway/adam-system`); ADR 0072 is this repository's side.
 pub const IDENTITY_EXTENSION: &str = "https://agents.vymalo.com/a2a/extensions/identity/v1";
 
 /// The URI of the `file-refs/v1` extension: a sender names a person's file by id in a data part of
 /// [`FILE_REF_MEDIA_TYPE`] (`{fileId, mediaType, size, filename?}`), and the agent hands the id to
 /// its model gateway. The contract is the orchestration layer's (`docs/api/file-refs-v1.md` of
-/// `vymalo/another-agentic-system`); the card entry has no `params`. Needs no activation. A process
+/// `adam-gateway/adam-system`); the card entry has no `params`. Needs no activation. A process
 /// lists it only when its model client can send a file by id.
 pub const FILE_REFS_EXTENSION: &str = "https://agents.vymalo.com/a2a/extensions/file-refs/v1";
 
@@ -300,7 +300,7 @@ pub const FILE_INPUT_TYPES: [&str; 9] = [
 /// The URI of the `uploads/v1` extension: a message that activates it carries the orchestrator's
 /// limits (`{"maxBytes", "ttlSecs"}`) and the agent may ask the thread tools for a presigned `PUT`
 /// (`request_upload`) for a file too large for a message. The contract is the orchestration
-/// layer's (`docs/api/uploads-v1.md` of `vymalo/another-agentic-system`); it gives the card entry
+/// layer's (`docs/api/uploads-v1.md` of `adam-gateway/adam-system`); it gives the card entry
 /// no `params`, so the card carries none. The setting of this repository, the largest file sent
 /// inline, is the agent's own and is never on the card.
 pub const UPLOADS_EXTENSION: &str = "https://agents.vymalo.com/a2a/extensions/uploads/v1";
@@ -584,7 +584,7 @@ pub enum SandboxDeclaration {
 
 impl AgentCardConfig {
     /// The card with `sandbox` declared in the `params` of its `usage/v1` entry (owner decision
-    /// 2026-12-23 on vymalo/another-agentic-system#1077). A card that does not list the extension
+    /// 2026-12-23 on adam-gateway/adam-system#1077). A card that does not list the extension
     /// is returned as it is.
     ///
     /// `params.sandbox` is `{"environment": "kubernetes" | "local" | "none", "limits"?:

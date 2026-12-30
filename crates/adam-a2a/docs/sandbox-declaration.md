@@ -24,4 +24,4 @@ No `sandbox` member at all means the process cannot tell. A control plane (`ROLE
 | folder agent with `MCP_ALLOW_STDIO=true` or a hook program | `local` |
 | any other folder agent | `none` |
 
-Code: `AgentCardConfig::declare_sandbox` with `SandboxDeclaration`. Decided by the owner on 2026-12-23 (vymalo/another-agentic-system#1077).
+Code: `AgentCardConfig::declare_sandbox` with `SandboxDeclaration`. Decided by the owner on 2026-12-23 (adam-gateway/adam-system#1077).

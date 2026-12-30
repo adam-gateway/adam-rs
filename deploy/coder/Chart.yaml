@@ -8,4 +8,4 @@ version: 0.59.0 # x-release-please-version
 appVersion: "0.59.0" # x-release-please-version
 kubeVersion: ">=1.37.0-0"
 sources:
-  - https://github.com/vymalo/another-adam-rs
+  - https://github.com/adam-gateway/adam-rs

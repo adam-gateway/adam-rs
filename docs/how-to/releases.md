@@ -12,7 +12,7 @@ How a release is cut: [how a release happens](../explanation/how-a-release-happe
 | a development cluster following `main` | `sha-<7>`, or the chart from `main` | the bump commit lands ([upgrade](upgrade-an-adam-deployment/how-the-tag-moves.md)) |
 
 ```sh
-helm install coder oci://ghcr.io/vymalo/another-adam-rs/charts/coder --version X.Y.Z \
+helm install coder oci://ghcr.io/adam-gateway/adam-rs/charts/coder --version X.Y.Z \
   -n another-agentic-system -f my-values.yaml \
   --set image.tag=X.Y.Z@sha256:<digest>
 ```

@@ -15,7 +15,7 @@ fn key() -> Values {
 
 pub fn run(t: &mut Sheet) {
     // ---------------------------------------------------------------------------------------------------------------
-    // App mode and where the commands run (ADR 0036, decision 6; vymalo/another-adam-rs#120). The commands of a run
+    // App mode and where the commands run (ADR 0036, decision 6; adam-gateway/adam-rs#120). The commands of a run
     // run in the coder's own container unless runPods.enabled, next to the App's key file (the chart always mounts the key
     // as a file), and a command can read it, mint installation tokens and act as the App at any access tier. The coder
     // refuses to start that way (exit 78) unless ALLOW_COMMANDS_NEXT_TO_SECRETS=true, so the chart refuses to render it:

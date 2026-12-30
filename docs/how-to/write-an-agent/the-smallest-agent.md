@@ -25,4 +25,4 @@ ADAM_AGENT_DIR=my-agent DATABASE_URL=postgres://... MODEL_BASE_URL=... MODEL_API
 A2A_BEARER_TOKENS=dev-token PUBLIC_URL=http://127.0.0.1:8080/ cargo run -p adam-agent
 ```
 
-Or mount it into the slim image `ghcr.io/vymalo/another-adam-rs/agent` (`ADAM_AGENT_DIR=/etc/adam/agent`; [the image](../../../docker/agent/README.md), ADR 0102). Or use the coder image with the entrypoint `adam-agent`, or add a service to `compose.yaml`. Working examples: `dev/agents/assistant/agent`, and `dev/agents/researcher/agent` with an `mcp.json`.
+Or mount it into the slim image `ghcr.io/adam-gateway/adam-rs/agent` (`ADAM_AGENT_DIR=/etc/adam/agent`; [the image](../../../docker/agent/README.md), ADR 0102). Or use the coder image with the entrypoint `adam-agent`, or add a service to `compose.yaml`. Working examples: `dev/agents/assistant/agent`, and `dev/agents/researcher/agent` with an `mcp.json`.

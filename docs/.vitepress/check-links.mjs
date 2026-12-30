@@ -6,7 +6,7 @@ import { fileURLToPath } from "node:url";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const dist = resolve(process.argv[2] ?? join(here, "dist"));
-const base = process.env.DOCS_BASE ?? "/another-adam-rs/";
+const base = process.env.DOCS_BASE ?? "/adam-rs/";
 
 function* htmlFiles(dir) {
   for (const e of readdirSync(dir, { withFileTypes: true })) {

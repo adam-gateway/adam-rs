@@ -1,6 +1,6 @@
 # The agent image
 
-`ghcr.io/vymalo/another-adam-rs/agent` serves one agent folder with `adam-agent`. It also carries `github-mcp-server`, the sidecar of an agent with [GitHub tools](../../bin/adam-agent/docs/github.md). It is for an agent
+`ghcr.io/adam-gateway/adam-rs/agent` serves one agent folder with `adam-agent`. It also carries `github-mcp-server`, the sidecar of an agent with [GitHub tools](../../bin/adam-agent/docs/github.md). It is for an agent
 that is only a folder: no toolchain, no git, no workspace. Decision: ADR 0102.
 The coding agent and everything that needs a workspace stays in [the coder image](../coder/README.md), which still
 carries `adam-agent` too.
@@ -11,7 +11,7 @@ docker run --rm -p 8080:8080 \
   -v "$PWD/dev/agents/assistant/agent:/etc/adam/agent:ro" \
   -e ADAM_AGENT_DIR=/etc/adam/agent -e DATABASE_URL=... -e MODEL_BASE_URL=... -e MODEL_API_KEY=... -e MODEL=... \
   -e A2A_BEARER_TOKENS=... -e PUBLIC_URL=http://127.0.0.1:8080/ \
-  ghcr.io/vymalo/another-adam-rs/agent:sha-<7>
+  ghcr.io/adam-gateway/adam-rs/agent:sha-<7>
 ```
 
 | What | Value |

@@ -36,7 +36,7 @@ name: coder
 # cache (every layer a hit, a minute), so the build starts beside the checks instead of after them
 # (ANR-1696).
 #
-# The bump follows the pattern of vymalo/another-agentic-system#11 (deploy-bump):
+# The bump follows the pattern of adam-gateway/adam-system#11 (deploy-bump):
 # set the image tag in the chart's values.yaml to `sha-<first 7 of the commit>`
 # and push `chore(deploy): bump coder to sha-xxxxxxx` to main as github-actions.
 # It is a no-op when the tag is already current and it cannot loop: the push is
@@ -76,7 +76,7 @@ on:
 
 env:
   CARGO_TERM_COLOR: always
-  IMAGE: ghcr.io/vymalo/another-adam-rs/coder
+  IMAGE: ghcr.io/adam-gateway/adam-rs/coder
   HELM_VERSION: v4.3.2
   KUBECONFORM_VERSION: v0.7.0
   # Kubernetes version the rendered manifests are validated against: the chart's floor (ADR 0080).

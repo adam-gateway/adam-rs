@@ -2,7 +2,7 @@
 
 When the `questions` tool (or a consent) parks a run on a set of questions, the host reads the set as a value
 and answers with a value, with no A2A part in its code. Contract:
-[`questions/v1`](https://github.com/vymalo/another-agentic-system/blob/main/docs/api/questions-v1/2-answers-and-helpers.md), section 11.
+[`questions/v1`](https://github.com/adam-gateway/adam-system/blob/main/docs/api/questions-v1/2-answers-and-helpers.md), section 11.
 
 ```rust
 use adam_engine::adam_questions::{Answer, Answers};

@@ -263,7 +263,7 @@ pub fn run(t: &mut Sheet) {
     t.check(
         "the coder's image is the one repository",
         r.sts()
-            .has(r#"image: "ghcr.io/vymalo/another-adam-rs/coder:sha-abc1234""#),
+            .has(r#"image: "ghcr.io/adam-gateway/adam-rs/coder:sha-abc1234""#),
     );
     t.refused(
         "a turn key property is refused",

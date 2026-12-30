@@ -2,17 +2,17 @@ name: release
 
 # A release, on the tag `vX.Y.Z` that release-please.yml cuts when its pull request merges (ADR 0084):
 #
-#   ghcr.io/vymalo/another-adam-rs/agent:X.Y.Z and :X.Y     the slim adam-agent image (ADR 0102), the same way
-#   ghcr.io/vymalo/another-adam-rs/coder:X.Y.Z and :X.Y     the image, with buildx provenance (mode=max) and
+#   ghcr.io/adam-gateway/adam-rs/agent:X.Y.Z and :X.Y     the slim adam-agent image (ADR 0102), the same way
+#   ghcr.io/adam-gateway/adam-rs/coder:X.Y.Z and :X.Y     the image, with buildx provenance (mode=max) and
 #                                                          an SBOM in its index, signed with cosign, keyless
-#   oci://ghcr.io/vymalo/another-adam-rs/charts/coder      the chart deploy/coder at version X.Y.Z, whose
+#   oci://ghcr.io/adam-gateway/adam-rs/charts/coder      the chart deploy/coder at version X.Y.Z, whose
 #                                                          image.tag is X.Y.Z, signed the same way
 #
 # And, from the same tag, the `adam-agent` binary for Homebrew (ADR 0084, amended 2026-11-27, ANR-1203):
 #
 #   adam-agent_X.Y.Z_<os>_<arch>.tar.gz                  linux and darwin, amd64 and arm64, on the GitHub release
 #   SHA256SUMS, SHA256SUMS.sigstore.json                 their checksums, signed with cosign, keyless (same identity)
-#   vymalo/homebrew-tap Formula/adam-agent.rb            a pull request the release App opens, monotonic in the version
+#   adam-gateway/homebrew-tap Formula/adam-agent.rb            a pull request the release App opens, monotonic in the version
 #
 # These are jobs of this workflow, not a workflow of their own on `release: published`: both events follow the
 # same App-made release, a second workflow would start beside the gate and not behind it, and the cosign identity
@@ -38,12 +38,12 @@ name: release
 # job-level `permissions:` block replaces the workflow-level one, so each restates what it needs.
 #
 # Verify a release (the identity is this file at the tag; renaming the file breaks every verify):
-#   cosign verify ghcr.io/vymalo/another-adam-rs/coder:X.Y.Z \
-#     --certificate-identity "https://github.com/vymalo/another-adam-rs/.github/workflows/release.yml@refs/tags/vX.Y.Z" \
+#   cosign verify ghcr.io/adam-gateway/adam-rs/coder:X.Y.Z \
+#     --certificate-identity "https://github.com/adam-gateway/adam-rs/.github/workflows/release.yml@refs/tags/vX.Y.Z" \
 #     --certificate-oidc-issuer https://token.actions.githubusercontent.com
 # and the binaries, with the same identity:
 #   cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
-#     --certificate-identity "https://github.com/vymalo/another-adam-rs/.github/workflows/release.yml@refs/tags/vX.Y.Z" \
+#     --certificate-identity "https://github.com/adam-gateway/adam-rs/.github/workflows/release.yml@refs/tags/vX.Y.Z" \
 #     --certificate-oidc-issuer https://token.actions.githubusercontent.com && sha256sum --check --ignore-missing SHA256SUMS
 
 on:
@@ -60,10 +60,10 @@ permissions:
   contents: read
 
 env:
-  IMAGE: ghcr.io/vymalo/another-adam-rs/coder
-  AGENT_IMAGE: ghcr.io/vymalo/another-adam-rs/agent
-  CHART: ghcr.io/vymalo/another-adam-rs/charts/coder
-  CHART_REPO: oci://ghcr.io/vymalo/another-adam-rs/charts
+  IMAGE: ghcr.io/adam-gateway/adam-rs/coder
+  AGENT_IMAGE: ghcr.io/adam-gateway/adam-rs/agent
+  CHART: ghcr.io/adam-gateway/adam-rs/charts/coder
+  CHART_REPO: oci://ghcr.io/adam-gateway/adam-rs/charts
   HELM_VERSION: v4.3.2
 
 jobs:
@@ -621,7 +621,7 @@ jobs:
         with:
           client-id: ${{ secrets.RELEASE_PLEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
-          repositories: another-adam-rs
+          repositories: adam-rs
           permission-contents: read
       - name: Wait for the published release, check who made it and what it holds
         id: release
@@ -813,7 +813,7 @@ jobs:
   # Install through Homebrew on the four platforms before the tap hears of the release. The formula is the
   # one the tap gets, built from the release's own SHA256SUMS and put in a local tap, so what is tested is what
   # is proposed. Homebrew is preinstalled on these runners (the system's homebrew-smoke.yml runs on all four, and the tap's
-  # another-agentic 0.6.0, vymalo/homebrew-tap#5, passed it).
+  # another-agentic 0.6.0, adam-gateway/homebrew-tap#5, passed it).
   adam-agent-smoke:
     name: Homebrew install, ${{ matrix.name }}
     needs: [gate, adam-agent-preflight, adam-agent-publish]
@@ -884,18 +884,18 @@ jobs:
         with:
           client-id: ${{ secrets.RELEASE_PLEASE_APP_CLIENT_ID }}
           private-key: ${{ secrets.RELEASE_PLEASE_APP_PRIVATE_KEY }}
-          owner: vymalo
-          repositories: another-adam-rs,homebrew-tap
+          owner: adam-gateway
+          repositories: adam-rs,homebrew-tap
           permission-contents: write
           permission-pull-requests: write
       - name: Discover the tap's default branch
         id: tap
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token }}
-        run: echo "base=$(gh api repos/vymalo/homebrew-tap --jq .default_branch)" >> "$GITHUB_OUTPUT"
+        run: echo "base=$(gh api repos/adam-gateway/homebrew-tap --jq .default_branch)" >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          repository: vymalo/homebrew-tap
+          repository: adam-gateway/homebrew-tap
           ref: ${{ steps.tap.outputs.base }}
           token: ${{ steps.app-token.outputs.token }}
           path: homebrew-tap

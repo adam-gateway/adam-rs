@@ -42,7 +42,7 @@ Written at `ce99d98` plus this change on 2026-11-27, amended the same day for AN
    0.5.0` and `appVersion: 0.1.0`, and `cargo xtask chart render-check` passes against the unchanged goldens (below).
 3. **`values.yaml`'s `image.tag` is never set to a release on main.** Only `coder.yml`'s bump writes it
    (`sha-<7>`); `release.yml` sets `X.Y.Z` in a copy under `$RUNNER_TEMP` and checks that the packaged chart renders
-   only `ghcr.io/vymalo/another-adam-rs/coder:X.Y.Z`.
+   only `ghcr.io/adam-gateway/adam-rs/coder:X.Y.Z`.
 4. **A tag names only a signed, smoke-tested digest.** `publish` signs before `imagetools create`. It uses
    `--prefer-index=false` (a carbon copy of the index, *verified* in the buildx reference on 2026-11-27). It reads
    both tags back with `registry-digest.sh`, and another digest fails the run.
@@ -115,8 +115,8 @@ Written at `ce99d98` plus this change on 2026-11-27, amended the same day for AN
 ## Read a release's digests
 
 ```sh
-cargo xtask release registry-digest ghcr.io/vymalo/another-adam-rs/coder X.Y.Z          # the image index
-cargo xtask release registry-digest ghcr.io/vymalo/another-adam-rs/charts/coder X.Y.Z   # the chart manifest
+cargo xtask release registry-digest ghcr.io/adam-gateway/adam-rs/coder X.Y.Z          # the image index
+cargo xtask release registry-digest ghcr.io/adam-gateway/adam-rs/charts/coder X.Y.Z   # the chart manifest
 ```
 
 Anonymous for a public package; `GHCR_USER` and `GHCR_TOKEN` for a private one. A package that does not exist gets no
@@ -174,7 +174,7 @@ is now the one of coder.yml, ci.yml and compose.yaml, held by `cargo xtask check
     * the four builds (musl on arm64, mimalloc and bundled SQLite on the macOS runners);
     * `brew tap-new --no-git` and `brew install` of a local-tap formula. Homebrew itself works on `ubuntu-24.04-arm` and
       `macos-26-intel`: the system's `homebrew-smoke.yml` runs there, and the tap's merged `another-agentic` 0.6.0
-      (vymalo/homebrew-tap#5) passed it;
+      (adam-gateway/homebrew-tap#5) passed it;
     * `cosign sign-blob --bundle` and `verify-blob` with the workflow identity;
     * the `gh release view --json author` login being `<slug>[bot]`;
     * `gh release upload` onto a release the App made;
