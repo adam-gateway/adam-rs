@@ -399,7 +399,7 @@ impl EngineBuilder {
     /// Send less with every request when `on`, for a host that pays for each: an agent with `tools_loading: searchable` finds all its
     /// groups through `find_tools`, with no loader for each ([`AgentDef::groups_by_search`](adam_assembly::AgentDef::groups_by_search)),
     /// and no tool takes `after_previous`: the instructions say the order the loop keeps by itself
-    /// ([`BoundDef::order_argument`](adam_assembly::BoundAgent::order_argument)). Off by default.
+    /// ([`BoundDef::order_argument`](adam_assembly::BoundDef::order_argument)). Off by default.
     pub fn lean_requests(mut self, on: bool) -> Self {
         self.lean_requests = on;
         self
