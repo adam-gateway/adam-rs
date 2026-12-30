@@ -141,7 +141,7 @@ spec:
         app.kubernetes.io/name: coder
         app.kubernetes.io/instance: coder
       annotations:
-        checksum/config: fdb503f8215d0ca4b82b475dc750eb742121574d6450fa1d7ffc58f5fd98572f
+        checksum/config: 0f692ce8716be50e081e4f3cf0ac1b71104d1b6a14d33c972d64243aaa7705ef
     spec:
       automountServiceAccountToken: false
       terminationGracePeriodSeconds: 120

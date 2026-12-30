@@ -678,8 +678,8 @@ spec:
         app.kubernetes.io/name: coder
         app.kubernetes.io/instance: coder
       annotations:
-        checksum/config: 60ea8401ca921f6de8c3676f5a8adfd77edfa86c61114c8a1c9d8184a2051b93
-        checksum/run-pod: 67b5c4a1cd69d67837db89ce52b441465030a359d073e7e8114f6521d08f42c8
+        checksum/config: a79685e22de46d18e600c93086a8ed8da462620d9adb84d5bf1920246704ab15
+        checksum/run-pod: 39968b2ed9e2fb2708c28335bd91554fbe5d6fbc08a37aeeb87fd3f0b5ffa5dc
     spec:
       serviceAccountName: coder
       automountServiceAccountToken: false
