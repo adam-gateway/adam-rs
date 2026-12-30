@@ -29,6 +29,7 @@ pub mod instructions;
 pub mod make;
 mod osbytes;
 pub mod output;
+pub mod overview;
 pub mod person;
 pub mod project_skills;
 pub mod redact;

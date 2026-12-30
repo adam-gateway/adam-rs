@@ -1043,3 +1043,59 @@ async fn the_agent_reads_the_projects_instructions() {
     assert_eq!(last.matches("No jQuery here.").count(), 1, "shown once");
     assert_eq!(last.matches("Use tabs.").count(), 1);
 }
+
+/// With `local_agent_overview` the agent sees the project before its first call. The picture stays the same for the whole
+/// conversation, also after the agent changed a file, so the start of a request never moves; another conversation gets a new one.
+#[tokio::test]
+async fn the_agent_is_shown_its_project_once_for_each_conversation() {
+    const HEAD: &str = "The project when this chat began.";
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(
+        dir.path().join("package.json"),
+        r#"{"scripts":{"test":"x"}}"#,
+    )
+    .unwrap();
+    std::fs::write(dir.path().join("a.js"), "1\n").unwrap();
+
+    let mock = MockModel::new();
+    mock.push_tool_calls(vec![read_call("r1", "a.js")])
+        .push_text("one")
+        .push_text("two")
+        .push_text("three")
+        .push_text("four");
+    let seen = Arc::new(mock);
+    let started = async |store: DynStore, on: bool| {
+        Engine::builder(store, agent(), seen.clone(), "m")
+            .local_agent(dir.path())
+            .local_agent_overview(on)
+            .start()
+            .await
+            .unwrap()
+    };
+    let engine = started(Arc::new(MemoryStore::new()), true).await;
+    let first = engine.send(None, Say::new("read")).await.unwrap();
+    wait_for(&engine, first.run, RunState::Done).await;
+    std::fs::write(dir.path().join("later.js"), "2\n").unwrap();
+    let second = engine
+        .send(Some(&first.conversation), Say::new("again"))
+        .await
+        .unwrap();
+    wait_for(&engine, second.run, RunState::Done).await;
+    let other = engine.send(None, Say::new("another chat")).await.unwrap();
+    wait_for(&engine, other.run, RunState::Done).await;
+    shutdown(engine).await;
+    let engine = started(Arc::new(MemoryStore::new()), false).await;
+    let off = engine.send(None, Say::new("off")).await.unwrap();
+    wait_for(&engine, off.run, RunState::Done).await;
+    shutdown(engine).await;
+
+    let requests: Vec<String> = seen.requests().iter().map(|r| format!("{r:?}")).collect();
+    assert_eq!(requests.len(), 5);
+    assert!(requests[0].contains("`package.json`, scripts: `test`"));
+    for request in &requests[..3] {
+        assert_eq!(request.matches(HEAD).count(), 1, "said once: {request}");
+        assert!(!request.contains("later.js"), "not taken again: {request}");
+    }
+    assert!(requests[3].contains("later.js"), "a new conversation looks");
+    assert!(!requests[4].contains(HEAD), "off by default");
+}

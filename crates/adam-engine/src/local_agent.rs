@@ -522,6 +522,67 @@ impl ToolSource for Briefing {
     }
 }
 
+/// The conversations whose picture is remembered: past it the oldest is forgotten, and one that comes back is given a new picture.
+const PICTURES: usize = 64;
+
+/// Tells the agent what its project looks like ([`PersonDir::overview`]), once for each conversation. It offers no tool.
+///
+/// The same words stand in every request of a conversation: a picture taken again after each edit would be told as a change each
+/// time, and one taken again for each message would move the start of the request, which the provider then reads anew at the full
+/// price. The words say that the project may have changed since.
+pub struct Overview {
+    person: Arc<PersonDir>,
+    taken: tokio::sync::Mutex<Vec<(String, Option<String>)>>,
+}
+
+impl Overview {
+    /// The source over the directory `person`.
+    pub fn new(person: Arc<PersonDir>) -> Self {
+        Self {
+            person,
+            taken: tokio::sync::Mutex::new(Vec::new()),
+        }
+    }
+}
+
+#[async_trait]
+impl ToolSource for Overview {
+    async fn specs(&self, _ctx: &SourceCtx) -> Vec<ToolSpec> {
+        Vec::new()
+    }
+
+    fn declared(&self) -> Declared {
+        Declared::All(Vec::new())
+    }
+
+    async fn appended_instructions(&self, ctx: &SourceCtx) -> Option<String> {
+        let of = match ctx.conversation_id() {
+            Some(id) => id.to_owned(),
+            None => ctx.root_run_id().to_string(),
+        };
+        // Held while the picture is taken: two calls of one conversation get the same one.
+        let mut taken = self.taken.lock().await;
+        if let Some((_, said)) = taken.iter().find(|(id, _)| *id == of) {
+            return said.clone();
+        }
+        let said = self.person.overview().await;
+        if taken.len() >= PICTURES {
+            taken.remove(0);
+        }
+        taken.push((of, said.clone()));
+        said
+    }
+
+    async fn call(
+        &self,
+        _ctx: &ToolCtx,
+        _name: &str,
+        _args: Value,
+    ) -> Option<Result<ToolOutput, ToolError>> {
+        None
+    }
+}
+
 /// A command tool that may run longer than the agent's default for a tool call (300 s): the tool
 /// declares `limit`, so the loop does not drop a command the person's own limit
 /// ([`EngineBuilder::local_agent_command_time`](crate::EngineBuilder::local_agent_command_time)) allows. The command's
