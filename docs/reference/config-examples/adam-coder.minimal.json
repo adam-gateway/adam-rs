@@ -1,5 +1,5 @@
 {
-  "$schema": "https://raw.githubusercontent.com/vymalo/another-adam-rs/main/docs/reference/adam-coder.config.schema.json",
+  "$schema": "https://raw.githubusercontent.com/adam-gateway/adam-rs/main/docs/reference/adam-coder.config.schema.json",
   "database": { "url": "${DATABASE_URL}" },
   "a2a": {
     "public_url": "https://coder.example.com/",

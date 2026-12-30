@@ -10,7 +10,7 @@ import { mkdirSync, readFileSync, writeFileSync, existsSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-export const REPO = "vymalo/another-adam-rs";
+export const REPO = "adam-gateway/adam-rs";
 export const DESC = "Serve an agent folder over A2A: one binary, SQLite on a laptop";
 
 // The four archives of a release, named adam-agent_<version>_<os>_<arch>.tar.gz.

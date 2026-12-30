@@ -1122,7 +1122,7 @@ pub mod promotion_cases {
         observed_problems(
             &si,
             &sc,
-            "the build of github.com/vymalo/another-adam-rs failed",
+            "the build of github.com/adam-gateway/adam-rs failed",
             &[("x1", run, "c1", s, "retry")],
         )
         .await;

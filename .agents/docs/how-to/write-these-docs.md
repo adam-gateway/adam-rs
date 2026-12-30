@@ -84,7 +84,7 @@ node tools/docs-check/check-docs.mjs
 The site has two more checks (`docs-site.yml`). The build fails on a dead link between pages. Its heading ids are
 GitHub's (`tools/docs-check/slug.mjs`, shared with the checker, so a `#59a-...` or em-dash anchor resolves on both).
 A relative link out of `docs/` becomes an absolute link to
-`https://github.com/vymalo/another-adam-rs/blob/main/<path>`. That covers crate READMEs, `deploy/`, `.agents/docs/` and
+`https://github.com/adam-gateway/adam-rs/blob/main/<path>`. That covers crate READMEs, `deploy/`, `.agents/docs/` and
 any file that is not a page (`tree` for a folder). `.agents/docs` is not published,
 so GitHub is where a reader finds it. After the build, `npm --prefix docs run check-links` crawls `docs/.vitepress/dist/` and fails on a broken internal link
 or fragment. It runs before the rustdoc is copied into `dist/rust/`, and it skips `/rust/` hrefs.

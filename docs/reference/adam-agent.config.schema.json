@@ -6,7 +6,7 @@
       "type": "string"
     }
   },
-  "$id": "https://raw.githubusercontent.com/vymalo/another-adam-rs/main/docs/reference/adam-agent.config.schema.json",
+  "$id": "https://raw.githubusercontent.com/adam-gateway/adam-rs/main/docs/reference/adam-agent.config.schema.json",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "additionalProperties": false,
   "description": "The configuration file. Every key is also a variable (`x-adam-env`), and the variable wins over the file. A key that is a string takes a string, so a number or a word that looks like one is quoted (\"30\"). A secret is never written: it is a reference, ${VAR} or ${file:/path}.",

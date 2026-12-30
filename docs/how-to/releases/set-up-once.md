@@ -7,7 +7,7 @@ Part of [deploy and check a release](../releases.md).
 2. Add two repository secrets: `RELEASE_PLEASE_APP_CLIENT_ID` (the **Client ID**, `Iv23li...`, not the numeric App ID)
    and `RELEASE_PLEASE_APP_PRIVATE_KEY`.
 3. After the first release, make the package `another-adam-rs/charts/coder` public and check an anonymous pull.
-4. For the Homebrew formula, install the App on `vymalo/homebrew-tap` too (Contents and Pull requests, read and
+4. For the Homebrew formula, install the App on `adam-gateway/homebrew-tap` too (Contents and Pull requests, read and
    write). The release must be authored by `<the App's slug>[bot]`, which the workflow reads from the App's token.
 
 Until then `release-please.yml` fails at its first step and nothing is released. The tag must come from the App: a tag

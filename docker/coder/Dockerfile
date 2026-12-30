@@ -1,6 +1,6 @@
 # syntax=docker/dockerfile:1
 #
-# ghcr.io/vymalo/another-adam-rs/coder: the coder agent, the `coder` profile of `adam-agent` (bin/adam-agent over
+# ghcr.io/adam-gateway/adam-rs/coder: the coder agent, the `coder` profile of `adam-agent` (bin/adam-agent over
 # crates/adam-coder, ADR 0109), on the workspace toolchain image, and beside it the egress proxy for run pods
 # (bin/adam-egress, entrypoint `tini -- adam-egress`) and the git sandbox
 # (crates/adam-git-sandbox: the server `adam-git-sandbox`, entrypoint `tini -- adam-git-sandbox`, and the
@@ -43,29 +43,29 @@
 # Go builder pinned by tag and digest (library/golang 1.27.5-trixie, Docker Hub registry API, verified 2026-12-16).
 
 # Tag of the runtime base image, of the form <rust toolchain>-<sha7>: immutable,
-# published by vymalo/another-agentic-images (merged in #7 as bc97d51). Deployments
+# published by adam-gateway/adam-images (merged in #7 as bc97d51). Deployments
 # pin an immutable tag, never `latest`. Bump it when that image changes (the tag
 # of its newest build on main), together with anything here that depends on it.
 # Anonymous pull verified 2026-12-23: the manifest request for this tag with an
 # anonymous ghcr.io token returned 200 and sha256:ace24c9e635e3561a72f45a8ece787e200178dee241eee7dc9332d65db850eb7
 # (a single linux/amd64 manifest). The signature of the previous tag was verified on 2026-12-08, with cosign
-# 2.5.3 (keyless: the image is signed by the workflow that built it, vymalo/another-agentic-images#36); CI's
+# 2.5.3 (keyless: the image is signed by the workflow that built it, adam-gateway/adam-images#36); CI's
 # `workspace-signature` job verifies this one:
 #   cosign verify ghcr.io/vymalo/another-agentic-images/workspace:1.100.0-6fde59f \
 #     --certificate-identity https://github.com/vymalo/another-agentic-images/.github/workflows/workspace.yml@refs/heads/main \
 #     --certificate-oidc-issuer https://token.actions.githubusercontent.com
 # The image's config has
-# /opt/obscura/bin on PATH (obscura, a headless browser, vymalo/another-agentic-images#11) and
+# /opt/obscura/bin on PATH (obscura, a headless browser, adam-gateway/adam-images#11) and
 # the package caches under /cache (CARGO_HOME=/cache/cargo; pnpm by its own config
-# file; vymalo/another-agentic-images#12, ADR 0040), and the language servers of the coder's
+# file; adam-gateway/adam-images#12, ADR 0040), and the language servers of the coder's
 # language-server tools (ADR 0044, slice 17; ADR 0091). This tag is the merge of
-# vymalo/another-agentic-images#53 (commit 6fde59f, 2026-12-23): no Markdown language server, which no tool here uses, and so
+# adam-gateway/adam-images#53 (commit 6fde59f, 2026-12-23): no Markdown language server, which no tool here uses, and so
 # no `domutils` 3.2.2, which only that server needed (HIGH: CVE-2026-145164 and CVE-2026-145165). It keeps Go 1.27.5 at /opt/go
 # (#47, commit e0ada7d, 2026-12-16) and what #43 (commit ad9df5b, 2026-12-10) added: the six language servers of ADR 0091 (taplo,
 # yaml-language-server, vscode-json-language-server, bash-language-server with shellcheck, docker-langserver and clangd,
 # #41) and a pinned CPython 3.14.11 at /opt/python (#42). It keeps Debian 13.8 with `apt-get upgrade` and no
 # pnpm release (corepack fetches a project's own on first use), and it ships no npm and no npx
-# (vymalo/another-agentic-images#35). Trivy 0.70.0 finds no fixable HIGH or CRITICAL finding in it, down from 212 in
+# (adam-gateway/adam-images#35). Trivy 0.70.0 finds no fixable HIGH or CRITICAL finding in it, down from 212 in
 # 1.98.1-8c297d3: the 20 that remained in 1.100.0-1fe0b7d were the `tar` 7.5.22 that npm bundled. The same build is
 # the chart's run pod image (`deploy/coder/values.yaml`, by tag and digest): move both together.
 ARG WORKSPACE_TAG=1.100.0-6fde59f
@@ -125,7 +125,7 @@ RUN git clone --quiet https://github.com/github/github-mcp-server . \
 # debian:trixie-slim by digest of its index, the same as docker/coder/test/run-pod.Dockerfile.
 FROM debian:trixie-slim@sha256:a99cfc517144bc59b1978475ec53b46ecabec7e43635402ee5b77cc54cd1b20a AS slim
 
-LABEL org.opencontainers.image.source="https://github.com/vymalo/another-adam-rs" \
+LABEL org.opencontainers.image.source="https://github.com/adam-gateway/adam-rs" \
       org.opencontainers.image.description="adam-agent as the coder whose commands run in pods of their own: git and the static binaries, no toolchains" \
       org.opencontainers.image.licenses="MIT OR Apache-2.0"
 
@@ -150,7 +150,7 @@ ENTRYPOINT ["tini", "--", "adam-agent"]
 
 FROM ghcr.io/vymalo/another-agentic-images/workspace:${WORKSPACE_TAG}
 
-LABEL org.opencontainers.image.source="https://github.com/vymalo/another-adam-rs" \
+LABEL org.opencontainers.image.source="https://github.com/adam-gateway/adam-rs" \
       org.opencontainers.image.description="adam-agent: ADAM_PROFILE=coder is the coding task to verified pull request over A2A; the default profile, chat, serves any agent folder over A2A" \
       org.opencontainers.image.licenses="MIT OR Apache-2.0"
 

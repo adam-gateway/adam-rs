@@ -4,7 +4,7 @@ Part of [the agents](the-agents.md). `bench/pins.json` pins the agents; `bench/c
 
 | Pin | Value |
 |---|---|
-| coder image | `ghcr.io/vymalo/another-adam-rs/coder:sha-f6824bb@sha256:1c1d…60c9`, revision `f6824bb97684…`. *Verified 2026-11-29* by an anonymous manifest request to `ghcr.io` for main `f6824bb` (ADR 0097 W2) |
+| coder image | `ghcr.io/adam-gateway/adam-rs/coder:sha-f6824bb@sha256:1c1d…60c9`, revision `f6824bb97684…`. *Verified 2026-11-29* by an anonymous manifest request to `ghcr.io` for main `f6824bb` (ADR 0097 W2) |
 | OpenCode V2 | `@opencode/cli` 2.3.0, platform package `@opencode/cli-linux-x64`, integrity `sha512-8T3K…FFg==`. *Verified 2026-11-17* on `registry.npmjs.org`: the newest 2.x at least three days old. The integrity is of the mounted tarball. It holds `package/bin/opencode`, a 250 MB native executable |
 
 |  | adam-coder | OpenCode |

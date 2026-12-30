@@ -355,7 +355,7 @@ impl EngineBuilder {
     }
 
     /// A local agent over the person's directory `dir` (ADR 0047 slice 7): adds the file and
-    /// command tools of [`adam-code-tools`](https://github.com/vymalo/another-adam-rs/blob/main/crates/adam-code-tools)
+    /// command tools of [`adam-code-tools`](https://github.com/adam-gateway/adam-rs/blob/main/crates/adam-code-tools)
     /// to the catalog (every read, write, edit, patch,
     /// `run_command` and `run` over a [`PersonDir`]), and a hook that asks the person before every
     /// write or command — reads are never asked. The host answers with the existing
@@ -409,7 +409,7 @@ impl EngineBuilder {
     /// Send less with every request when `on`, for a host that pays for each: an agent with `tools_loading: searchable` finds all its
     /// groups through `find_tools`, with no loader for each ([`AgentDef::groups_by_search`](adam_assembly::AgentDef::groups_by_search)),
     /// and no tool takes `after_previous`: the instructions say the order the loop keeps by itself
-    /// ([`BoundDef::order_argument`](adam_assembly::BoundAgent::order_argument)). Off by default.
+    /// ([`BoundDef::order_argument`](adam_assembly::BoundDef::order_argument)). Off by default.
     pub fn lean_requests(mut self, on: bool) -> Self {
         self.lean_requests = on;
         self

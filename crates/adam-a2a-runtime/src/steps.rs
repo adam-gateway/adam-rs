@@ -21,7 +21,7 @@
 //! ```
 //!
 //! (the contract is the orchestration layer's, `docs/api/steps-v1.md` of
-//! `vymalo/another-agentic-system`). Without the activation the message is the line alone, which
+//! `adam-gateway/adam-system`). Without the activation the message is the line alone, which
 //! is what a client that knows nothing of steps reads.
 
 use std::collections::HashMap;

@@ -1,4 +1,4 @@
-# yaml-language-server: $schema=https://raw.githubusercontent.com/vymalo/another-adam-rs/main/docs/reference/adam-agent.config.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/adam-gateway/adam-rs/main/docs/reference/adam-agent.config.schema.json
 # The smallest file that runs the agent folder, all roles in one process: the rest is the default or the environment.
 # Secrets are references: set DATABASE_URL, A2A_BEARER_TOKENS and MODEL_API_KEY in the environment.
 a2a:

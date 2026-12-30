@@ -68,7 +68,7 @@ pub fn run(t: &mut Sheet) {
     t.check(
         "repository images: the tools image is in the exact list too",
         r.policy()
-            .contains("ghcr.io/vymalo/another-adam-rs/coder:sha-abc1234"),
+            .contains("ghcr.io/adam-gateway/adam-rs/coder:sha-abc1234"),
     );
     t.check(
         "repository images: the prefix branch names the run container, never an init container",
@@ -167,7 +167,7 @@ pub fn run(t: &mut Sheet) {
         r.policy()
             .lacks_text("registry.example/team/workspace@sha256:bbbb"),
     );
-    t.check("workspace image: the exact list is unchanged, so the init containers keep it", r.policy().contains("c.image in ['ghcr.io/vymalo/another-agentic-images/workspace:1.100.0-6fde59f@sha256:ace24c9e635e3561a72f45a8ece787e200178dee241eee7dc9332d65db850eb7', 'ghcr.io/vymalo/another-adam-rs/coder:sha-abc1234']"));
+    t.check("workspace image: the exact list is unchanged, so the init containers keep it", r.policy().contains("c.image in ['ghcr.io/vymalo/another-agentic-images/workspace:1.100.0-6fde59f@sha256:ace24c9e635e3561a72f45a8ece787e200178dee241eee7dc9332d65db850eb7', 'ghcr.io/adam-gateway/adam-rs/coder:sha-abc1234']"));
     t.check(
         "workspace image: ... and the image is not in the exact list",
         r.policy().lacks_text(&format!("'{WS_IMAGE}'] ")),

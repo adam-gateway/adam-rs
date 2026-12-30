@@ -1,5 +1,5 @@
 //! `questions { title?, intro?, questions[] }`: ask the person a set of questions, one step each
-//! (`questions/v1`, <https://github.com/vymalo/another-agentic-system/blob/main/docs/api/questions-v1.md>).
+//! (`questions/v1`, <https://github.com/adam-gateway/adam-system/blob/main/docs/api/questions-v1.md>).
 //!
 //! The model writes the set without `v` and `askId`. The tool adds them, maps the pictures an option
 //! names (`attachments: [{sha256, caption?}]`, files the agent uploaded) to file references, checks the

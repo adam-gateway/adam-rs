@@ -1,6 +1,6 @@
 # The two profiles
 
-One binary, `adam-agent`, runs either profile, chosen by `ADAM_PROFILE` (ADR 0109). The coder image `ghcr.io/vymalo/another-adam-rs/coder` carries it with the toolchains the `coder` profile needs.
+One binary, `adam-agent`, runs either profile, chosen by `ADAM_PROFILE` (ADR 0109). The coder image `ghcr.io/adam-gateway/adam-rs/coder` carries it with the toolchains the `coder` profile needs.
 
 | | `coder` (`adam-coder`) | `chat` (`adam-agent`, default) |
 |---|---|---|

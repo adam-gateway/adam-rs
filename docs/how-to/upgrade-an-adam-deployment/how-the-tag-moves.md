@@ -2,8 +2,8 @@
 
 Part of [upgrade an adam deployment](../upgrade-an-adam-deployment.md).
 
-A **release** is `X.Y.Z`: the image `ghcr.io/vymalo/another-adam-rs/coder:X.Y.Z` and the chart
-`oci://ghcr.io/vymalo/another-adam-rs/charts/coder` at the same version, signed, with a changelog
+A **release** is `X.Y.Z`: the image `ghcr.io/adam-gateway/adam-rs/coder:X.Y.Z` and the chart
+`oci://ghcr.io/adam-gateway/adam-rs/charts/coder` at the same version, signed, with a changelog
 ([releases](../releases.md)). A **development** image is `sha-<7>`, from a commit of `main`. CI pushes it after its smoke
 tests pass, then commits `chore(deploy): bump coder to sha-<7>` to the chart's `image.tag`.
 

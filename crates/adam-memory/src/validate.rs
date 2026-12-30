@@ -364,7 +364,7 @@ mod tests {
             "the test took 2.5 seconds",
             "read/write access",
             "and/or",
-            "vymalo/another-adam-rs",
+            "adam-gateway/adam-rs",
         ] {
             assert_eq!(names_address(text), None, "{text:?}");
         }
@@ -373,9 +373,9 @@ mod tests {
     #[test]
     fn every_shape_an_agent_scope_forbids_is_found() {
         let cases = [
-            ("github.com/vymalo/another-adam-rs", "repository"),
-            ("repository:github.com/vymalo/another-adam-rs", "repository"),
-            ("git@github.com:vymalo/another-adam-rs", "repository"),
+            ("github.com/adam-gateway/adam-rs", "repository"),
+            ("repository:github.com/adam-gateway/adam-rs", "repository"),
+            ("git@github.com:adam-gateway/adam-rs", "repository"),
             ("/etc/passwd", "path"),
             ("./target/debug", "path"),
             ("src/lib.rs", "path"),

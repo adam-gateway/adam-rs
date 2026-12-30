@@ -635,7 +635,7 @@ spec:
   priorityClassName: coder-run
   initContainers:
     - name: tools
-      image: ghcr.io/vymalo/another-adam-rs/coder:sha-abc1234
+      image: ghcr.io/adam-gateway/adam-rs/coder:sha-abc1234
       command: [sh, -c, 'cp -L /opt/adam/bin/* /tools/']
       volumeMounts:
         - {name: tools, mountPath: /tools}
@@ -1106,7 +1106,7 @@ spec:
         );
         assert_eq!(
             spec.init_containers.as_ref().unwrap()[0].image.as_deref(),
-            Some("ghcr.io/vymalo/another-adam-rs/coder:sha-abc1234"),
+            Some("ghcr.io/adam-gateway/adam-rs/coder:sha-abc1234"),
             "the init container keeps the deployment's image: it copies adam-exec"
         );
         let annotations = pod.metadata.annotations.unwrap();

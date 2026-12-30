@@ -1,5 +1,5 @@
 # Adam on your own server: one container, one volume, no database server.
-# The guide: https://github.com/vymalo/another-adam-rs/blob/main/docs/how-to/run-your-own-agent.md
+# The guide: https://github.com/adam-gateway/adam-rs/blob/main/docs/how-to/run-your-own-agent.md
 #
 #   docker compose up -d --wait
 #   docker compose exec adam adam-agent chat
@@ -16,7 +16,7 @@ services:
         ADAM_PACKAGES: ${ADAM_PACKAGES:-ca-certificates curl jq python3 ripgrep unzip}
       dockerfile_inline: |
         ARG ADAM_VERSION
-        FROM ghcr.io/vymalo/another-adam-rs/coder:$${ADAM_VERSION}-slim
+        FROM ghcr.io/adam-gateway/adam-rs/coder:$${ADAM_VERSION}-slim
         ARG ADAM_PACKAGES
         USER root
         RUN --mount=type=tmpfs,target=/var/lib/apt/lists apt-get update && apt-get install -y --no-install-recommends $${ADAM_PACKAGES}

@@ -16,7 +16,7 @@ use regex::Regex;
 
 use crate::util::{TempDir, curl_to, root, sha256_hex};
 
-const BASE: &str = "https://raw.githubusercontent.com/vymalo/another-agentic-system";
+const BASE: &str = "https://raw.githubusercontent.com/adam-gateway/adam-system";
 const CATALOG_PATH: &str = "web/src/features/chat/lib/a2ui/catalog/catalog.json";
 
 /// The body of the page's `json catalog-<n>` block.

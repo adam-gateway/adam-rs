@@ -1,7 +1,7 @@
 //! The screen's UI catalog as model tools for an adam-rs agent.
 //!
 //! The orchestration layer's chat tells an agent which components its screen can draw (the **UI
-//! catalog**, `docs/api/ui-catalog-v2.md` of `vymalo/another-agentic-system`) and gives it one MCP
+//! catalog**, `docs/api/ui-catalog-v2.md` of `adam-gateway/adam-system`) and gives it one MCP
 //! endpoint for the conversation (**thread tools**, `docs/api/thread-tools-v1.md`). This crate turns
 //! both into what a model uses:
 //!

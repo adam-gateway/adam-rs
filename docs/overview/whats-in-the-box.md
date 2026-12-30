@@ -12,5 +12,5 @@ Two images, one per class of binary (ADR 0102):
 
 | Image | For | Contents |
 |---|---|---|
-| `ghcr.io/vymalo/another-adam-rs/agent` | A folder agent | `adam-agent` and `tini` on distroless: no shell, no git ([docker/agent](../../docker/agent/README.md)) |
-| `ghcr.io/vymalo/another-adam-rs/coder` | The coder and its run pods | Every binary, on the workspace image (Rust, Flutter, Node, git) |
+| `ghcr.io/adam-gateway/adam-rs/agent` | A folder agent | `adam-agent` and `tini` on distroless: no shell, no git ([docker/agent](../../docker/agent/README.md)) |
+| `ghcr.io/adam-gateway/adam-rs/coder` | The coder and its run pods | Every binary, on the workspace image (Rust, Flutter, Node, git) |

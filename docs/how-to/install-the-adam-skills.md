@@ -7,8 +7,8 @@ This repository provides six skills to the repositories that integrate adam-rs. 
 coding agent loads when the task matches. Install with the [skills CLI](https://github.com/vercel-labs/skills):
 
 ```sh
-npx skills add vymalo/another-adam-rs --list                     # what is on offer
-npx skills add vymalo/another-adam-rs --skill adam-agent-folder   # one skill
+npx skills add adam-gateway/adam-rs --list                     # what is on offer
+npx skills add adam-gateway/adam-rs --skill adam-agent-folder   # one skill
 npx skills update -p -y                                           # later, to move to the latest
 ```
 

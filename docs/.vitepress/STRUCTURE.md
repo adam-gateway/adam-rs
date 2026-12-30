@@ -115,9 +115,9 @@ leaves out the dynamic routes of the API). The plugin throws if the site has no 
 
 | Repository | Site | State |
 |---|---|---|
-| another-agentic-system | https://vymalo.github.io/another-agentic-system/ | live (answered HTTP 200 on 2026-11-27) |
-| another-agentic-platform | https://vymalo.github.io/another-agentic-platform/ | live (answered HTTP 200 on 2026-11-27; it has its own `docs/.vitepress/` and a docs workflow) |
-| another-adam-rs | https://vymalo.github.io/another-adam-rs/ | live (answered HTTP 200 on 2026-11-27; it has its own `docs/.vitepress/` and a docs workflow) |
+| another-agentic-system | https://adam-gateway.github.io/adam-system/ | live (answered HTTP 200 on 2026-11-27) |
+| another-agentic-platform | https://adam-gateway.github.io/adam-platform/ | live (answered HTTP 200 on 2026-11-27; it has its own `docs/.vitepress/` and a docs workflow) |
+| another-adam-rs | https://adam-gateway.github.io/adam-rs/ | live (answered HTTP 200 on 2026-11-27; it has its own `docs/.vitepress/` and a docs workflow) |
 
 ## Agent docs
 

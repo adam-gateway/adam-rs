@@ -2,7 +2,7 @@
 
 A folder agent that needs no toolchain runs from the much smaller [agent image](../agent/README.md) (ADR 0102); this image still carries `adam-agent`.
 
-`ghcr.io/vymalo/another-adam-rs/coder` is built from this directory, from the **repository root**:
+`ghcr.io/adam-gateway/adam-rs/coder` is built from this directory, from the **repository root**:
 
 ```sh
 docker buildx build -f docker/coder/Dockerfile .

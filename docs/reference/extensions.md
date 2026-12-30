@@ -7,7 +7,7 @@ Extensions are optional: a client activates only listed URIs and ignores unknown
 
 Twenty-five URIs, one row each, in five tables. **Listed** says when the card carries the URI, on the coder
 (`adam-coder`) and on a folder agent (`adam-agent`). **Served** says whether adam acts on it once a client activates it.
-**Contract** is a page on [the system's site](https://vymalo.github.io/another-agentic-system/api/extensions) (*verified*
+**Contract** is a page on [the system's site](https://adam-gateway.github.io/adam-system/api/extensions) (*verified*
 2026-11-26).
 
 **Tables:** [UI and tools](extensions/ui-and-tools.md), [progress and cost](extensions/progress-and-cost.md),

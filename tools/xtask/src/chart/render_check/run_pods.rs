@@ -182,7 +182,7 @@ pub fn run(t: &mut Sheet) {
     t.check(
         "template: the init container is the coder's image",
         r.run_pod()
-            .has(r#"image: "ghcr.io/vymalo/another-adam-rs/coder:sha-abc1234""#),
+            .has(r#"image: "ghcr.io/adam-gateway/adam-rs/coder:sha-abc1234""#),
     );
     t.check(
         "template: /work is the coder's claim, the per-pod one",

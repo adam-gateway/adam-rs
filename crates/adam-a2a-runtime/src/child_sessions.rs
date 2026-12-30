@@ -4,7 +4,7 @@
 //! ([`adam_runtime::session_conversation_id`]). To a client that **activated** the extension, the
 //! session is a **child context** and each of its rounds a task of it; the parent task carries the
 //! list of its sessions. The contract is `docs/api/child-sessions-v1.md` of
-//! `vymalo/another-agentic-system`.
+//! `adam-gateway/adam-system`.
 //!
 //! # Context ids
 //!

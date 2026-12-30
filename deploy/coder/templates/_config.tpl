@@ -337,7 +337,7 @@ The schema line is for an editor. Keys are sorted, so the file, and its checksum
 the values.
 */}}
 {{- define "coder.configYaml" -}}
-# yaml-language-server: $schema=https://raw.githubusercontent.com/vymalo/another-adam-rs/main/docs/reference/adam-coder.config.schema.json
+# yaml-language-server: $schema=https://raw.githubusercontent.com/adam-gateway/adam-rs/main/docs/reference/adam-coder.config.schema.json
 # Rendered by the chart (ADR 0099): the settings of this deployment. The environment of the pod wins over it, and
 # a secret is a reference, ${VAR}, to a variable the pod gets from a Secret. A change is a restart.
 {{ (fromJson .).settings | toYaml }}

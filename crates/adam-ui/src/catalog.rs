@@ -1,5 +1,5 @@
 //! The screen's catalog: the components the person's screen can draw, as the web defines them
-//! ([`ui-catalog-v2`](https://github.com/vymalo/another-agentic-system/blob/66db4ee5c885c12f28367a4c623f9c97c38e0930/docs/api/ui-catalog-v2.md), at `66db4ee5`).
+//! ([`ui-catalog-v2`](https://github.com/adam-gateway/adam-system/blob/66db4ee5c885c12f28367a4c623f9c97c38e0930/docs/api/ui-catalog-v2.md), at `66db4ee5`).
 //!
 //! The document is an A2UI inline catalog, `{catalogId, components: {<Name>: <JSON Schema>}}`. Its
 //! **digest** is `sha256:` and the lowercase hex of SHA-256 over its canonical JSON: object keys

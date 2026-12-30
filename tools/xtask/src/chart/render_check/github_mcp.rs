@@ -19,7 +19,7 @@ pub fn run(t: &mut Sheet) {
     t.check(
         "it is the coder's own image",
         r.sidecars()
-            .has(r#"^          image: "ghcr.io/vymalo/another-adam-rs/coder:sha-[0-9a-zA-Z]+"$"#),
+            .has(r#"^          image: "ghcr.io/adam-gateway/adam-rs/coder:sha-[0-9a-zA-Z]+"$"#),
     );
     t.check(
         "it runs github-mcp-server in http mode",

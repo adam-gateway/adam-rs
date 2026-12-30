@@ -3,7 +3,7 @@
 # token. There is deliberately no Ingress here.
 
 image:
-  repository: ghcr.io/vymalo/another-adam-rs/coder
+  repository: ghcr.io/adam-gateway/adam-rs/coder
   # Bumped on every green build of main by .github/workflows/coder.yml
   # (`sha-<first 7 of the commit>`). A plain key so the workflow can edit it.
   # sha-0000000 is the placeholder that exists before the first build.
@@ -647,7 +647,7 @@ runPods:
   # Accept that, with runPods.enabled false, the commands of a run (run_command, run, run_checks) run in the
   # coder's own container, as the user that can read the GitHub App's private key (github.auth=app: the chart
   # always mounts the key as a file). A command can then read the key, mint installation tokens and act as the App
-  # at any access tier, a `plan` included (ADR 0036, decision 6; issue vymalo/another-adam-rs#120). The coder
+  # at any access tier, a `plan` included (ADR 0036, decision 6; issue adam-gateway/adam-rs#120). The coder
   # refuses to start in that configuration unless it is accepted (ALLOW_COMMANDS_NEXT_TO_SECRETS, exit 78), and the
   # chart refuses to render it, so that a sync fails and keeps the running pods instead of rolling out a coder that
   # crash-loops. Leave false and set runPods.enabled=true; set true only for a deployment that accepts the risk, and
@@ -772,7 +772,7 @@ runPods:
       memory: 512Mi
     limits:
       memory: 1Gi
-  # The git sandbox (ADR 0041, open decision 6; issue vymalo/another-adam-rs#118): a second container in the coder pod,
+  # The git sandbox (ADR 0041, open decision 6; issue adam-gateway/adam-rs#118): a second container in the coder pod,
   # `git-sandbox`, from the coder's own image (`image.*`), in which the coder's local git runs. `git` runs what a
   # repository's configuration names (a `filter.*.clean`, a `core.fsmonitor`), and some repositories are the run's own, so
   # that program has to run where nothing secret is readable: the container has no Secret volume, no secret variable and no

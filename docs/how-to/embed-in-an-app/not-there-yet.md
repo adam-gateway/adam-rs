@@ -9,4 +9,4 @@ Part of [embed adam in an application](../embed-in-an-app.md).
   missing one refuses `start`. Plain `http` to a host that is not this machine is refused unless you call
   `EngineBuilder::allow_insecure_remotes(true)`.
 
-For an AI assistant, use the `adam-embed` skill (`npx skills add vymalo/another-adam-rs --skill adam-embed`).
+For an AI assistant, use the `adam-embed` skill (`npx skills add adam-gateway/adam-rs --skill adam-embed`).

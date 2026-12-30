@@ -1,6 +1,6 @@
 # Deploy the coder
 
-The coder is one image, `ghcr.io/vymalo/another-adam-rs/coder` deployed by the Helm
+The coder is one image, `ghcr.io/adam-gateway/adam-rs/coder` deployed by the Helm
 chart in [`deploy/coder`](../../deploy/coder/README.md). It is reachable **only inside the cluster**: the
 orchestrator calls A2A on the Service with a bearer token. There is no Ingress. How the chart reaches the cluster
 after merge is outside this repository (*unverified* here).

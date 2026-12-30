@@ -22,4 +22,4 @@ ADAM_AGENT_DIR=my-agent DATABASE_URL="sqlite://$PWD/adam.db" MODEL_BASE_URL=http
 
 Talk to it from a second terminal: `ADAM_AGENT_TOKEN=dev-token adam-agent chat`.
 
-The card is at `http://127.0.0.1:8080/.well-known/agent-card.json`. Every variable: [the environment reference](../reference/environment.md). Archives and signed checksums are on each [GitHub release](https://github.com/vymalo/another-adam-rs/releases); to verify one, see [Deploy and check a release](../how-to/releases/check-a-release.md#check-an-adam-agent-archive). The macOS binaries are not notarized.
+The card is at `http://127.0.0.1:8080/.well-known/agent-card.json`. Every variable: [the environment reference](../reference/environment.md). Archives and signed checksums are on each [GitHub release](https://github.com/adam-gateway/adam-rs/releases); to verify one, see [Deploy and check a release](../how-to/releases/check-a-release.md#check-an-adam-agent-archive). The macOS binaries are not notarized.

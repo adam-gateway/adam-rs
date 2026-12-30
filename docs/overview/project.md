@@ -3,7 +3,7 @@
 - **Roadmap:** what is missing, incomplete and long: [`ROADMAP.md`](../../ROADMAP.md).
 - **Contributing:** [`CONTRIBUTING.md`](../../CONTRIBUTING.md). Work on a branch, open a pull request against `main`, use Conventional Commits. The checks CI runs are in [Testing](../how-to/testing.md). Update the matching guide, reference or crate README in the same change as any change to behaviour.
 - **Security:** report a vulnerability privately, as [`SECURITY.md`](../../SECURITY.md) says.
-- **AI assistants:** `docs/` is written for people. A coding agent starts at [`CLAUDE.md`](../../CLAUDE.md) and finds its procedures in [`.agents/docs/`](../../.agents/docs/README.md). To install this repository's skills elsewhere, run `npx skills add vymalo/another-adam-rs --list`.
+- **AI assistants:** `docs/` is written for people. A coding agent starts at [`CLAUDE.md`](../../CLAUDE.md) and finds its procedures in [`.agents/docs/`](../../.agents/docs/README.md). To install this repository's skills elsewhere, run `npx skills add adam-gateway/adam-rs --list`.
 - **Benchmark:** the coder against OpenCode on the same tasks: [`bench/`](../../bench/README.md).
 
 ## License

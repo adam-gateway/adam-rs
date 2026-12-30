@@ -1,5 +1,5 @@
 //! The local agent over a person's directory (ADR 0047 slice 7, part 2): the file and command
-//! tools of [`adam-code-tools`](https://github.com/vymalo/another-adam-rs/blob/main/crates/adam-code-tools)
+//! tools of [`adam-code-tools`](https://github.com/adam-gateway/adam-rs/blob/main/crates/adam-code-tools)
 //! over a [`PersonDir`], with a host-side hook that asks before every
 //! write or command.
 //!

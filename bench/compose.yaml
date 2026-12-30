@@ -42,7 +42,7 @@ x-wiremock: &wiremock
     retries: 30
     start_period: 5s
 
-x-image: &image ghcr.io/vymalo/another-adam-rs/coder:sha-f6824bb@sha256:1c1d32ae270d4f403a3c45726b7452cce275f9cf3fe78f09426f8056c68c60c9
+x-image: &image ghcr.io/adam-gateway/adam-rs/coder:sha-f6824bb@sha256:1c1d32ae270d4f403a3c45726b7452cce275f9cf3fe78f09426f8056c68c60c9
 
 x-relay: &relay
   image: *image

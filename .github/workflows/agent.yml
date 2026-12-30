@@ -1,6 +1,6 @@
 name: agent-image
 
-# The slim image of `adam-agent`, ghcr.io/vymalo/another-adam-rs/agent (docker/agent/Dockerfile, ADR 0102): one
+# The slim image of `adam-agent`, ghcr.io/adam-gateway/adam-rs/agent (docker/agent/Dockerfile, ADR 0102): one
 # static binary and tini on distroless, for an agent that is only a folder. The coder image is built by coder.yml
 # and still carries `adam-agent`; this workflow never touches it.
 #
@@ -30,7 +30,7 @@ on:
   workflow_dispatch:
 
 env:
-  IMAGE: ghcr.io/vymalo/another-adam-rs/agent
+  IMAGE: ghcr.io/adam-gateway/adam-rs/agent
 
 # A pull request's group is its number, not its ref: once merged, `github.ref` is main. The run its closing starts skips every job
 # and takes the group, so GitHub cancels what is still queued or running at once, with no runner.

@@ -93,7 +93,7 @@ pub fn run(t: &mut Sheet) {
     );
     t.check(
         "the image tag comes from values",
-        r.has(r#"image: "ghcr.io/vymalo/another-adam-rs/coder:sha-abc1234""#),
+        r.has(r#"image: "ghcr.io/adam-gateway/adam-rs/coder:sha-abc1234""#),
     );
     t.check(
         "the coder container runs the coder profile of adam-agent (ADR 0109)",

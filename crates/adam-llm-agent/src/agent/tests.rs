@@ -969,7 +969,7 @@ mod session_instructions_tests {
 
 /// The spans of a model call and a tool call ([ANR-1346]): their fields, and what is never one.
 ///
-/// [ANR-1346]: https://github.com/vymalo/another-adam-rs/issues
+/// [ANR-1346]: https://github.com/adam-gateway/adam-rs/issues
 mod call_span_tests {
     use super::{model_span, tool_span};
     use adam_cell::Cell;

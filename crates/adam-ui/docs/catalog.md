@@ -2,7 +2,7 @@
 
 - `Catalog`, `Claimed`, `Component`, `CatalogError`, `canonical_json`, `catalog_digest`: a catalog read and checked
   against the digest it claims. `validate(instance)` checks against a component's schema. The canonical form and the
-  digest are in [the contract](https://github.com/vymalo/another-agentic-system/blob/66db4ee5c885c12f28367a4c623f9c97c38e0930/docs/api/ui-catalog-v2.md#2-digest-version-and-the-lock).
+  digest are in [the contract](https://github.com/adam-gateway/adam-system/blob/66db4ee5c885c12f28367a4c623f9c97c38e0930/docs/api/ui-catalog-v2.md#2-digest-version-and-the-lock).
 - `CatalogCache`, `MAX_CACHED_CATALOGS`: the catalogs this process holds, by digest. 8; the oldest is dropped.
 - `card_extensions()`, `with_card_extensions(card)` add the card entries: A2UI v1.0 (`acceptsInlineCatalogs: true`),
   `ui-catalog/v2`, `thread-tools/v1`, `mentions/v1`, `questions/v1`, and `steer/v1`. `steer/v1` is the host's promise

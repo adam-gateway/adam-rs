@@ -4,7 +4,7 @@ Who a message was sent for, as the `identity/v1` A2A extension (`https://agents.
 says it. The orchestrator puts a short-lived signed assertion in each message. The agent checks it against keys the
 orchestrator publishes.
 
-The contract is [`person-v1.md`](https://github.com/vymalo/another-agentic-system/blob/main/docs/api/person-v1.md) of
+The contract is [`person-v1.md`](https://github.com/adam-gateway/adam-system/blob/main/docs/api/person-v1.md) of
 another-agentic-system, and it wins over this page. This repository's side is ADR 0072.
 
 The crate holds no key and no HTTP client. It checks, caches and decides. The keys come from a trait (`KeySource`);

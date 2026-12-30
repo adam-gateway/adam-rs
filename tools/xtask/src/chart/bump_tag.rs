@@ -95,7 +95,7 @@ mod tests {
 # A comment mentioning image: and tag: must not confuse the edit.
 replicaCount: 1
 image:
-  repository: ghcr.io/vymalo/another-adam-rs/coder
+  repository: ghcr.io/adam-gateway/adam-rs/coder
   tag: sha-0000000 # bumped by CI
   pullPolicy: IfNotPresent
 sidecar:
