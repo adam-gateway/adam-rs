@@ -237,7 +237,7 @@ impl LlmAgent {
         // set (ADR 0063, decision 6).
         request.reasoning_effort = None;
         let model = self.model.clone();
-        let ordered = self.max_parallel > 1;
+        let ordered = self.max_parallel > 1 && self.order_argument;
         let sources = self.sources.clone();
         let narrowing = Arc::new(narrowing_of(state, Some(&state.context), &self.own_names()));
         let source_ctx = (!sources.is_empty()).then(|| {

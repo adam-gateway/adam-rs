@@ -109,3 +109,79 @@ async fn the_hosts_tools_and_the_local_agents_file_tools_wait_behind_their_loade
     );
     let _ = engine.shutdown().await;
 }
+
+/// `lean_requests`: no loader for each group and no `after_previous`; `find_tools` names the groups and one call loads several.
+#[tokio::test]
+async fn a_lean_request_has_no_loaders_and_find_tools_loads_groups_by_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let mock = Arc::new(MockModel::new());
+    let find = |id: &str, query: &str| ToolCall {
+        id: id.into(),
+        name: "find_tools".into(),
+        arguments: json!({"query": query}),
+        ..Default::default()
+    };
+    mock.push_tool_calls(vec![find("c1", "browser")])
+        .push_tool_calls(vec![call("c2", "load__group__files")])
+        .push_tool_calls(vec![find("c3", "files")])
+        .push_text("done");
+    let model: DynModel = mock.clone();
+    let store: DynStore = Arc::new(MemoryStore::new());
+    let engine = Engine::builder(store, agent(), model, "m")
+        .lean_requests(true)
+        .brief_questions(true)
+        .local_agent(dir.path())
+        .tool_group(
+            "browser",
+            "open a page in the browser",
+            ToolSet::new().tool(page_open()),
+        )
+        .tool_group_of(
+            "files",
+            "read and write files in the folder",
+            vec!["read_file".into(), "list_files".into(), "write_file".into()],
+        )
+        .start()
+        .await
+        .expect("the engine starts");
+    let turn = engine.send(None, Say::new("hi")).await.unwrap();
+    until_done(&engine, turn.run).await;
+    let requests = mock.requests();
+    let names =
+        |i: usize| -> Vec<&str> { requests[i].tools.iter().map(|t| t.name.as_str()).collect() };
+    let first = names(0);
+    assert!(
+        !first.iter().any(|n| n.starts_with("load__group__")),
+        "{first:?}"
+    );
+    let finder = requests[0]
+        .tools
+        .iter()
+        .find(|t| t.name == "find_tools")
+        .expect("find_tools is offered");
+    for group in ["browser", "files"] {
+        assert!(finder.description.contains(group), "{}", finder.description);
+    }
+    for tool in &requests[0].tools {
+        assert!(
+            !tool.parameters.to_string().contains("after_previous"),
+            "{} still takes after_previous",
+            tool.name
+        );
+    }
+    let system = requests[0].system.clone().unwrap_or_default();
+    assert!(
+        system.contains("in one reply"),
+        "the order is told: {system}"
+    );
+    assert_eq!(names(1)[first.len()..], ["page_open"]);
+    // A loader the model made up loads nothing, and the answer says what to call.
+    assert_eq!(names(2), names(1));
+    let told = format!("{:?}", requests[2].messages.last().unwrap());
+    assert!(told.contains("find_tools"), "{told}");
+    assert_eq!(
+        names(3)[names(2).len()..],
+        ["read_file", "list_files", "write_file"]
+    );
+    let _ = engine.shutdown().await;
+}

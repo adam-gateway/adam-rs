@@ -173,6 +173,8 @@ pub struct Groups {
     specs: Vec<(String, ToolSpec)>,
     /// The tool a load of a group calls, by the group's name ([`Group::opening_with`]).
     openers: Vec<(String, Opener)>,
+    /// The loaders are in no request: [`FIND_TOOLS`] is the one way to a group ([`by_search`](Self::by_search)).
+    by_search: bool,
 }
 
 /// The member a load calls at once.
@@ -300,7 +302,17 @@ impl Groups {
             groups,
             specs,
             openers,
+            by_search: false,
         })
+    }
+
+    /// Keep the loaders of these groups out of every request when `on`: the model loads a group with [`FIND_TOOLS`], whose
+    /// description then says what each group is for. A loader costs about 80 tokens in every request, and an agent has one for
+    /// each group. A call to one all the same is answered with the call to make.
+    #[must_use]
+    pub(crate) fn by_search(mut self, on: bool) -> Self {
+        self.by_search = on;
+        self
     }
 
     /// The loaders of the groups the agent can offer, in name order, before the task is read: the
@@ -384,6 +396,14 @@ fn reason(group: &Group, tool: &str) -> String {
     )
 }
 
+/// What the model is told when it calls a tool, or the loader, of a group that is found by search.
+fn by_name(group: &Group) -> String {
+    format!(
+        "This tool is not loaded yet. Call `{FIND_TOOLS}` with the query \"{}\": it is there from your next call.",
+        group.name
+    )
+}
+
 /// What the model is told when it calls a loaded tool that a request did not carry.
 fn removed(tool: &str) -> String {
     format!(
@@ -437,6 +457,10 @@ impl ToolSource for Groups {
     }
 
     async fn loaders(&self, ctx: &SourceCtx) -> Vec<Loader> {
+        // Nobody calls the loader of a group that is found by search: a recap must not name it.
+        if self.by_search {
+            return Vec::new();
+        }
         // A group the task already loads is loaded, not available: it is not a loader to call.
         let removed = ctx.removed_tools();
         self.groups
@@ -503,6 +527,12 @@ impl ToolSource for Groups {
                 held.push(Withheld::unlisted(*tool, removed(tool)));
                 continue;
             }
+            if self.by_search
+                && let Some(group) = self.groups.iter().find(|group| group.loader() == *tool)
+            {
+                held.push(Withheld::unlisted(*tool, by_name(group)));
+                continue;
+            }
             let Some(group) = self
                 .groups
                 .iter()
@@ -511,7 +541,14 @@ impl ToolSource for Groups {
                 continue;
             };
             if !self.is_loaded(group, ctx) {
-                held.push(Withheld::unlisted(*tool, reason(group, tool)));
+                held.push(Withheld::unlisted(
+                    *tool,
+                    if self.by_search {
+                        by_name(group)
+                    } else {
+                        reason(group, tool)
+                    },
+                ));
             }
         }
         held
@@ -675,20 +712,35 @@ pub(crate) struct FindTools {
 impl FindTools {
     /// The tool over `groups`, or `None` when they hold no group.
     pub(crate) fn new(groups: Vec<Arc<Groups>>) -> Option<Self> {
+        // What a group is for stands in its own loader's description, or here when there is none.
+        let by_search = groups.iter().any(|g| g.by_search);
         let mut named: Vec<String> = groups
             .iter()
-            .flat_map(|g| g.groups.iter())
-            .map(|group| format!("`{}`", group.name))
+            .flat_map(|g| g.groups.iter().map(|group| (g.by_search, group)))
+            .map(|(by_search, group)| {
+                if by_search && !group.short_note.is_empty() {
+                    format!("`{}` ({})", group.name, group.short_note)
+                } else {
+                    format!("`{}`", group.name)
+                }
+            })
             .collect();
         if named.is_empty() {
             return None;
         }
         named.sort_unstable();
-        let description = format!(
-            "Find tools you do not have yet and load them, when you do not know which group has them. \
+        let description = if by_search {
+            format!(
+                "Load more tools, for your next call. The query is a group's name, or what you need to do. Groups: {}.",
+                named.join(", ")
+            )
+        } else {
+            format!(
+                "Find tools you do not have yet and load them, when you do not know which group has them. \
              At most {MAX_FIND_GROUPS} groups are loaded, for your next call. Groups: {}.",
-            named.join(", ")
-        );
+                named.join(", ")
+            )
+        };
         Some(Self {
             groups,
             description,
@@ -864,6 +916,17 @@ impl Tool for FindTools {
             }
             if score > 0 {
                 ranked.push((score, groups, group));
+            }
+        }
+        // A query of group names alone means those groups and no other.
+        if !terms.is_empty()
+            && terms
+                .iter()
+                .all(|term| self.all().any(|(_, group)| group.name == *term))
+        {
+            ranked.retain(|(_, _, group)| terms.contains(&group.name));
+            for one in &mut ranked {
+                one.0 = 1;
             }
         }
         ranked.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.2.name.cmp(&b.2.name)));

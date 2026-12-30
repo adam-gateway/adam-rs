@@ -112,6 +112,7 @@ use resolve::UiState;
 #[derive(Clone)]
 pub struct Ui {
     state: Arc<UiState>,
+    brief_questions: bool,
 }
 
 impl std::fmt::Debug for Ui {
@@ -133,6 +134,7 @@ impl Ui {
     #[cfg(feature = "thread-tools")]
     pub fn with_client(client: ThreadToolsClient) -> Self {
         Self {
+            brief_questions: false,
             state: Arc::new(UiState::new(Arc::new(client))),
         }
     }
@@ -142,8 +144,18 @@ impl Ui {
     /// to be read again is not, so the agent answers in text. Available in every build.
     pub fn embedded() -> Self {
         Self {
+            brief_questions: false,
             state: Arc::new(UiState::without_thread_tools()),
         }
+    }
+
+    /// Offer the model a short `questions` when `on`: choices and own words, without numbers, dates, files, pictures and code. For an
+    /// agent that asks seldom and pays for the description in every request, such as a coding agent: about 280 tokens instead
+    /// of 640. A call may still use everything the full one takes. Off by default.
+    #[must_use]
+    pub fn with_brief_questions(mut self, on: bool) -> Self {
+        self.brief_questions = on;
+        self
     }
 
     /// `questions`, `show`, `ui_catalog`, `plan_work`, `plan_check` and `plan_add`, in that order (the
@@ -152,7 +164,7 @@ impl Ui {
     /// any other tool of that name an agent has: register one of them.
     pub fn tools(&self) -> ToolSet {
         ToolSet::new()
-            .tool(Questions::new(Arc::clone(&self.state.files)))
+            .tool(Questions::new(Arc::clone(&self.state.files)).brief(self.brief_questions))
             .tool(Show::new(Arc::clone(&self.state)))
             .tool(UiCatalogTool::new(Arc::clone(&self.state)))
             .tool(PlanWork::new(Arc::clone(&self.state)))

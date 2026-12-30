@@ -54,6 +54,7 @@ pub struct BoundDef {
     model_choices: bool,
     wait_poll: Option<Duration>,
     max_parallel: Option<usize>,
+    order_argument: bool,
     model_parking: Option<ModelParking>,
     approval_limit: Option<Duration>,
     switch_confirm: Option<adam_model::SwitchConfirm>,
@@ -135,6 +136,7 @@ impl BoundDef {
             model_choices: false,
             wait_poll: None,
             max_parallel: None,
+            order_argument: true,
             model_parking: None,
             approval_limit: None,
             switch_confirm: None,
@@ -271,6 +273,13 @@ impl BoundDef {
     #[must_use]
     pub fn max_parallel(mut self, n: usize) -> Self {
         self.max_parallel = Some(n);
+        self
+    }
+
+    /// Whether the tools of every agent take `after_previous` ([`LlmAgentBuilder::order_argument`]); on by default.
+    #[must_use]
+    pub fn order_argument(mut self, on: bool) -> Self {
+        self.order_argument = on;
         self
     }
 
@@ -1119,6 +1128,7 @@ impl BoundDef {
                 ..node.limits
             })
             .max_parallel(self.parallel_of(node))
+            .order_argument(self.order_argument)
             .reasoning_effort(effort)
             .compaction(compaction)
             .model_prompts(self.model_prompts.clone())

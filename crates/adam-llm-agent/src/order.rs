@@ -24,6 +24,12 @@ pub const INSTRUCTION: &str = "The tool calls of one reply may run at the same t
     `\"after_previous\": true` when it must start only after every call before it in the reply has \
     finished.";
 
+/// What the instructions say instead for an agent whose tools take no [`AFTER_PREVIOUS`]
+/// ([`LlmAgentBuilder::order_argument`](crate::LlmAgentBuilder::order_argument)): the order the loop keeps by itself.
+/// Exported as `CALL_ORDER_INSTRUCTION`.
+pub const KEPT_ORDER: &str = "The tool calls of one reply run in your order wherever one needs another: a command waits for \
+    every edit before it. So send your last edits and the command that tests them in one reply.";
+
 /// Whether the top level of `parameters` is an object schema we can add a property to: `type` is
 /// `"object"`, or there is no `type` and `properties` is an object.
 fn is_object_schema(parameters: &Value) -> bool {

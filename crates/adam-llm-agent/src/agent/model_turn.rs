@@ -243,7 +243,7 @@ impl LlmAgent {
         let run = ctx.run_id();
         let emitter = ctx.emitter();
         let stream_text = self.stream_text;
-        let ordered = self.max_parallel > 1;
+        let ordered = self.max_parallel > 1 && self.order_argument;
         let cancel = ctx.cancel_token();
         // The bytes of the images of the history are read here, inside the step, for this call only:
         // they are never in the journal and never in the history. A model that cannot see is given

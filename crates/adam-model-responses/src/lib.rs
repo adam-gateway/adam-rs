@@ -350,6 +350,14 @@ impl ResponsesClient {
         self
     }
 
+    /// [`with_gzip`](Self::with_gzip) from the first body on ([`HttpEndpoint::with_gzip_at_once`]): for a provider the host knows to
+    /// read gzip. A refusal of the encoding costs one more request, and the bodies after it go as they are.
+    #[must_use]
+    pub fn with_gzip_at_once(mut self) -> Self {
+        self.http = self.http.with_gzip_at_once();
+        self
+    }
+
     /// Ask for a streamed answer in adam-gateway's compact form (`application/cbor-seq`): the answer once, in batches, instead of
     /// events that repeat the request's instructions and tools. A provider that answers with events is read as before. **Off by
     /// default**, for what the form leaves out: a tool call comes whole, so no [`ModelDelta::ToolCallArguments`] is said, and the
