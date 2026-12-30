@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.58.1](https://github.com/vymalo/another-adam-rs/compare/v0.58.0...v0.58.1) (2026-12-30)
+
+
+### Bug Fixes
+
+* **agent:** a pick its person confirmed before does not ask about the switch ([#1198](https://github.com/vymalo/another-adam-rs/issues/1198)) ([6dd20e4](https://github.com/vymalo/another-adam-rs/commit/6dd20e4899718753f060a25fa394592248e5542c))
+
+
+### Chores
+
+* **deploy:** bump coder to sha-8603a55 ([dacb5eb](https://github.com/vymalo/another-adam-rs/commit/dacb5ebff958f11b7573f84dccfa227e16a35b0b))
+* **deploy:** bump coder to sha-f36e186 ([020a59a](https://github.com/vymalo/another-adam-rs/commit/020a59a58f825fe44d4f85fd038a6abf01d2c243))
+
 ## [0.58.0](https://github.com/vymalo/another-adam-rs/compare/v0.57.0...v0.58.0) (2026-12-29)
 
 
