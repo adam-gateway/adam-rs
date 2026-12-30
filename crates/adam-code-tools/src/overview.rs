@@ -6,7 +6,7 @@
 //! says so is the place's own ([`GitAt`]), confined where the place's commands are.
 //!
 //! Names of files, branches and scripts are written by whoever wrote the repository. They stand here as names only: each is cut at
-//! [`MAX_NAME`] characters and holds no control character and no back-quote, and the picture says that it is information.
+//! `MAX_NAME` characters and holds no control character and no back-quote, and the picture says that it is information.
 
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
