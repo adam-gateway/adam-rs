@@ -46,6 +46,9 @@ A pick named `own.` plus a well-formed name (`a-z`, `0-9`, `.`, `_`, `-`, at mos
 is a person's own model: it is accepted without being in the card, never listed, and sent to the gateway
 unchanged, which decides whether it is the caller's. The loop calls it as named with the agent's own limits.
 
+A pick with `"confirmed": true` was chosen before the message was sent, as a schedule's model is. A switch
+to it is told and never asked. It confirms the model alone, never a tool call.
+
 ## Compaction (`compaction/v1`)
 
 A message with `metadata[URI] = {"when": "early"|"normal"|"late"|"default"}` says when its conversation is summarised

@@ -1053,15 +1053,17 @@ impl Shared {
         if open && let Some(switch) = state.model_switch {
             return Ok(switch.to);
         }
-        let named = state
-            .context
-            .get(MODEL_KEY)
+        let pick = state.context.get(MODEL_KEY);
+        // A confirmed pick wins over an earlier no, as in the loop.
+        let confirmed =
+            pick.and_then(|entry| entry.get("confirmed")) == Some(&serde_json::Value::Bool(true));
+        let named = pick
             .and_then(|entry| entry.get("model"))
             .and_then(serde_json::Value::as_str)
             .filter(|alias| !alias.is_empty())
             .map(str::to_owned);
         Ok(match (named, state.model_hold) {
-            (Some(named), Some(hold)) if hold.declined == named => hold.keep,
+            (Some(named), Some(hold)) if hold.declined == named && !confirmed => hold.keep,
             (Some(named), _) => named,
             (None, _) => self.own_model.clone(),
         })

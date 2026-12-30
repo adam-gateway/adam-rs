@@ -91,7 +91,7 @@ pub enum SwitchOrigin {
 #[serde(rename_all = "snake_case")]
 pub enum SwitchDecision {
     /// The run told the person and went on (`MODEL_SWITCH_CONFIRM=off`, a switch nobody chose, a
-    /// run nobody can answer).
+    /// pick its person confirmed before the message was sent, a run nobody can answer).
     Warned,
     /// The run asked and waits for the answer.
     Asked,

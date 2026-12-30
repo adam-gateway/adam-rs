@@ -224,9 +224,14 @@ impl Rig {
 
     /// The answer to the tool's question, which may pick a model for the rest of the run.
     async fn answer_with_pick(&self, run: RunId, alias: &str) {
-        let payload = json!({"text": "ok", "context": {MODEL_CONTEXT_KEY: {"model": alias}}});
+        self.deliver_pick(run, "pick", json!({ "model": alias }))
+            .await;
+    }
+
+    async fn deliver_pick(&self, run: RunId, id: &str, pick: Value) {
+        let payload = json!({"text": "ok", "context": {MODEL_CONTEXT_KEY: pick}});
         self.rt
-            .deliver(run, Inbound::new("message", payload).with_id("pick"))
+            .deliver(run, Inbound::new("message", payload).with_id(id))
             .await
             .unwrap();
     }
@@ -450,6 +455,44 @@ async fn off_warns_and_goes_on() {
         [(BASE.to_owned(), false), (LITE.to_owned(), true)]
     );
     rig.stop().await;
+}
+
+/// A pick its sender marks as confirmed (a scheduled message, whose person chose the model when they made
+/// the schedule) is told and never asked, also after an earlier no to the same model. Only `true` counts.
+#[tokio::test]
+async fn a_confirmed_pick_warns_and_goes_on() {
+    let rig = Rig::new(|b| b.model_choices(vec![lite()]));
+    let run = asking(&rig).await;
+    rig.mock.push_tool_calls(ask_call());
+    rig.answer_with_pick(run, LITE).await;
+    rig.parked_on(run, "adam.model-switch").await;
+    rig.say(run, "no", "no thanks").await;
+    rig.parked_on(run, "ask").await;
+    rig.mock.push_text("done");
+    rig.deliver_pick(run, "confirmed", json!({"model": LITE, "confirmed": true}))
+        .await;
+    rig.status(run, RunStatus::Done).await;
+    assert_eq!(models(&rig.mock.requests()), [BASE, BASE, LITE]);
+    let state = rig.state(run).await;
+    let decisions: Vec<_> = state.switches.iter().map(|s| s.decision).collect();
+    assert_eq!(
+        decisions,
+        [SwitchDecision::Declined, SwitchDecision::Warned]
+    );
+    rig.stop().await;
+}
+
+#[tokio::test]
+async fn a_confirmation_that_is_not_true_still_asks() {
+    for word in [json!(false), json!("true"), json!(1), Value::Null] {
+        let rig = Rig::new(|b| b.model_choices(vec![lite()]));
+        let run = asking(&rig).await;
+        rig.deliver_pick(run, "pick", json!({"model": LITE, "confirmed": word}))
+            .await;
+        rig.parked_on(run, "adam.model-switch").await;
+        assert_eq!(models(&rig.mock.requests()), [BASE], "{word}");
+        rig.stop().await;
+    }
 }
 
 /// A run that goes on after a restart at another gateway, or on another wire: found against the

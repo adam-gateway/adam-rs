@@ -185,7 +185,9 @@ pub use identity::{IdentityMode, IdentityPolicy};
 pub use locale::{LOCALE_MEMBER, Locale, MAX_LOCALE_BYTES, NotALocale};
 #[cfg(feature = "test-util")]
 pub use memory::{InMemoryBackend, InMemoryConfig};
-pub use model_pick::{MODEL_NOT_OFFERED, MODEL_PICK_MEMBER, ModelChoices};
+pub use model_pick::{
+    MODEL_NOT_OFFERED, MODEL_PICK_CONFIRMED_MEMBER, MODEL_PICK_MEMBER, ModelChoices,
+};
 pub use modes::{AgentModes, AgentModesError, MODE_MEMBER, MODE_NOT_OFFERED};
 pub use prompt_statement::{
     PROMPT_BINDING_MEMBER, PROMPT_PLEDGE_MEMBER, PROMPT_USER_MEMBER, statement_of,

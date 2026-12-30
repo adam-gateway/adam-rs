@@ -274,6 +274,16 @@ pub(super) fn context_model(context: &Map<String, Value>) -> Option<&str> {
         .filter(|alias| !alias.is_empty())
 }
 
+/// Whether the pick the run's context names says that its person chose the model already
+/// (`"confirmed": true`), as a scheduled message does: a switch to it is told, never asked.
+/// Anything but `true` is no confirmation.
+pub(super) fn context_model_confirmed(context: &Map<String, Value>) -> bool {
+    context
+        .get(MODEL_CONTEXT_KEY)
+        .and_then(|pick| pick.get("confirmed"))
+        == Some(&Value::Bool(true))
+}
+
 /// The model a model call of a run is made to: its alias, output cap and default reasoning level.
 pub(super) struct LiveModel<'a> {
     pub(super) alias: &'a str,
