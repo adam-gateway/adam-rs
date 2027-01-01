@@ -89,6 +89,8 @@ pub enum EngineEvent {
 ///
 /// * While the run works it carries an [`EngineEvent::Resources`] at most every two seconds
 ///   (ADR 0065 decision 9).
+/// * A reader that is behind when the run ends still gets what the ring holds of it, then
+///   [`EngineEvent::Ended`].
 /// * It ends after [`EngineEvent::Ended`], or after an error: [`EngineError::Stopped`] once the
 ///   worker has stopped with the run unfinished ([`Engine::shutdown`], the last [`Engine`]
 ///   dropped, or the worker failed: nothing would step the run), or the store's error when a read
@@ -136,6 +138,7 @@ impl RunEvents {
             worker,
             queue: VecDeque::with_capacity(5),
             ended: false,
+            over: None,
             report_at: Instant::now() + REPORT_INTERVAL,
             asked: None,
             owed: None,
@@ -193,6 +196,9 @@ struct Follow {
     queue: VecDeque<Result<EngineEvent, EngineError>>,
     /// Nothing more is received once the queue is empty.
     ended: bool,
+    /// The run as the store has it once it has ended, while the subscription may still hold events
+    /// of it: they come first, then [`EngineEvent::Ended`].
+    over: Option<RunInfo>,
     /// When the next [`EngineEvent::Resources`] may be handed out: a report is sent at most every
     /// [`REPORT_INTERVAL`], not on every live event of a busy run.
     report_at: Instant,
@@ -214,6 +220,10 @@ impl Follow {
             }
             if self.ended {
                 return None;
+            }
+            if let Some(info) = self.over.take() {
+                self.say_the_rest(info).await;
+                continue;
             }
             let now = Instant::now();
             if now >= self.report_at {
@@ -263,7 +273,7 @@ impl Follow {
                 // The step in flight committed before the worker stopped: the run may have ended.
                 Heard::WorkerStopped => {
                     self.read(false).await;
-                    if !self.ended {
+                    if !self.ended && self.over.is_none() {
                         self.fail(EngineError::Stopped);
                     }
                 }
@@ -285,7 +295,12 @@ impl Follow {
                 if let Err(error) = self.approvals(&engine, &info).await {
                     self.fail(error);
                 } else if info.state.is_terminal() {
-                    self.end(EngineEvent::Ended(info));
+                    // A reader may be behind the store: what was emitted before the end is still to be read.
+                    if snapshot {
+                        self.queue
+                            .push_back(Ok(EngineEvent::Snapshot(info.clone())));
+                    }
+                    self.over = Some(info);
                 } else {
                     // The set follows the snapshot: a reader that fell behind reads the run first.
                     let set = info.questions.clone();
@@ -297,6 +312,37 @@ impl Follow {
             }
             Ok(None) => self.fail(EngineError::NotFound(format!("run {}", self.run))),
             Err(error) => self.fail(error),
+        }
+    }
+
+    /// The run is over, as `info` says: hand out the next event the subscription still holds, or
+    /// [`EngineEvent::Ended`] once it holds none. The worker emits a step's events before it commits
+    /// the step, so all that led to the end are in the ring by now, and nothing is waited for.
+    async fn say_the_rest(&mut self, info: RunInfo) {
+        match self.subscription.try_recv_or_lag() {
+            Some(Received::Event(event)) => {
+                if let Some(call) = approval_named(&event) {
+                    self.owed = Some(call);
+                }
+                self.queue.push_back(Ok(EngineEvent::Live(event)));
+                self.over = Some(info);
+            }
+            Some(Received::Lagged(skipped)) => {
+                self.queue.push_back(Ok(EngineEvent::Behind { skipped }));
+                self.queue
+                    .push_back(Ok(EngineEvent::Snapshot(info.clone())));
+                self.over = Some(info);
+            }
+            None => {
+                // An approval named by an event read after the end: how it was answered is still owed.
+                if let Some(engine) = Engine::from_weak(&self.engine)
+                    && let Err(error) = self.approvals(&engine, &info).await
+                {
+                    self.fail(error);
+                    return;
+                }
+                self.end(EngineEvent::Ended(info));
+            }
         }
     }
 
