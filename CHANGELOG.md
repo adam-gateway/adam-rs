@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.60.1](https://github.com/adam-gateway/adam-rs/compare/v0.60.0...v0.60.1) (2027-01-01)
+
+
+### Bug Fixes
+
+* **engine:** a late reader gets what the ring holds before the end ([#1211](https://github.com/adam-gateway/adam-rs/issues/1211)) ([cbe0aa8](https://github.com/adam-gateway/adam-rs/commit/cbe0aa8d9511339c38f992e07803a135c145b4bd))
+
+
+### Chores
+
+* **deploy:** bump coder to sha-1f99556 ([d4076d9](https://github.com/adam-gateway/adam-rs/commit/d4076d97c3e318e7ec5c29cd8d977988abeec44a))
+
 ## [0.60.0](https://github.com/adam-gateway/adam-rs/compare/v0.59.0...v0.60.0) (2027-01-01)
 
 
