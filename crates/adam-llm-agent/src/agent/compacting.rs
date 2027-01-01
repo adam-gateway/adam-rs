@@ -131,13 +131,20 @@ impl LlmAgent {
 
     /// The limit old tool results are shortened at: the history's, and what the model's window leaves
     /// when the request is over it and no summary could bring it under (the newest turn alone is too
-    /// long for a smaller model). Not before a switch is decided: a no keeps the history whole.
+    /// long for a smaller model). `0`, no limit, while a summary waits for a switch to be decided: a no
+    /// keeps the history whole.
     pub(super) fn shortening_limit(&self, state: &Conversation) -> u32 {
+        // What waits for a summary until the switch is decided is not cut meanwhile.
+        if self.switch_undecided(state) && self.compaction_waits(state) {
+            return 0;
+        }
         let limit = self.history_limit(state);
         let Some(full) = self.full_budget(state) else {
             return limit;
         };
-        if self.switch_undecided(state) || self.estimated_tokens(state) < full {
+        // The history's own limit already shortens at itself: only a smaller window asks for more.
+        let window_binds = usize::try_from(limit).is_ok_and(|limit| limit == 0 || full < limit);
+        if !window_binds || self.switch_undecided(state) || self.estimated_tokens(state) < full {
             return limit;
         }
         let left = full.saturating_sub(self.fixed_chars().div_ceil(4)).max(1);
