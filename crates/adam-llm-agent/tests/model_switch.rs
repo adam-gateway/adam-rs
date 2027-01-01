@@ -99,6 +99,10 @@ impl ModelClient for Watching {
     fn endpoint(&self) -> Option<&str> {
         self.inner.endpoint()
     }
+
+    fn context_window(&self, model: &str) -> Option<u64> {
+        self.inner.context_window(model)
+    }
 }
 
 struct Rig {
@@ -693,4 +697,221 @@ async fn a_pick_that_is_not_a_well_formed_own_name_keeps_the_agents_model() {
         assert_eq!(models(&rig.mock.requests()), [BASE, BASE], "{alias:?}");
         rig.stop().await;
     }
+}
+
+/// The window of the small model in the tests of a chat that is too long for it, in tokens.
+const SMALL_WINDOW: u64 = 16_000;
+
+/// Two models, one that reads 1,000,000 tokens and one that reads [`SMALL_WINDOW`].
+fn two_sizes() -> MockModel {
+    MockModel::new()
+        .with_context_window(BASE, 1_000_000)
+        .with_context_window(LITE, SMALL_WINDOW)
+}
+
+fn sized(configure: impl FnOnce(LlmAgentBuilder) -> LlmAgentBuilder) -> Rig {
+    Rig::with(
+        two_sizes(),
+        Arc::new(MemoryStore::new()),
+        CollectingSink::new(),
+        |b| configure(b.model_choices(vec![lite()])),
+    )
+}
+
+/// An answer of about `tokens` tokens that starts with `name`.
+fn long(name: &str, tokens: usize) -> String {
+    format!("{name} {}", "word ".repeat(tokens * 4 / 5))
+}
+
+/// A chat of six questions and answers on `BASE`, about 24,000 tokens: each message is a run that
+/// continues the one before.
+async fn long_chat(rig: &Rig) -> RunId {
+    let mut last: Option<RunId> = None;
+    for n in 0..6 {
+        rig.mock.push_text(long(&format!("ANSWER-{n}"), 4_000));
+        last = Some(next_message(rig, last, &format!("question {n}"), None).await);
+        rig.status(last.unwrap(), RunStatus::Done).await;
+    }
+    last.unwrap()
+}
+
+/// The person's next message, with a pick of a model when it names one.
+async fn next_message(rig: &Rig, after: Option<RunId>, text: &str, pick: Option<Value>) -> RunId {
+    let run = RunId::new();
+    let mut payload = json!({ "text": text });
+    if let Some(pick) = pick {
+        payload["context"] = json!({ MODEL_CONTEXT_KEY: pick });
+    }
+    let message = Inbound::new("message", payload);
+    let started = match after {
+        Some(after) => {
+            rig.rt
+                .start_with_id_continuing(run, "llm", message, Some("conv"), after)
+                .await
+        }
+        None => {
+            rig.rt
+                .start_with_id(run, "llm", message, Some("conv"))
+                .await
+        }
+    };
+    assert!(started.expect("start"));
+    run
+}
+
+fn picked(alias: &str) -> Option<Value> {
+    Some(json!({ "model": alias, "confirmed": true }))
+}
+
+/// What a request holds, in tokens, at four characters each.
+fn size(request: &ModelRequest) -> u64 {
+    let chars: usize = request.messages.iter().map(|m| m.text().len()).sum();
+    (chars / 4) as u64
+}
+
+fn words(request: &ModelRequest) -> String {
+    request
+        .messages
+        .iter()
+        .map(adam_model::Message::text)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The chat is too long for the model the person picked: the model that held it writes the summary,
+/// from the whole chat, and the picked one answers from that.
+#[tokio::test]
+async fn the_model_that_held_the_chat_sums_it_up_for_a_smaller_one() {
+    let rig = sized(|b| b);
+    let last = long_chat(&rig).await;
+    rig.mock
+        .push_text("SUMMARY of the chat")
+        .push_text("answered by the small one");
+    let run = next_message(&rig, Some(last), "the newest question", picked(LITE)).await;
+    rig.status(run, RunStatus::Done).await;
+    let requests = rig.mock.requests().split_off(6);
+    assert_eq!(models(&requests), [BASE, LITE]);
+    assert!(words(&requests[0]).contains("ANSWER-0"), "the whole chat");
+    let sent = words(&requests[1]);
+    assert!(sent.contains("SUMMARY of the chat"), "{sent}");
+    assert!(sent.contains("the newest question"));
+    assert!(!sent.contains("ANSWER-0"));
+    assert!(size(&requests[1]) < SMALL_WINDOW);
+    rig.stop().await;
+}
+
+/// Nothing is summed up before the yes, the question says that it will be, and a no leaves the chat whole.
+#[tokio::test]
+async fn nothing_is_summed_up_before_the_yes() {
+    for (answer, called) in [("yes", vec![BASE, LITE]), ("no", vec![BASE])] {
+        let rig = sized(|b| b);
+        let last = long_chat(&rig).await;
+        let run = next_message(
+            &rig,
+            Some(last),
+            "the newest question",
+            Some(json!({ "model": LITE })),
+        )
+        .await;
+        let state = rig.parked_on(run, "adam.model-switch").await;
+        assert_eq!(rig.mock.requests().len(), 6, "no call before the decision");
+        let Some(PendingWait::Question(q)) = &state.pending_wait else {
+            panic!("no question");
+        };
+        assert!(q.question.contains("sums up"), "{}", q.question);
+        let set = q.ui.as_ref().expect("a set");
+        assert!(set["intro"].as_str().unwrap().contains("sums up"), "{set}");
+        if answer == "yes" {
+            rig.mock.push_text("SUMMARY of the chat");
+        }
+        rig.mock.push_text("answered");
+        rig.say(run, "a", answer).await;
+        rig.status(run, RunStatus::Done).await;
+        let requests = rig.mock.requests().split_off(6);
+        assert_eq!(models(&requests), called, "{answer}");
+        assert_eq!(
+            words(requests.last().unwrap()).contains("ANSWER-0"),
+            answer == "no"
+        );
+        rig.stop().await;
+    }
+}
+
+/// The model that held the chat cannot write the summary: the picked one writes it, in parts that
+/// each fit, and the chat goes on.
+#[tokio::test]
+async fn the_small_model_sums_up_in_parts_when_the_old_one_cannot() {
+    for refusal in [
+        ModelError::invalid_request("the old model is off"),
+        ModelError::transient("the old model is down"),
+        ModelError::ModelLocked { model: BASE.into() },
+    ] {
+        let rig = sized(|b| b);
+        let last = long_chat(&rig).await;
+        rig.mock.push_error(refusal);
+        for n in 0..8 {
+            rig.mock.push_text(format!("PART-{n}"));
+        }
+        let run = next_message(&rig, Some(last), "the newest question", picked(LITE)).await;
+        rig.status(run, RunStatus::Done).await;
+        let requests = rig.mock.requests().split_off(6);
+        assert_eq!(requests[0].model, BASE);
+        let own = &requests[1..];
+        assert!(own.len() > 2, "several parts: {}", own.len());
+        assert!(own.iter().all(|r| r.model == LITE));
+        for request in own {
+            assert!(size(request) < SMALL_WINDOW, "{}", size(request));
+        }
+        let parts = &own[..own.len() - 1];
+        let read: String = parts.iter().map(words).collect();
+        for n in 0..5 {
+            assert!(read.contains(&format!("ANSWER-{n}")), "answer {n} was read");
+        }
+        assert!(
+            words(&parts[1]).contains("PART-0"),
+            "each goes on from the last"
+        );
+        let sent = words(own.last().unwrap());
+        assert!(
+            sent.contains(&format!("PART-{}", parts.len() - 1)),
+            "{sent}"
+        );
+        assert!(sent.contains("the newest question"));
+        rig.stop().await;
+    }
+}
+
+/// From a small model to a larger one nothing is summed up, and the chat goes over whole.
+#[tokio::test]
+async fn a_larger_model_reads_the_chat_whole() {
+    let rig = sized(|b| b);
+    rig.mock.push_text(long("ANSWER-0", 1_000));
+    let first = next_message(&rig, None, "question 0", picked(LITE)).await;
+    rig.status(first, RunStatus::Done).await;
+    rig.mock.push_text("answered by the large one");
+    let run = next_message(&rig, Some(first), "question 1", picked(BASE)).await;
+    rig.status(run, RunStatus::Done).await;
+    let requests = rig.mock.requests();
+    assert_eq!(models(&requests), [LITE, BASE]);
+    assert!(words(&requests[1]).contains("ANSWER-0"));
+    rig.stop().await;
+}
+
+/// A message that is longer than the picked model reads is refused in words the person can act on,
+/// with no call made, and the old model still has the chat whole.
+#[tokio::test]
+async fn a_message_too_long_for_the_picked_model_says_so() {
+    let rig = sized(|b| b);
+    rig.mock.push_text("ANSWER-0");
+    let first = next_message(&rig, None, "question 0", None).await;
+    rig.status(first, RunStatus::Done).await;
+    let text = long("PASTED", 20_000);
+    let run = next_message(&rig, Some(first), &text, picked(LITE)).await;
+    let view = rig.status(run, RunStatus::Failed).await;
+    let error = view.error.expect("an error");
+    for part in [LITE, "16,000", "Pick a model that reads more"] {
+        assert!(error.contains(part), "{part}: {error}");
+    }
+    assert_eq!(rig.mock.requests().len(), 1, "no call was made");
+    rig.stop().await;
 }

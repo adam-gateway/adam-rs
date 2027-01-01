@@ -208,6 +208,26 @@ impl LlmAgent {
             || self.fallback.as_ref().is_some_and(|b| b.alias == alias)
     }
 
+    /// Whether the next call is on another binding than the last one and nothing was decided about
+    /// that yet ([`switch_gate`](Self::switch_gate)). Until it is, the history stays as it is: the
+    /// person may say no.
+    pub(super) fn switch_undecided(&self, state: &Conversation) -> bool {
+        let Some(last) = &state.last_call else {
+            return false;
+        };
+        let to = self.binding_of(state);
+        classify(&last.binding, &to).is_some()
+            && !state.switches.last().is_some_and(|r| {
+                r.turn == state.turns
+                    && r.from == last.binding
+                    && r.to == to
+                    && matches!(
+                        r.decision,
+                        SwitchDecision::Warned | SwitchDecision::Confirmed
+                    )
+            })
+    }
+
     /// A switch of model, gateway or wire, found against the last call of the run, before the next
     /// one is made (ADR 0097, decision 5, amended 2026-11-29): the person is told what it costs, in
     /// a step, and, with `MODEL_SWITCH_CONFIRM=on`, the run parks on a question and calls the new
@@ -227,16 +247,18 @@ impl LlmAgent {
             return Ok(None);
         };
         // Decided already, for this very pair: a yes (or a notice) the call has not yet used.
-        if state.switches.last().is_some_and(|r| {
-            r.turn == state.turns
-                && r.from == last.binding
-                && r.to == to
-                && matches!(
-                    r.decision,
-                    SwitchDecision::Warned | SwitchDecision::Confirmed
-                )
-        }) {
+        if !self.switch_undecided(state) {
             return Ok(None);
+        }
+        // What the newest message holds cannot be summed up: the person is told before they are
+        // asked, and no call is made that could only be refused.
+        if let Some(window) = self.model.context_window(&to.model) {
+            let tokens = self.newest_tokens(state);
+            if tokens > window {
+                return Ok(Some(Flow::Fail(crate::switch::too_long(
+                    &to.model, tokens, window,
+                ))));
+            }
         }
         let origin = match &state.model_switch {
             Some(m) if m.from == last.binding.model && m.to == to.model => SwitchOrigin::Fallback,
@@ -267,6 +289,7 @@ impl LlmAgent {
             origin,
             prompt_tokens: last.input_tokens,
             cached_input_tokens: last.cached_input_tokens,
+            sums_up: self.compaction_waits(state),
             keep,
             decision: if ask {
                 SwitchDecision::Asked

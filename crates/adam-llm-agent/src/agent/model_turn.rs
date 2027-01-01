@@ -95,6 +95,16 @@ impl LlmAgent {
             return Ok((flow, None, None));
         }
         let call_binding = self.binding_of(state);
+        // A switch that was just decided may leave a history over what the new model holds. The next
+        // transition sums it up, and the call is made in the one after.
+        if state
+            .last_call
+            .as_ref()
+            .is_some_and(|last| classify(&last.binding, &call_binding).is_some())
+            && self.compaction_waits(state)
+        {
+            return Ok((Flow::Next, None, None));
+        }
         let closing = state.limit.is_some();
         let live = self.live_model(state);
         let live_alias = live.alias.to_owned();

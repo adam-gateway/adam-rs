@@ -19,7 +19,7 @@ It is a prompt, not a subagent: `subagent_start` does not offer it, and it does 
 |---|---|
 | File | `subagents/compaction.md` or `compaction/instructions.md`, or any subagent file with `name: compaction` |
 | Applies to | the agent whose folder holds it, and its `general`. Another subagent needs its own |
-| Model | the agent's own, with its last request plus this prompt, so the provider's cache still helps |
+| Model | the agent's own, with its last request plus this prompt, so the provider's cache still helps. When the conversation [changes its model](compaction-model-change.md), the one before |
 | Placeholders | the agent's own `vars:` |
 | Other keys, `skills/`, `subagents/`, `mcp.json` | ignored, with a warning. `description` is optional |
 | `a2a:`, or an empty body | an error: the agent does not start |

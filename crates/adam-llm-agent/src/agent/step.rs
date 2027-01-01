@@ -214,7 +214,7 @@ impl LlmAgent {
                 )
             })
         };
-        let history_limit = self.history_limit(&state);
+        let history_limit = self.shortening_limit(&state);
         if let Some(shortened) = record_shortenings_from(
             Arc::make_mut(&mut state.messages).as_mut_slice(),
             history_limit,

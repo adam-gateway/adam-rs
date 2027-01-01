@@ -1271,6 +1271,11 @@ pub struct Conversation {
     /// written while `None`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compact_failed: Option<u32>,
+    /// The turn at which the model that held the conversation could not sum it up for the one that
+    /// goes on ([`SwitchKind::Model`](crate::switch::SwitchKind::Model)): the next one then does it
+    /// itself. Absent from state written before it existed, and not written while `None`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary_handed_on: Option<u32>,
     /// The ids of the calls whose results a tool pinned ([`ToolOutput::pinned`](crate::ToolOutput::pinned)),
     /// while their results are in the history. Absent from state written before it existed, and not
     /// written while empty.
@@ -1777,6 +1782,7 @@ impl Conversation {
             overflow_message: self.overflow_message.clone(),
             compact_next: self.compact_next,
             compact_failed: self.compact_failed,
+            summary_handed_on: self.summary_handed_on,
             pinned_calls: self.pinned_calls.clone(),
             reported_rounds: self.reported_rounds.clone(),
             sessions_open: self.sessions_open,

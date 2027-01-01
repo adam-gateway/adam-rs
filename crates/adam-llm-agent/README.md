@@ -27,6 +27,9 @@ history near its budget. The rest of the request stays the run's own (`tests/com
 folder's [`compaction:` key](../../docs/reference/agent-files/compaction-key.md) sets both. A message's `vymalo.compaction` context entry
 (`COMPACTION_CONTEXT_KEY`) wins over the point (ADR 0119).
 
+A switch to a model that cannot hold the history is summed up by the model that held it, after the switch is decided
+([what happens](../../docs/reference/agent-files/compaction-model-change.md), `tests/model_switch.rs`).
+
 ## Features
 
 | Feature | Default | What |
