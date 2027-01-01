@@ -333,6 +333,106 @@ pub(crate) fn estimate(
     }
 }
 
+/// Whether a model whose window is `window` can read a summary request of `tokens` estimated tokens and
+/// still write the summary. Half of [`window_margin`] is kept for the estimate's error. An unknown
+/// window is taken to hold it: the provider says otherwise when it does not.
+pub(crate) fn holds(window: Option<u64>, tokens: usize) -> bool {
+    window.is_none_or(|window| {
+        let kept = window_margin(window) / 2 + u64::from(SUMMARY_OUTPUT_TOKENS);
+        u64::try_from(tokens).unwrap_or(u64::MAX) <= window.saturating_sub(kept)
+    })
+}
+
+/// The most parts a chat is summed up in when no model can read it whole. Past it the oldest words
+/// are left out: each part is a model call the person waits for and pays.
+pub(crate) const MAX_SUMMARY_PARTS: usize = 12;
+
+/// The characters of a summary carried from one part to the next, at most.
+pub(crate) const PART_SUMMARY_CHARS: usize = 8 * 1024;
+
+/// The characters of the chat one part may hold for a model whose window is `window`: what is left
+/// of it after the margin, the answer and the summary so far, at three characters a token: the
+/// margin takes a text with fewer.
+pub(crate) fn part_chars(window: u64) -> usize {
+    let kept = window_margin(window)
+        + u64::from(SUMMARY_OUTPUT_TOKENS)
+        + u64::try_from(PART_SUMMARY_CHARS / 4).unwrap_or(0);
+    usize::try_from(window.saturating_sub(kept).saturating_mul(3))
+        .unwrap_or(usize::MAX)
+        .max(4_000)
+}
+
+/// `messages` as plain text in parts of at most `max_chars` characters, oldest first: who said what,
+/// the calls by name and arguments, and the results, long ones shortened. Plain text, because a part
+/// starts and ends anywhere and a model may be handed what another provider's model wrote. Of more
+/// than [`MAX_SUMMARY_PARTS`] the newest stay, and the first one says that words are missing.
+pub(crate) fn parts(messages: &[Message], max_chars: usize) -> Vec<String> {
+    let mut parts = vec![String::new()];
+    let mut used = 0usize;
+    for message in messages {
+        let text = spoken(message);
+        let mut left = text.as_str();
+        while !left.is_empty() {
+            if used >= max_chars {
+                parts.push(String::new());
+                used = 0;
+            }
+            let room = max_chars - used;
+            let end = left.char_indices().nth(room).map_or(left.len(), |(i, _)| i);
+            let (now, rest) = left.split_at(end);
+            used += now.chars().count();
+            if let Some(part) = parts.last_mut() {
+                part.push_str(now);
+            }
+            left = rest;
+        }
+    }
+    parts.retain(|part| !part.trim().is_empty());
+    if parts.len() > MAX_SUMMARY_PARTS {
+        parts.drain(..parts.len() - MAX_SUMMARY_PARTS);
+        parts[0].insert_str(0, "(the oldest part of the conversation is left out)\n\n");
+    }
+    parts
+}
+
+/// One message of a conversation as a line of who speaks and what they say; empty when it says nothing.
+fn spoken(message: &Message) -> String {
+    let short = |text: &str| {
+        let over = text.chars().count().saturating_sub(OVERFLOW_OUTPUT_CHARS);
+        (over > 0)
+            .then(|| crate::history::shorten_output(text, over, None))
+            .flatten()
+            .unwrap_or_else(|| text.to_owned())
+    };
+    let said = match message {
+        Message::User { .. } => format!("Person: {}", message.text()),
+        Message::Assistant { tool_calls, .. } => {
+            let mut lines = vec![format!("Assistant: {}", message.text())];
+            lines.extend(tool_calls.iter().map(|call| {
+                let arguments = short(&call.arguments.to_string());
+                format!("Assistant called {}: {arguments}", call.name)
+            }));
+            lines.join("\n")
+        }
+        Message::Tool { content, .. } => format!("Result: {}", short(content)),
+        Message::WordsAdded { .. } | Message::ToolsAdded { .. } => return String::new(),
+    };
+    said + "\n\n"
+}
+
+/// The words that ask for the summary of one part: what was summed up before it, the part, then the
+/// words every summary request ends with.
+pub(crate) fn part_words(so_far: Option<&str>, part: &str, request: &str) -> String {
+    let before = so_far.map_or_else(String::new, |summary| {
+        let summary: String = summary.chars().take(PART_SUMMARY_CHARS).collect();
+        format!("The summary of the conversation so far:\n\n{summary}\n\n")
+    });
+    format!(
+        "{before}The next part of the conversation:\n\n{part}\n\nWrite one summary of all of it: \
+         what was summed up so far, and this part.\n\n{request}"
+    )
+}
+
 /// Estimated tokens the request holds at least after a cut at `at` (characters / 4): the
 /// instructions and tools (`fixed_chars`), the task, which stays whole, and the messages from `at`.
 pub(crate) fn projected(messages: &[Message], at: usize, fixed_chars: usize) -> usize {
@@ -964,6 +1064,41 @@ mod tests {
 
     /// The recap lists what the run loaded, minus the tools a request did not carry, and the
     /// loaders that are still there to call; a loaded loader is not listed as available.
+    #[test]
+    fn a_window_holds_a_summary_request_with_room_for_the_summary() {
+        assert!(holds(None, usize::MAX), "an unknown window is asked");
+        assert!(holds(Some(57_344), 46_000));
+        assert!(!holds(Some(57_344), 47_000));
+        assert!(!holds(Some(4_096), 1), "too small for the summary itself");
+    }
+
+    #[test]
+    fn parts_hold_every_word_within_the_size_and_shorten_long_results() {
+        let said = "é".repeat(2_500);
+        let messages = vec![
+            Message::user_text(said.clone()),
+            Message::assistant_text("yes"),
+            Message::tool_result("c", "x".repeat(50_000)),
+        ];
+        let made = parts(&messages, 1_000);
+        assert!(made.iter().all(|p| p.chars().count() <= 1_000));
+        let all = made.concat();
+        assert!(all.contains(&said) && all.contains("Assistant: yes"));
+        assert!(all.contains(crate::TRUNCATION_MARKER_PREFIX));
+        assert!(all.chars().count() < 5_000, "the long result is shortened");
+    }
+
+    #[test]
+    fn too_many_parts_keep_the_newest_and_say_so() {
+        let messages: Vec<Message> = (0..40)
+            .map(|n| Message::user_text(format!("{n:>4}{}", "y".repeat(986))))
+            .collect();
+        let made = parts(&messages, 1_000);
+        assert_eq!(made.len(), MAX_SUMMARY_PARTS);
+        assert!(made[0].starts_with("(the oldest part"));
+        assert!(made.last().is_some_and(|p| p.contains("  39")));
+    }
+
     #[test]
     fn the_recap_lists_the_loaded_tools_minus_the_removed_ones() {
         let text = recap(

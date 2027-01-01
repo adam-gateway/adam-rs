@@ -120,6 +120,68 @@ impl LlmAgent {
                 })
     }
 
+    /// Whether the next transition would compact `state`: it is due, and no call, wait or limit is
+    /// open. What [`compact_if_due`](Self::compact_if_due) asks, before a switch is looked at.
+    pub(super) fn compaction_waits(&self, state: &Conversation) -> bool {
+        state.pending_calls.is_empty()
+            && state.pending_wait.is_none()
+            && state.limit.is_none()
+            && self.compaction_due(state)
+    }
+
+    /// The limit old tool results are shortened at: the history's, and what the model's window leaves
+    /// when the request is over it and no summary could bring it under (the newest turn alone is too
+    /// long for a smaller model). Not before a switch is decided: a no keeps the history whole.
+    pub(super) fn shortening_limit(&self, state: &Conversation) -> u32 {
+        let limit = self.history_limit(state);
+        let Some(full) = self.full_budget(state) else {
+            return limit;
+        };
+        if self.switch_undecided(state) || self.estimated_tokens(state) < full {
+            return limit;
+        }
+        let left = full.saturating_sub(self.fixed_chars().div_ceil(4)).max(1);
+        let left = u32::try_from(left).unwrap_or(u32::MAX);
+        if limit == 0 { left } else { limit.min(left) }
+    }
+
+    /// Estimated tokens of what no summary and no shortening removes: the instructions, the tools and
+    /// what came after the last answer.
+    pub(super) fn newest_tokens(&self, state: &Conversation) -> u64 {
+        let from = state
+            .messages
+            .iter()
+            .rposition(|m| matches!(m, Message::Assistant { .. }))
+            .map_or(0, |at| at + 1);
+        let chars: usize = state.messages[from..]
+            .iter()
+            .map(crate::history::message_chars)
+            .sum();
+        u64::try_from(chars.saturating_add(self.fixed_chars()).div_ceil(4)).unwrap_or(u64::MAX)
+    }
+
+    /// The model that held the conversation, when it writes the summary for the one that goes on: it
+    /// has read every word, its provider has them cached, and the new model may be too small for them.
+    /// `None` when there is no switch of model, when it was tried at this turn and could not, when it
+    /// is not served here any more, was refused as locked, or cannot hold the history either, and
+    /// whenever one of the two is a person's own model: the other would be charged to somebody else
+    /// (ADR 0137).
+    fn previous_model(&self, state: &Conversation) -> Option<String> {
+        let last = &state.last_call.as_ref()?.binding;
+        let to = self.binding_of(state);
+        (classify(last, &to) == Some(SwitchKind::Model)
+            && state.summary_handed_on != Some(state.turns)
+            && state.model_switch.is_none()
+            && self.serves(&last.model)
+            && !adam_model::is_own_model_alias(&last.model)
+            && !adam_model::is_own_model_alias(&to.model)
+            && compaction::holds(
+                self.model.context_window(&last.model),
+                self.estimated_tokens(state),
+            ))
+        .then(|| last.model.clone())
+    }
+
     /// The least the request holds after a cut at `at`: the instructions, the tools, the task and
     /// the turns that stay. The marker, whatever it holds, comes on top.
     pub(super) fn projected_tokens(&self, state: &Conversation, at: usize) -> usize {
@@ -184,11 +246,8 @@ impl LlmAgent {
         let reason = match asked {
             Some(reason) => reason,
             None => {
-                if !state.pending_calls.is_empty()
-                    || state.pending_wait.is_some()
-                    || state.limit.is_some()
-                    || !self.compaction_due(state)
-                {
+                // A switch is told, or asked about, before anything is summed up for it.
+                if !self.compaction_waits(state) || self.switch_undecided(state) {
                     return Ok(Compacted::No);
                 }
                 CompactionReason::Budget
@@ -208,15 +267,25 @@ impl LlmAgent {
         ctx.emit(RunEvent::Step(step(StepState::Running))).await;
 
         let live = self.live_model(state);
-        let live_alias = live.alias.to_owned();
-        let mut request = ModelRequest::new(live_alias.clone());
-        request.system = self.system_for(&live_alias, state.config());
+        let previous = self.previous_model(state);
+        // The model that writes the summary: the one that held the conversation, else the one that
+        // goes on, which reads it in parts when its window cannot hold it whole.
+        let writer = previous.clone().unwrap_or_else(|| live.alias.to_owned());
+        let in_parts = self.model.context_window(&writer).filter(|window| {
+            previous.is_none() && !compaction::holds(Some(*window), before_tokens)
+        });
+        let mut request = ModelRequest::new(writer.clone());
+        request.system = self.system_for(&writer, state.config());
         // The summary request is the request before it and one more message, so a provider's cache
         // serves it: its images are the ones the last request sent. A history that a provider
         // rejected as too long is sent shorter, with each image said in a few words.
-        let image_limits = self.model.input_modalities(&live_alias).images;
+        let image_limits = self.model.input_modalities(&writer).images;
         request.messages = match reason {
             CompactionReason::Budget | CompactionReason::Requested => {
+                for_sending(&state.messages, image_limits.as_ref())
+            }
+            // The model that held it was not the one that refused it.
+            CompactionReason::Overflow if previous.is_some() => {
                 for_sending(&state.messages, image_limits.as_ref())
             }
             CompactionReason::Overflow => {
@@ -258,7 +327,7 @@ impl LlmAgent {
         let fixed_tools = state.fixed_tools.clone();
         let fixed_system = state.fixed_system.clone();
         let added_before = state.added_tools();
-        let extend = additions_extend_array(self.model.wire(), self.model.profile(&live_alias));
+        let extend = additions_extend_array(self.model.wire(), self.model.profile(&writer));
         let run = ctx.run_id();
         let cancel = ctx.cancel_token();
         let at = cut.index;
@@ -275,9 +344,18 @@ impl LlmAgent {
         );
         let images_state = Arc::clone(&state.images);
         let images_cache = Arc::clone(&self.images_cache);
-        let hooks = &self.hooks;
-        let recorded: Result<Summarised, ModelFailure> = ctx
-            .step(&id, move || async move {
+        let hooks = Arc::clone(&self.hooks);
+        // The next model's own try, after the one that held the conversation could not, is another
+        // step of the journal and the same line for the person.
+        let journaled = match state.summary_handed_on {
+            Some(at) if at == state.turns => format!("{id}:own"),
+            _ => id.clone(),
+        };
+        let recorded: Result<Summarised, ModelFailure> = if let Some(window) = in_parts {
+            self.summarised_in_parts(ctx, state, (&journaled, n, at), request, window)
+                .await?
+        } else {
+            ctx.step(&journaled, move || async move {
                 if !named.is_empty() {
                     request.image_data = image_data(
                         named.iter().collect(),
@@ -315,143 +393,21 @@ impl LlmAgent {
                 if !fixed_tools.is_empty() {
                     request.tools = sent_array(&fixed_tools, &added_before, extend);
                 }
-                // The compaction hooks (ADR 0050, slice H9) run here, inside the journaled step:
-                // a replay of a recorded summary asks none. A hook may add context to the request
-                // or veto the summary, and the history is shortened instead; it never writes the
-                // summary itself. An action is a decision: the summary goes on as asked, and the
-                // action is recorded in the step (slice H1d) so the loop performs it as its own
-                // step after this one.
-                let mut step_action: Option<adam_plugin::HookAction> = None;
-                if !hooks.is_empty() {
-                    let mut context = String::new();
-                    match hooks.compaction_before(&mut HookedCompaction {
-                        context: &mut context,
-                    }) {
-                        Ok(Decision::Continue) => {}
-                        Ok(Decision::Act(action)) => {
-                            step_action = Some(action);
-                        }
-                        Ok(Decision::Deny(reason)) => {
-                            return Ok(Summarised {
-                                summary: None,
-                                cut: at,
-                                usage: adam_model::Usage::default(),
-                                call: compaction_call_id(run, n),
-                                vetoed: Some(reason),
-                                action: step_action,
-                            });
-                        }
-                        Ok(Decision::Stop(reason)) => {
-                            return Err(ModelFailure::by_hook(
-                                format!("stopped by a plugin: {reason}"),
-                                false,
-                            ));
-                        }
-                        Ok(Decision::Ask(_)) => {
-                            return Err(ModelFailure::by_hook(
-                                "a hook may only continue, deny or stop at compaction.before"
-                                    .to_owned(),
-                                false,
-                            ));
-                        }
-                        Err(error) => {
-                            return Err(ModelFailure::by_hook(
-                                format!("the hook `{}` failed: {}", error.plugin, error.reason),
-                                error.is_retryable(),
-                            ));
-                        }
-                    }
-                    if !context.is_empty() {
-                        Arc::make_mut(&mut request.messages).push(Message::user_text(context));
-                    }
-                    // The summary is a model call too: `model.request` sees it, and knows which
-                    // kind it is (ADR 0050, slice H9).
-                    let mut temperature = request.temperature;
-                    let mut top_p = request.top_p;
-                    let mut headers = request.headers.clone();
-                    let mut extra_body = request.extra_body.clone();
-                    let mut max_output_tokens = request.max_output_tokens;
-                    let mut metadata = request.metadata.clone();
-                    match hooks.model_request(&mut HookedModelRequest {
-                        kind: ModelCallKind::Compaction,
-                        temperature: &mut temperature,
-                        top_p: &mut top_p,
-                        headers: &mut headers,
-                        extra_body: &mut extra_body,
-                        max_output_tokens: &mut max_output_tokens,
-                        metadata: &mut metadata,
-                    }) {
-                        Ok(Decision::Continue) => {
-                            apply_hooked(
-                                &mut request,
-                                temperature,
-                                top_p,
-                                headers,
-                                extra_body,
-                                max_output_tokens,
-                                metadata,
-                            )?;
-                        }
-                        Ok(Decision::Act(action)) => {
-                            step_action = Some(action);
-                            apply_hooked(
-                                &mut request,
-                                temperature,
-                                top_p,
-                                headers,
-                                extra_body,
-                                max_output_tokens,
-                                metadata,
-                            )?;
-                        }
-                        Ok(Decision::Stop(reason)) => {
-                            return Err(ModelFailure::by_hook(
-                                format!("stopped by a plugin: {reason}"),
-                                false,
-                            ));
-                        }
-                        Ok(Decision::Deny(_) | Decision::Ask(_)) => {
-                            return Err(ModelFailure::by_hook(
-                                "a hook may only continue or stop at model.request".to_owned(),
-                                false,
-                            ));
-                        }
-                        Err(error) => {
-                            return Err(ModelFailure::by_hook(
-                                format!("the hook `{}` failed: {}", error.plugin, error.reason),
-                                error.is_retryable(),
-                            ));
-                        }
-                    }
-                }
-                let span = model_span(&request.model, true);
-                let alias = request.model.clone();
-                let started = std::time::Instant::now();
-                let answer = tokio::select! {
-                    biased;
-                    () = cancel.cancelled() => return Err(ModelFailure::cancelled()),
-                    answer = model.complete(request).instrument(span.clone()) => answer.map_err(ModelFailure::from)?,
-                };
-                span.record("input_tokens", answer.usage.input_tokens);
-                span.record("output_tokens", answer.usage.output_tokens);
-                crate::metrics::record_model_call(
-                    &opentelemetry::global::meter(crate::metrics::SCOPE),
-                    &alias,
-                    answer.usage.input_tokens,
-                    answer.usage.output_tokens,
-                    started.elapsed(),
-                );
-                let text = answer.message.text();
-                Ok(Summarised {
-                    summary: (!text.trim().is_empty()).then_some(text),
-                    cut: at,
-                    usage: answer.usage.accounted(),
-                    call: compaction_call_id(run, n),
-                    vetoed: None,
-                    action: step_action,
-                })
+                summarise(request, &hooks, &*model, cancel.cancelled(), run, n, at).await
             })
-            .await?;
+            .await?
+        };
+        // The model that held the conversation could not sum it up, whatever the reason: the one that
+        // goes on does it, in the next transition. The person left the old one, so nothing waits on it.
+        if let Err(f) = &recorded
+            && previous.is_some()
+            && !ctx.cancel_token().is_cancelled()
+        {
+            tracing::warn!(run = %run, model = %writer, error = %f.message, "the previous model could not sum up the conversation: the next one does");
+            state.summary_handed_on = Some(state.turns);
+            state.compact_next = asked;
+            return Ok(Compacted::Parked(Flow::Next));
+        }
         // A 402 is the person's usage limit reached: the summary is asked of the fallback once, as
         // for a turn, and parks only when no model is left (ADR 0064, amended 2026-11-25).
         if let Err(f) = &recorded
@@ -509,19 +465,7 @@ impl LlmAgent {
             Ok(done) => {
                 // The call was made and counts, whatever its summary is worth. A summary is a
                 // model call of the round: its tokens count toward the session's spend too.
-                self.report_usage(
-                    ctx,
-                    state,
-                    done.call.clone(),
-                    &live_alias,
-                    done.usage.clone(),
-                    (None, None, None),
-                )
-                .await;
-                Self::count_tokens(state, done.usage.clone());
-                state
-                    .usage_totals
-                    .add(self.model.provider(), &live_alias, done.usage.clone());
+                self.count_summary(ctx, state, &writer, &done).await;
                 (done.summary, done.cut, state.overflow_message.take())
             }
             Err(f) if f.retryable => {
@@ -596,4 +540,221 @@ impl LlmAgent {
         .await;
         Ok(Compacted::Made)
     }
+
+    /// Sum up the messages before the cut `at` with a model that cannot read them whole: one part
+    /// after another, each call given the summary so far ([`compaction::parts`]). Every part is a
+    /// journaled step, so a replay and a retry ask only for what is missing; the last one's answer is
+    /// the summary. `whole` is the request the model would be sent if it could read it.
+    async fn summarised_in_parts(
+        &self,
+        ctx: &mut Ctx,
+        state: &mut Conversation,
+        (id, n, at): (&str, usize, usize),
+        whole: ModelRequest,
+        window: u64,
+    ) -> Result<Result<Summarised, ModelFailure>, AgentError> {
+        let parts = compaction::parts(&state.messages[..at], compaction::part_chars(window));
+        let words =
+            compaction::request_words(self.compaction_keep.as_deref(), &self.compaction_prompt);
+        let run = ctx.run_id();
+        let mut so_far: Option<Summarised> = None;
+        for (k, part) in parts.iter().enumerate() {
+            // A call that was made counts, also when a later part fails.
+            if let Some(done) = &so_far {
+                self.count_summary(ctx, state, &whole.model, done).await;
+            }
+            let summary = so_far.as_ref().and_then(|done| done.summary.as_deref());
+            let mut request = ModelRequest::new(whole.model.clone());
+            request.messages = vec![Message::user_text(compaction::part_words(
+                summary, part, &words,
+            ))]
+            .into();
+            request.tool_choice = ToolChoice::None;
+            request.run = whole.run.clone();
+            request.prompt_statement = whole.prompt_statement.clone();
+            request.max_output_tokens = whole.max_output_tokens;
+            let (hooks, model) = (Arc::clone(&self.hooks), self.model.clone());
+            let cancel = ctx.cancel_token();
+            let recorded: Result<Summarised, ModelFailure> = ctx
+                .step(&format!("{id}:part:{k}"), move || async move {
+                    summarise(request, &hooks, &*model, cancel.cancelled(), run, n, at).await
+                })
+                .await?;
+            match recorded {
+                Ok(done) if done.vetoed.is_none() => so_far = Some(done),
+                other => return Ok(other),
+            }
+        }
+        Ok(so_far
+            .ok_or_else(|| ModelFailure::by_hook("there is nothing to sum up".to_owned(), false)))
+    }
+
+    /// Count a summary call: a model call of the round, whatever its summary is worth.
+    async fn count_summary(
+        &self,
+        ctx: &mut Ctx,
+        state: &mut Conversation,
+        alias: &str,
+        done: &Summarised,
+    ) {
+        self.report_usage(
+            ctx,
+            state,
+            done.call.clone(),
+            alias,
+            done.usage.clone(),
+            (None, None, None),
+        )
+        .await;
+        Self::count_tokens(state, done.usage.clone());
+        state
+            .usage_totals
+            .add(self.model.provider(), alias, done.usage.clone());
+    }
+}
+
+/// One summary call, inside its journaled step: the compaction hooks, then the model.
+async fn summarise(
+    mut request: ModelRequest,
+    hooks: &HookSet,
+    model: &dyn adam_model::ModelClient,
+    cancelled: impl Future<Output = ()> + Send,
+    run: RunId,
+    n: usize,
+    at: usize,
+) -> Result<Summarised, ModelFailure> {
+    // The compaction hooks (ADR 0050, slice H9) run here, inside the journaled step:
+    // a replay of a recorded summary asks none. A hook may add context to the request
+    // or veto the summary, and the history is shortened instead; it never writes the
+    // summary itself. An action is a decision: the summary goes on as asked, and the
+    // action is recorded in the step (slice H1d) so the loop performs it as its own
+    // step after this one.
+    let mut step_action: Option<adam_plugin::HookAction> = None;
+    if !hooks.is_empty() {
+        let mut context = String::new();
+        match hooks.compaction_before(&mut HookedCompaction {
+            context: &mut context,
+        }) {
+            Ok(Decision::Continue) => {}
+            Ok(Decision::Act(action)) => {
+                step_action = Some(action);
+            }
+            Ok(Decision::Deny(reason)) => {
+                return Ok(Summarised {
+                    summary: None,
+                    cut: at,
+                    usage: adam_model::Usage::default(),
+                    call: compaction_call_id(run, n),
+                    vetoed: Some(reason),
+                    action: step_action,
+                });
+            }
+            Ok(Decision::Stop(reason)) => {
+                return Err(ModelFailure::by_hook(
+                    format!("stopped by a plugin: {reason}"),
+                    false,
+                ));
+            }
+            Ok(Decision::Ask(_)) => {
+                return Err(ModelFailure::by_hook(
+                    "a hook may only continue, deny or stop at compaction.before".to_owned(),
+                    false,
+                ));
+            }
+            Err(error) => {
+                return Err(ModelFailure::by_hook(
+                    format!("the hook `{}` failed: {}", error.plugin, error.reason),
+                    error.is_retryable(),
+                ));
+            }
+        }
+        if !context.is_empty() {
+            Arc::make_mut(&mut request.messages).push(Message::user_text(context));
+        }
+        // The summary is a model call too: `model.request` sees it, and knows which
+        // kind it is (ADR 0050, slice H9).
+        let mut temperature = request.temperature;
+        let mut top_p = request.top_p;
+        let mut headers = request.headers.clone();
+        let mut extra_body = request.extra_body.clone();
+        let mut max_output_tokens = request.max_output_tokens;
+        let mut metadata = request.metadata.clone();
+        match hooks.model_request(&mut HookedModelRequest {
+            kind: ModelCallKind::Compaction,
+            temperature: &mut temperature,
+            top_p: &mut top_p,
+            headers: &mut headers,
+            extra_body: &mut extra_body,
+            max_output_tokens: &mut max_output_tokens,
+            metadata: &mut metadata,
+        }) {
+            Ok(Decision::Continue) => {
+                apply_hooked(
+                    &mut request,
+                    temperature,
+                    top_p,
+                    headers,
+                    extra_body,
+                    max_output_tokens,
+                    metadata,
+                )?;
+            }
+            Ok(Decision::Act(action)) => {
+                step_action = Some(action);
+                apply_hooked(
+                    &mut request,
+                    temperature,
+                    top_p,
+                    headers,
+                    extra_body,
+                    max_output_tokens,
+                    metadata,
+                )?;
+            }
+            Ok(Decision::Stop(reason)) => {
+                return Err(ModelFailure::by_hook(
+                    format!("stopped by a plugin: {reason}"),
+                    false,
+                ));
+            }
+            Ok(Decision::Deny(_) | Decision::Ask(_)) => {
+                return Err(ModelFailure::by_hook(
+                    "a hook may only continue or stop at model.request".to_owned(),
+                    false,
+                ));
+            }
+            Err(error) => {
+                return Err(ModelFailure::by_hook(
+                    format!("the hook `{}` failed: {}", error.plugin, error.reason),
+                    error.is_retryable(),
+                ));
+            }
+        }
+    }
+    let span = model_span(&request.model, true);
+    let alias = request.model.clone();
+    let started = std::time::Instant::now();
+    let answer = tokio::select! {
+        biased;
+        () = cancelled => return Err(ModelFailure::cancelled()),
+        answer = model.complete(request).instrument(span.clone()) => answer.map_err(ModelFailure::from)?,
+    };
+    span.record("input_tokens", answer.usage.input_tokens);
+    span.record("output_tokens", answer.usage.output_tokens);
+    crate::metrics::record_model_call(
+        &opentelemetry::global::meter(crate::metrics::SCOPE),
+        &alias,
+        answer.usage.input_tokens,
+        answer.usage.output_tokens,
+        started.elapsed(),
+    );
+    let text = answer.message.text();
+    Ok(Summarised {
+        summary: (!text.trim().is_empty()).then_some(text),
+        cut: at,
+        usage: answer.usage.accounted(),
+        call: compaction_call_id(run, n),
+        vetoed: None,
+        action: step_action,
+    })
 }

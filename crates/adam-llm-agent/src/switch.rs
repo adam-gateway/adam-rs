@@ -122,6 +122,10 @@ pub struct SwitchRecord {
     /// The part of them the last call read from the cache, when it said.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cached_input_tokens: Option<u64>,
+    /// The conversation is over what the new model may hold, so its older turns are summed up before
+    /// the call, by the model that held them when it can.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub sums_up: bool,
     /// The alias a refusal keeps the run on, when the deployment still serves it; absent when it
     /// does not (a refusal then ends the run).
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -189,13 +193,39 @@ fn cost(record: &SwitchRecord) -> String {
         0 => String::new(),
         tokens => format!(", about {} tokens", rounded(tokens)),
     };
+    if record.sums_up {
+        let who = match &record.keep {
+            Some(keep) => format!("`{keep}`"),
+            None => format!("`{}`", record.to.model),
+        };
+        return format!(
+            "This chat is too long to hand to `{}` whole{size}. First {who} sums up the older \
+             messages, and the next answer goes on from that summary. You still see every message.",
+            record.to.model
+        );
+    }
     format!("The next answer reads the whole chat again at full price{size}.")
+}
+
+/// What the person reads when their newest message alone is more than the model they picked can read.
+pub(crate) fn too_long(model: &str, tokens: u64, window: u64) -> String {
+    format!(
+        "`{model}` cannot read this message: it is about {} tokens long, and `{model}` reads {} at \
+         most. Pick a model that reads more, or send less.",
+        rounded(tokens),
+        grouped(window)
+    )
 }
 
 /// `16288` as `16,000`: two figures that count, and commas between the thousands.
 fn rounded(tokens: u64) -> String {
     let unit = 10u64.pow(tokens.checked_ilog10().unwrap_or(0).saturating_sub(1));
-    let digits = (tokens.saturating_add(unit / 2) / unit * unit).to_string();
+    grouped(tokens.saturating_add(unit / 2) / unit * unit)
+}
+
+/// `n` with commas between the thousands.
+fn grouped(n: u64) -> String {
+    let digits = n.to_string();
     let mut out = String::new();
     for (i, digit) in digits.chars().enumerate() {
         if i > 0 && (digits.len() - i).is_multiple_of(3) {
@@ -345,6 +375,7 @@ mod tests {
             origin: SwitchOrigin::Pick,
             prompt_tokens: 12_000,
             cached_input_tokens: Some(11_000),
+            sums_up: false,
             keep: keep.map(str::to_owned),
             decision: SwitchDecision::Asked,
         }
@@ -451,5 +482,34 @@ mod tests {
             read_answer(set.as_ref(), &json!({"text": "yes"})),
             SetAnswer::Words
         );
+    }
+
+    #[test]
+    fn a_chat_that_is_too_long_says_who_sums_it_up() {
+        let mut record = SwitchRecord {
+            id: "switch:0:0".into(),
+            turn: 0,
+            from: at("large", Wire::Responses, None),
+            to: at("small", Wire::Responses, None),
+            kind: SwitchKind::Model,
+            origin: SwitchOrigin::Pick,
+            prompt_tokens: 151_234,
+            cached_input_tokens: None,
+            sums_up: true,
+            keep: Some("large".into()),
+            decision: SwitchDecision::Asked,
+        };
+        let words = warning(&record);
+        for part in [
+            "about 150,000 tokens",
+            "First `large` sums up",
+            "every message",
+        ] {
+            assert!(words.contains(part), "{part}: {words}");
+        }
+        assert!(!words.contains("full price"), "{words}");
+        // The old one is not served any more: the new one does it.
+        record.keep = None;
+        assert!(warning(&record).contains("First `small` sums up"));
     }
 }
