@@ -1022,6 +1022,43 @@ async fn a_slow_reader_stays_bounded() {
     rig.stop().await;
 }
 
+/// A reader that subscribed before the worker took the run, and reads only once the run is over, still
+/// gets what the ring holds: the first status it reads says that the store has the end, and the words
+/// and the usage report wait behind it.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_late_reader_hears_all_the_ring_holds_before_the_end() {
+    let mut limits = Limits::default();
+    limits.concurrency = 1;
+    let rig = Rig::with_limits(Some(0), limits).await;
+    rig.mock.push_text("the first").push_text("the second");
+    let first = rig.engine.send(None, Say::new("one")).await.unwrap();
+    rig.gate.wait_reached().await;
+    // The one worker is busy: this run is not taken before the stream is subscribed.
+    let second = rig.engine.send(None, Say::new("two")).await.unwrap();
+    let mut events = rig.engine.events(second.run).await.unwrap();
+    rig.gate.release.notify_one();
+    rig.wait(first.run, RunState::Done).await;
+    rig.wait(second.run, RunState::Done).await;
+
+    let got = read_to_the_end(&mut events).await;
+    assert_eq!(text_of(&got), "the second", "{got:?}");
+    let reports = got
+        .iter()
+        .filter(|e| matches!(e, EngineEvent::Live(RunEvent::Usage(_))))
+        .count();
+    assert_eq!(reports, 1, "{got:?}");
+    assert!(
+        matches!(got.last(), Some(EngineEvent::Ended(info)) if info.state == RunState::Done),
+        "{got:?}"
+    );
+    let ended = got
+        .iter()
+        .filter(|e| matches!(e, EngineEvent::Ended(_)))
+        .count();
+    assert_eq!(ended, 1, "{got:?}");
+    rig.stop().await;
+}
+
 /// An unknown run has no events: refused at once. A run that has ended gives `Ended` alone.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn events_of_an_unknown_run_and_of_a_finished_one() {
