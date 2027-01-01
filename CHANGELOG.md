@@ -1,5 +1,42 @@
 # Changelog
 
+## [0.60.0](https://github.com/adam-gateway/adam-rs/compare/v0.59.0...v0.60.0) (2027-01-01)
+
+
+### Features
+
+* **engine:** a host that pays for each request can send less with it ([#1202](https://github.com/adam-gateway/adam-rs/issues/1202)) ([d06b341](https://github.com/adam-gateway/adam-rs/commit/d06b341e509df2c978828eeb54aef3b806d0e00c))
+* **engine:** the local agent sees its project before its first call ([#1205](https://github.com/adam-gateway/adam-rs/issues/1205)) ([206b0c0](https://github.com/adam-gateway/adam-rs/commit/206b0c0dc9a1a7d73a3077e19c2c4859567a9bb3))
+
+
+### Bug Fixes
+
+* **llm-agent:** a chat too long for the picked model is summed up by the one that held it ([#1210](https://github.com/adam-gateway/adam-rs/issues/1210)) ([2c55c76](https://github.com/adam-gateway/adam-rs/commit/2c55c768e687036bc6fc1d7c4a1e7db319ed677e))
+
+
+### Documentation
+
+* **code-tools:** name MAX_NAME without a link ([#1206](https://github.com/adam-gateway/adam-rs/issues/1206)) ([5e802b4](https://github.com/adam-gateway/adam-rs/commit/5e802b410a8d493a578a84b12072c12e18aad7b9))
+* say how soon the docs site shows a change ([#1209](https://github.com/adam-gateway/adam-rs/issues/1209)) ([c65c91f](https://github.com/adam-gateway/adam-rs/commit/c65c91fec318ee615a1d7984fb0698716f3cbb42))
+
+
+### Continuous Integration
+
+* **docs:** leave publishing the docs to the one Adam site ([#1207](https://github.com/adam-gateway/adam-rs/issues/1207)) ([a82e509](https://github.com/adam-gateway/adam-rs/commit/a82e50976bf212ce218dcbb2fac79b6e3f5e31c4))
+* publish from adam-gateway/adam-rs ([#1204](https://github.com/adam-gateway/adam-rs/issues/1204)) ([a0e459d](https://github.com/adam-gateway/adam-rs/commit/a0e459d661a3b663d65f164d0f06ea6ab32559ab))
+
+
+### Chores
+
+* **deploy:** bump coder to sha-2b175d8 ([a719659](https://github.com/adam-gateway/adam-rs/commit/a7196596ff23cf46050c15283387dd7ed9c9108b))
+* **deploy:** bump coder to sha-5e802b4 ([f7cb3f6](https://github.com/adam-gateway/adam-rs/commit/f7cb3f694f559e930952e494ccb40954aa16d8f3))
+* **deploy:** bump coder to sha-6b342bf ([a73f146](https://github.com/adam-gateway/adam-rs/commit/a73f146dd1a349b47e5eb7bd7c5610e84a0297b7))
+* **deploy:** bump coder to sha-a0e459d ([6c628a8](https://github.com/adam-gateway/adam-rs/commit/6c628a87cd2d778b7ef6122080a8528adebe6bff))
+* **deploy:** bump coder to sha-a82e509 ([9e12797](https://github.com/adam-gateway/adam-rs/commit/9e12797fc8c89751e0ea9fc0b4232fbf06db5af4))
+* **deploy:** bump coder to sha-c65c91f ([faa6c2e](https://github.com/adam-gateway/adam-rs/commit/faa6c2ec4eb1fabbad63d1b0b5d3a4117ad0f970))
+* **deploy:** bump coder to sha-d06b341 ([ec0ba47](https://github.com/adam-gateway/adam-rs/commit/ec0ba47434e6ca6db94a9b9ba37fc07ae19199ab))
+* **deps:** name adam-stream at its new address ([#1208](https://github.com/adam-gateway/adam-rs/issues/1208)) ([6b342bf](https://github.com/adam-gateway/adam-rs/commit/6b342bf844dfe3bf076ccaa6fe77ead4d4827662))
+
 ## [0.59.0](https://github.com/vymalo/another-adam-rs/compare/v0.58.1...v0.59.0) (2026-12-30)
 
 
